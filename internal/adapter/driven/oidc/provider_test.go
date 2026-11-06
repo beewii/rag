@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	testClientID = "go-saas-test"
+	testClientID = "corpus-test"
 	testSubject  = "subject-1"
 	testKeyID    = "test-key"
 )

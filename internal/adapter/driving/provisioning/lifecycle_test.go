@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/service"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/service"
 )
 
 type lifecycleStub struct {

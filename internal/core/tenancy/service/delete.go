@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 // LeafResourceStore deletes only resources with no dependent business records.

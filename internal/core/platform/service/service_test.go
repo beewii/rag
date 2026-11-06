@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kvitrvn/go-saas/internal/core/platform/domain"
+	"github.com/beewii/corpus/internal/core/platform/domain"
 )
 
 const platformPrincipal = "00000000-0000-0000-0000-000000000001"

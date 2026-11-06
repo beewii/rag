@@ -240,7 +240,7 @@ func TestLegacyOIDCVariablesAreIgnored(t *testing.T) {
 		t.Fatalf("Load() error = %v", err)
 	}
 	if cfg.OIDCEnabled() {
-		t.Fatal("legacy GO_SAAS_OIDC_* variables must not enable a provider")
+		t.Fatal("legacy CORPUS_OIDC_* variables must not enable a provider")
 	}
 }
 

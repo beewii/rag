@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 const (

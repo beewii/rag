@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 type resourceDeleter interface {

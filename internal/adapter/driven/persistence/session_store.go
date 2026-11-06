@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	"github.com/kvitrvn/go-saas/internal/core/auth/port/driven"
+	"github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/corpus/internal/core/auth/port/driven"
 )
 
 type SessionStore struct{ pool *pgxpool.Pool }

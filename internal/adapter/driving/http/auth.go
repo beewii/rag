@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"time"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	authservice "github.com/kvitrvn/go-saas/internal/core/auth/service"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	authservice "github.com/beewii/corpus/internal/core/auth/service"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 const (

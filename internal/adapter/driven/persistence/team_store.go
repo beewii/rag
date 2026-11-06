@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/service"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/service"
 )
 
 // TeamStore persists teams for both writers. Team facts carry their key and

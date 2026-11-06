@@ -114,8 +114,8 @@ CREATE POLICY session_handoffs_tenant_policy ON session_handoffs
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
-GRANT SELECT, INSERT, UPDATE ON external_identities TO go_saas_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO go_saas_app;
-REVOKE SELECT, INSERT, UPDATE ON tenants, tenant_domains FROM go_saas_app;
+GRANT SELECT, INSERT, UPDATE ON external_identities TO corpus_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO corpus_app;
+REVOKE SELECT, INSERT, UPDATE ON tenants, tenant_domains FROM corpus_app;
 
 ALTER TABLE users FORCE ROW LEVEL SECURITY;

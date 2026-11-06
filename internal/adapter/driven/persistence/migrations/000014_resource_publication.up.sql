@@ -15,7 +15,7 @@ ALTER TABLE tenancy_events
             AND subject_type ~ '^[a-z][a-z0-9_]{0,63}$'
             AND subject_type NOT IN ('tenant', 'tenant_domain', 'organization', 'account', 'member', 'organization_membership', 'webhook_subscription')
             AND action ~ ('^' || subject_type || '\.[a-z][a-z0-9_]{0,63}$')));
-GRANT INSERT (resource_key, resource_etag) ON tenancy_events TO go_saas_app, go_saas_provisioner;
+GRANT INSERT (resource_key, resource_etag) ON tenancy_events TO corpus_app, corpus_provisioner;
 
 CREATE OR REPLACE FUNCTION publish_change_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$

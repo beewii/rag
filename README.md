@@ -1,4 +1,4 @@
-# Minimal Go SaaS
+# Minimal Corpus
 
 A server-first Go foundation for tenant-aware SaaS products. It provides a
 Cobra CLI, PostgreSQL row-level security, tenant and organization provisioning,
@@ -20,7 +20,7 @@ before the worker purges data; see [Resource lifecycle](docs/resource-lifecycle.
 ## Use this repository as a template
 
 Run `make rename` from a clean worktree. The command previews and rewrites the
-display name, Go module, binary and command slug, `GO_SAAS_` prefix, PostgreSQL
+display name, Go module, binary and command slug, `CORPUS_` prefix, PostgreSQL
 database and role names, local URLs, and documentation. It does not rename the
 repository root or generated/dependency files. Review the resulting diff and
 run `make setup && make verify`.
@@ -38,7 +38,7 @@ make dev
 the four development database roles, applies migrations, and starts the HTTP
 server, Tailwind watcher, and access-email worker. It deliberately provisions
 no tenant: the first standalone journey uses the platform console. Set
-`GO_SAAS_DEV_PLATFORM_ADMIN_EMAIL` to the verified email returned by a local
+`CORPUS_DEV_PLATFORM_ADMIN_EMAIL` to the verified email returned by a local
 provider, sign in at the base URL, then create the first tenant and owner. Each
 new standalone tenant starts with one active `home` organization named `Home`;
 the first owner receives `tenant:owner` and an active `org:owner` membership.
@@ -63,34 +63,34 @@ Google providers are rejected in production. See
 [Authentication](docs/authentication.md).
 
 `make setup` and `make dev` create `.env` from `.env.dist` only when it is
-missing. The Go process never reads `.env`; outside Make, inject `GO_SAAS_*`
+missing. The Go process never reads `.env`; outside Make, inject `CORPUS_*`
 variables with the shell, orchestrator, or secret manager.
 
 ## Commands and verification
 
 ```sh
-go run ./cmd/go-saas serve
-go run ./cmd/go-saas worker
-go run ./cmd/go-saas migrate up
-go run ./cmd/go-saas migrate down
-go run ./cmd/go-saas migrate down --all
-go run ./cmd/go-saas migrate version
+go run ./cmd/corpus serve
+go run ./cmd/corpus worker
+go run ./cmd/corpus migrate up
+go run ./cmd/corpus migrate down
+go run ./cmd/corpus migrate down --all
+go run ./cmd/corpus migrate version
 
-go run ./cmd/go-saas provision ensure \
+go run ./cmd/corpus provision ensure \
   --tenant-id 00000000-0000-0000-0000-000000000101 \
   --tenant-slug demo --tenant-name "Demo tenant" \
   --domain demo.localhost \
   --organization-id 00000000-0000-0000-0000-000000000102 \
   --organization-slug main --organization-name "Main organization"
 
-go run ./cmd/go-saas version
+go run ./cmd/corpus version
 ```
 
 The optional member group requires `--member-id`, `--member-email`, and
 `--member-display-name` together. `--member-tenant-role` and
 `--member-organization-role` both default to `owner`: nothing else can appoint
 the first tenant owner, and without one the tenant console has no reachable
-route. The command uses `GO_SAAS_PROVISIONING_DATABASE_URL`, composes the same
+route. The command uses `CORPUS_PROVISIONING_DATABASE_URL`, composes the same
 ensure use cases as the JSON API, and never prints email or display name.
 
 Common Make targets:
@@ -117,8 +117,8 @@ make verify
 
 `make test-integration` owns two isolated Compose services with tmpfs data
 directories and fixed test-only roles, and always removes them. In
-`postgres-test`, `go_saas` is the bootstrap superuser, which the main suite
-uses for owner fixtures. In `postgres-restricted-test`, `go_saas` owns the
+`postgres-test`, `corpus` is the bootstrap superuser, which the main suite
+uses for owner fixtures. In `postgres-restricted-test`, `corpus` owns the
 database as a `NOSUPERUSER NOBYPASSRLS` role, as in production, and a focused
 test checks principal resolution and orphan purge under forced RLS.
 `make verify` includes this gate, so Docker is an explicit verification
@@ -134,7 +134,7 @@ running against a restored cache.
 ## Architecture
 
 ```text
-cmd/go-saas/                                  entry point
+cmd/corpus/                                  entry point
 internal/core/auth/                           tenant accounts, provider flows, handoffs, sessions
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
@@ -146,7 +146,7 @@ internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
-internal/config/                              GO_SAAS_* configuration
+internal/config/                              CORPUS_* configuration
 internal/i18n/                                embedded message catalogs and language negotiation
 assets/                                       embedded CSS and HTMX
 docs/                                         extension and operational guidance
@@ -171,9 +171,9 @@ The web interface and the access email are available in English, French, and
 Spanish. Each request resolves its language once, in this order: the
 signed-in member's account locale, the locale cookie set by the language
 selector (`POST /locale`), the `Accept-Language` header, then
-`GO_SAAS_DEFAULT_LOCALE`. An account locale the interface does not offer
+`CORPUS_DEFAULT_LOCALE`. An account locale the interface does not offer
 (`pt-BR`) is kept and served in the closest supported language, or in
-`GO_SAAS_DEFAULT_LOCALE` without a close one. Responses carry
+`CORPUS_DEFAULT_LOCALE` without a close one. Responses carry
 `Content-Language` and `Vary: Accept-Language, Cookie`.
 
 Signed out, `POST /locale` sets the cookie only. Signed in, it also writes the
@@ -188,7 +188,7 @@ choice back from the event feed and adopts it, then forwards it to the other
 applications; its next PUT replaces the value like any member field. A
 standalone deployment behaves the same without the control plane.
 
-The access email uses `GO_SAAS_DEFAULT_LOCALE`. The provisioning API, logs,
+The access email uses `CORPUS_DEFAULT_LOCALE`. The provisioning API, logs,
 and CLI stay in English.
 
 Templates and handlers reference stable message keys, never literal copy.
@@ -202,13 +202,13 @@ key or a changed formatting verb.
 
 Host dispatch happens before session authentication:
 
-- the hostname in `GO_SAAS_BASE_URL` is the shared application and callback origin;
+- the hostname in `CORPUS_BASE_URL` is the shared application and callback origin;
 - an active `tenant_domains` row identifies a tenant host;
 - malformed, unknown, suspended-tenant, and suspended-domain hosts receive the
   same 404 response;
 - health and assets remain globally reachable.
 
-Resolutions are memoized for `GO_SAAS_TENANT_CACHE_TTL`, unknown hostnames
+Resolutions are memoized for `CORPUS_TENANT_CACHE_TTL`, unknown hostnames
 included, so a request flood cannot turn into one query per request. A
 provisioning change becomes visible after at most that window.
 
@@ -238,7 +238,7 @@ that grant appears in the audit trail. The standalone bootstrap grants only the
 first owner access to `Home`; because it is then the account's sole accessible
 organization, `GET /` redirects directly to `/o/home/`. Standalone enables
 console writes by default; managed defaults to control-plane writes and never
-creates an implicit organization or membership. `GO_SAAS_RESOURCE_OWNERSHIP`
+creates an implicit organization or membership. `CORPUS_RESOURCE_OWNERSHIP`
 overrides ownership by resource type; reads and the audit trail remain available.
 
 Teams group members of one organization. They are flat, carry no roles and
@@ -280,12 +280,12 @@ package into `assets/vendor/`, which is not committed.
 
 Fixed template role names are rewritten by `make rename`:
 
-- `go_saas` owns the database and runs every migration. It may be
+- `corpus` owns the database and runs every migration. It may be
   `NOSUPERUSER NOBYPASSRLS`; no runtime role may be a member of it, because
   its owner-only account policies would then apply to that role;
-- `go_saas_app` runs the public data plane and is `NOBYPASSRLS`;
-- `go_saas_provisioner` runs the control plane and CLI and is `NOBYPASSRLS`;
-- `go_saas_webhook` runs managed delivery and is `NOBYPASSRLS`, without access
+- `corpus_app` runs the public data plane and is `NOBYPASSRLS`;
+- `corpus_provisioner` runs the control plane and CLI and is `NOBYPASSRLS`;
+- `corpus_webhook` runs managed delivery and is `NOBYPASSRLS`, without access
   to accounts, sessions or public application data.
 
 Roles are a deployment prerequisite, not a migration step. Migration `000004`
@@ -307,40 +307,40 @@ Important variables:
 
 | Variable | Default |
 |---|---|
-| `GO_SAAS_HTTP_ADDRESS` | `:8080` |
-| `GO_SAAS_DATABASE_URL` | local `go_saas_app` URL |
-| `GO_SAAS_DATABASE_MIGRATION_URL` | local `go_saas` owner URL |
-| `GO_SAAS_PROVISIONING_DATABASE_URL` | local `go_saas_provisioner` URL |
-| `GO_SAAS_DATABASE_MAX_CONNS` | `0` (pgx default) |
-| `GO_SAAS_DATABASE_AUTO_MIGRATE` | `true` |
-| `GO_SAAS_DELETION_RETENTION` | `720h`; one second through 3650 days, fixed at deletion |
-| `GO_SAAS_PURGE_POLL_INTERVAL` | `1m`; one second through one hour |
-| `GO_SAAS_DEPLOYMENT_MODE` | `standalone` (`standalone` or `managed`) |
-| `GO_SAAS_RESOURCE_OWNERSHIP` | empty; comma-separated `resource:local` or `resource:control_plane` overrides |
-| `GO_SAAS_BASE_URL` | `http://localhost:8080` |
-| `GO_SAAS_SESSION_TTL` | `336h` |
-| `GO_SAAS_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
-| `GO_SAAS_DEFAULT_LOCALE` | `en`; must name a catalog in `internal/i18n/locales` |
-| `GO_SAAS_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
-| `GO_SAAS_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
-| `GO_SAAS_AUTH_REQUEST_TTL` | `10m` |
-| `GO_SAAS_AUTH_HANDOFF_TTL` | `1m` (maximum one minute) |
-| `GO_SAAS_AUTH_DISCOVERY_TIMEOUT` | `10s` |
-| `GO_SAAS_AUTH_PROVIDER_TIMEOUT` | `15s` |
-| `GO_SAAS_AUTH_RATE_LIMIT_PER_CLIENT` | `30` per tenant, client, and minute |
-| `GO_SAAS_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
-| `GO_SAAS_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
-| `GO_SAAS_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
-| `GO_SAAS_SMTP_ADDRESS` | `localhost:1025` |
-| `GO_SAAS_WORKER_MAX_ATTEMPTS` | `5` |
-| `GO_SAAS_ACCESS_EMAIL_RETENTION` | `720h` |
-| `GO_SAAS_ORPHAN_PRINCIPAL_RETENTION` | `720h` |
+| `CORPUS_HTTP_ADDRESS` | `:8080` |
+| `CORPUS_DATABASE_URL` | local `corpus_app` URL |
+| `CORPUS_DATABASE_MIGRATION_URL` | local `corpus` owner URL |
+| `CORPUS_PROVISIONING_DATABASE_URL` | local `corpus_provisioner` URL |
+| `CORPUS_DATABASE_MAX_CONNS` | `0` (pgx default) |
+| `CORPUS_DATABASE_AUTO_MIGRATE` | `true` |
+| `CORPUS_DELETION_RETENTION` | `720h`; one second through 3650 days, fixed at deletion |
+| `CORPUS_PURGE_POLL_INTERVAL` | `1m`; one second through one hour |
+| `CORPUS_DEPLOYMENT_MODE` | `standalone` (`standalone` or `managed`) |
+| `CORPUS_RESOURCE_OWNERSHIP` | empty; comma-separated `resource:local` or `resource:control_plane` overrides |
+| `CORPUS_BASE_URL` | `http://localhost:8080` |
+| `CORPUS_SESSION_TTL` | `336h` |
+| `CORPUS_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
+| `CORPUS_DEFAULT_LOCALE` | `en`; must name a catalog in `internal/i18n/locales` |
+| `CORPUS_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
+| `CORPUS_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
+| `CORPUS_AUTH_REQUEST_TTL` | `10m` |
+| `CORPUS_AUTH_HANDOFF_TTL` | `1m` (maximum one minute) |
+| `CORPUS_AUTH_DISCOVERY_TIMEOUT` | `10s` |
+| `CORPUS_AUTH_PROVIDER_TIMEOUT` | `15s` |
+| `CORPUS_AUTH_RATE_LIMIT_PER_CLIENT` | `30` per tenant, client, and minute |
+| `CORPUS_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
+| `CORPUS_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
+| `CORPUS_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
+| `CORPUS_SMTP_ADDRESS` | `localhost:1025` |
+| `CORPUS_WORKER_MAX_ATTEMPTS` | `5` |
+| `CORPUS_ACCESS_EMAIL_RETENTION` | `720h` |
+| `CORPUS_ORPHAN_PRINCIPAL_RETENTION` | `720h` |
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for
 the base URL and OIDC issuer, permits only generic OIDC, requires four distinct
 PostgreSQL usernames, requires `sslmode=verify-full` on all database URLs, and
-requires `GO_SAAS_SMTP_STARTTLS=true` when SMTP credentials are set.
+requires `CORPUS_SMTP_STARTTLS=true` when SMTP credentials are set.
 
 ## Provisioning API and mTLS
 
@@ -386,7 +386,7 @@ the conformance check on pull requests and `main`. Verify local paired changes
 with `make test-contract COVENANT_DIR=../app-covenant`.
 
 Configure `APP_COVENANT_SSH_KEY` as both an Actions secret and a Dependabot
-secret in go-saas. Its public key must be a read-only deploy key on App Covenant.
+secret in corpus. Its public key must be a read-only deploy key on App Covenant.
 Checkout does not persist credentials. Fork pull requests without access to the
 secret cannot pass this check; run reviewed changes on a trusted branch.
 
@@ -394,7 +394,7 @@ The minimal manifest, request IDs and strict body validation are
 implemented, as are per-URI rate limiting and concurrent last-owner protection.
 
 The application provides the full discovery profile at
-`GET /v1/manifest?profile=go-saas-v1`: build commit, registered resources,
+`GET /v1/manifest?profile=corpus-v1`: build commit, registered resources,
 event types and role/permission catalogues shared with authorization.
 The default manifest stays compatible with the strict common draft. Product
 adapters can register typed PUT/GET/list resources from the composition root;
@@ -448,8 +448,8 @@ PostgreSQL 18.
 Each effective PUT appends one created/updated fact; identical normalized PUTs
 append none. Resource, audit and publication commit or roll back together.
 The audit records the authenticated URI SAN and selected request ID. The CLI
-uses `urn:go-saas:cli:provision` with one generated ID per invocation; the
-`urn:go-saas:` namespace cannot be authorized as a certificate identity.
+uses `urn:corpus:cli:provision` with one generated ID per invocation; the
+`urn:corpus:` namespace cannot be authorized as a certificate identity.
 `/admin/audit` displays both account and URI actors. Local console writes carry
 the HTTP request ID and retain their per-fact semantics; a membership role and
 status change emits two facts. Standalone bootstrap records all five created
@@ -482,15 +482,15 @@ covered by application PostgreSQL and mTLS integration tests.
 
 The current API is described below.
 
-Managed mode requires `GO_SAAS_PROVISIONING_HTTP_ADDRESS`; standalone mode
+Managed mode requires `CORPUS_PROVISIONING_HTTP_ADDRESS`; standalone mode
 allows it for discovery and reads while locally owned resources reject writes.
 Any explicit `control_plane` ownership also requires this listener. It
 requires its database URL plus:
 
-- `GO_SAAS_PROVISIONING_TLS_CERT_FILE`;
-- `GO_SAAS_PROVISIONING_TLS_KEY_FILE`;
-- `GO_SAAS_PROVISIONING_CLIENT_CA_FILE`;
-- `GO_SAAS_PROVISIONING_ALLOWED_CLIENT_URI_SANS` (comma-separated allowlist).
+- `CORPUS_PROVISIONING_TLS_CERT_FILE`;
+- `CORPUS_PROVISIONING_TLS_KEY_FILE`;
+- `CORPUS_PROVISIONING_CLIENT_CA_FILE`;
+- `CORPUS_PROVISIONING_ALLOWED_CLIENT_URI_SANS` (comma-separated allowlist).
 
 The listener uses TLS 1.3 and `RequireAndVerifyClientCert`. A client certificate
 must contain exactly one URI SAN and it must exactly match the allowlist.
@@ -498,8 +498,8 @@ Common Name and forwarded certificate headers are ignored.
 
 Every authorized request on this listener, including discovery, health checks
 and invalid requests, consumes the URI's budget before body decoding or service
-calls. `GO_SAAS_PROVISIONING_RATE_LIMIT_PER_URI` defaults to 600 and must be
-positive. `GO_SAAS_PROVISIONING_RATE_LIMIT_WINDOW` defaults to `1m` and must be
+calls. `CORPUS_PROVISIONING_RATE_LIMIT_PER_URI` defaults to 600 and must be
+positive. `CORPUS_PROVISIONING_RATE_LIMIT_WINDOW` defaults to `1m` and must be
 between `1s` and `1m`. Each URI has an independent fixed window starting with
 its first request. Certificates sharing a URI share the same budget, regardless
 of IP address or forwarded headers. Rejections return `429 rate_limited` and
@@ -520,7 +520,7 @@ rejected header values are never logged.
 
 `GET /v1/manifest` is available only on this provisioning listener,
 behind the same certificate authorization and request middleware as the PUTs.
-It returns exactly `name` (`go-saas`), `version` (the build's application version,
+It returns exactly `name` (`corpus`), `version` (the build's application version,
 `dev` for local builds, `unknown` if unavailable), and `contract_version`
 (`0.1.0-draft.3`), with `Cache-Control: no-store`. It has no database reads or
 writes. The contract version identifies the target wire draft and permits the
@@ -539,7 +539,7 @@ harness to run; the manifest alone does not certify conformance.
 Team slugs are unique within an organization and team UUIDs never move to
 another organization or tenant (`409 conflict`). A team membership whose team
 or organization membership is missing returns `404 parent_not_found`. As a
-go-saas extension, `DELETE` removes a team membership, or a team without
+corpus extension, `DELETE` removes a team membership, or a team without
 memberships (`409 conflict` otherwise); both are idempotent when absent and
 publish `team_membership.deleted.v1` or `team.deleted.v1`.
 
@@ -805,10 +805,10 @@ Suspension pauses claims and preserves the checkpoint. Resuming catches up from
 retained publication. The subscription applies to all seven resource families;
 there are no filters or subscription deletion endpoint.
 
-Run `go-saas worker` as a separate process. In every mode it processes access
-emails using `GO_SAAS_DATABASE_URL`, including mail queued before adoption.
+Run `corpus worker` as a separate process. In every mode it processes access
+emails using `CORPUS_DATABASE_URL`, including mail queued before adoption.
 When `webhook_subscription` is owned by `control_plane`, it also runs webhook
-delivery using `GO_SAAS_WEBHOOK_DATABASE_URL`. Locally owned webhooks require an
+delivery using `CORPUS_WEBHOOK_DATABASE_URL`. Locally owned webhooks require an
 empty subscription store; detach explicitly before restarting that worker.
 The webhook loop copies one immutable CloudEvent
 at a time per subscription from the safe publication prefix into
@@ -835,7 +835,7 @@ attempt timestamps outside the contract's +/-300-second window, and deduplicate
 by `(source, id)`. A 2xx must acknowledge durable acceptance.
 
 The client verifies TLS using system roots, optionally extended by the PEM file
-`GO_SAAS_WEBHOOK_CA_FILE`. It never follows redirects or ambient HTTP proxies;
+`CORPUS_WEBHOOK_CA_FILE`. It never follows redirects or ambient HTTP proxies;
 responses are bounded to 64 KiB and headers to 16 KiB. Allow outbound HTTPS to the
 trusted console in deployment network policy. Authorized mTLS operators control
 the destination; do not expose subscription management to tenant users.
@@ -844,7 +844,7 @@ Transport failures, 408, 429 and 5xx retry with exponential delay from 5 seconds
 capped at 15 minutes plus 0-25% jitter. Other non-2xx responses fail permanently.
 Retry-After does not override this bounded schedule. Default limits are:
 
-| Setting (all prefixed `GO_SAAS_`) | Default | Validation |
+| Setting (all prefixed `CORPUS_`) | Default | Validation |
 | --- | --- | --- |
 | `WEBHOOK_POLL_INTERVAL` | `1s` | positive, at most 1 minute |
 | `WEBHOOK_TIMEOUT` | `10s` | positive, at most 1 minute |
@@ -877,7 +877,7 @@ retries or slow receivers. The status endpoint exposes lag even when no delivery
 succeeds. No metrics dependency or generic job engine is introduced.
 
 Apply migration `000011_webhooks` before deploying this server and worker.
-In production, run migrations separately, set `GO_SAAS_DATABASE_AUTO_MIGRATE=false`
+In production, run migrations separately, set `CORPUS_DATABASE_AUTO_MIGRATE=false`
 and keep owner credentials out of runtime processes.
 Its rollback destroys subscriptions, secrets, queue rows and checkpoints;
 stop workers first. It preserves the event feed and resource data. The managed

@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	"github.com/kvitrvn/go-saas/internal/core/auth/port/driven"
-	authservice "github.com/kvitrvn/go-saas/internal/core/auth/service"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/service"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/corpus/internal/core/auth/port/driven"
+	authservice "github.com/beewii/corpus/internal/core/auth/service"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/service"
 )
 
 // localeUsers stores what the auth service hands persistence, so the test

@@ -47,9 +47,9 @@ BEGIN
     RETURN target;
 END
 $$;
-ALTER FUNCTION provision_identity(text, text) OWNER TO go_saas;
-REVOKE ALL ON FUNCTION provision_identity(text, text) FROM PUBLIC, go_saas_app;
-GRANT EXECUTE ON FUNCTION provision_identity(text, text) TO go_saas_provisioner;
+ALTER FUNCTION provision_identity(text, text) OWNER TO corpus;
+REVOKE ALL ON FUNCTION provision_identity(text, text) FROM PUBLIC, corpus_app;
+GRANT EXECUTE ON FUNCTION provision_identity(text, text) TO corpus_provisioner;
 
 CREATE OR REPLACE FUNCTION attach_principal_accounts(requested_principal_id uuid, requested_email text)
 RETURNS integer

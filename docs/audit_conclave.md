@@ -48,7 +48,7 @@ Scope: every tracked file except `.agents/`, `.claude/`, `assets/vendor/`, `pack
 P0 and P1 items:
 
 - AC-001 (P0, data-integrity): forced RLS on `users` blinds the SECURITY DEFINER principal functions when the migration owner is not a superuser. Sign-in fails and the orphan purge can delete linked principals. Fixed by migration 000018.
-- AC-002 (P1, security): the Docker image runs in development mode unless `GO_SAAS_ENVIRONMENT` is set: non-Secure cookies, production checks skipped.
+- AC-002 (P1, security): the Docker image runs in development mode unless `CORPUS_ENVIRONMENT` is set: non-Secure cookies, production checks skipped.
 - AC-003 (P1, security): OIDC sign-in accepts an empty `sub`, which can merge different people into one principal.
 - AC-004 (P1, privacy-gdpr): standalone mode offers no supported way to start the implemented erasure lifecycle.
 - AC-005 (P1, accessibility-rgaa): boosted navigation drops the skip link and leaves focus unmanaged.
@@ -69,22 +69,22 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
 - Reported by: codex-reviewer (high), lead (high)
 - Verification: confirmed
 - Status: fixed by migration 000018 (owner-only unscoped `users` policies; attachment and orphan deletion refuse a tenant context) and covered by the restricted-owner integration cluster.
-- Description: migration 000006 ends with `ALTER TABLE users FORCE ROW LEVEL SECURITY`, and the only policy on `users` is `tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`. The functions `list_active_principal_tenants`, `resolve_active_principal_account`, `attach_principal_accounts` and `delete_orphan_principals` are `SECURITY DEFINER`, `OWNER TO go_saas`, and read `public.users` without setting `app.tenant_id` (unlike the 000016 purge functions, which call `set_config`). No later migration adds a policy or changes these owners. The migration comment says "The production migration owner is deliberately NOBYPASSRLS". In dev and CI, `go_saas` is the compose `POSTGRES_USER`, hence a superuser, so `ALTER ROLE go_saas NOBYPASSRLS` in `scripts/postgres/ensure-roles.dev.sql:22` has no effect and the integration tests never exercise this case.
+- Description: migration 000006 ends with `ALTER TABLE users FORCE ROW LEVEL SECURITY`, and the only policy on `users` is `tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`. The functions `list_active_principal_tenants`, `resolve_active_principal_account`, `attach_principal_accounts` and `delete_orphan_principals` are `SECURITY DEFINER`, `OWNER TO corpus`, and read `public.users` without setting `app.tenant_id` (unlike the 000016 purge functions, which call `set_config`). No later migration adds a policy or changes these owners. The migration comment says "The production migration owner is deliberately NOBYPASSRLS". In dev and CI, `corpus` is the compose `POSTGRES_USER`, hence a superuser, so `ALTER ROLE corpus NOBYPASSRLS` in `scripts/postgres/ensure-roles.dev.sql:22` has no effect and the integration tests never exercise this case.
 - Impact: PostgreSQL applies forced RLS to a table owner that is neither superuser nor BYPASSRLS. With the owner described by the migration comment, `list_active_principal_tenants` returns nothing, so every sign-in ends in `ErrAccountNotProvisioned`, and session resolution fails too. `delete_orphan_principals` sees no linked users, so its `NOT EXISTS` is always true: it deletes stale principals that do have accounts (nulling `users.principal_id` and cascading identities and sessions), or aborts the whole purge transaction when a `users.identity_issuer/subject` foreign key blocks the cascade.
 - Recommendation: give the definer functions an explicit cross-tenant path, for example a dedicated function-owner role with BYPASSRLS used only by these functions, or a policy scoped to that role, through a new numbered migration pair. Add an integration fixture whose migration owner is `NOSUPERUSER NOBYPASSRLS`, covering sign-in, session resolution and an orphan purge that preserves linked principals. Document the required attributes of the production migration owner.
 
 ### P1
 
-#### AC-002 - The Docker image runs in development mode unless `GO_SAAS_ENVIRONMENT` is set
+#### AC-002 - The Docker image runs in development mode unless `CORPUS_ENVIRONMENT` is set
 
 - Priority: P1
 - Category: security
 - Location: `Dockerfile:39-43`; `internal/config/config.go:50, 214, 240, 293, 421`; `internal/cli/serve.go:92`; `internal/adapter/driving/http/handler.go:102, 119, 146-150, 259-262`
 - Reported by: codex-reviewer (medium), lead (medium)
 - Verification: confirmed
-- Description: the runtime stage sets only `ENV GO_ENV=production`, which templui reads. `GO_SAAS_ENVIRONMENT` defaults to `development`. In development the handler serves `http.FileServer(http.Dir("assets"))`, which is absent from the image, sets `secureCookies: !options.Development`, enables the GitHub and Google callback routes, and configuration validation skips the production checks: `sslmode=verify-full`, HTTPS base URL, distinct database usernames and OIDC-only providers.
+- Description: the runtime stage sets only `ENV GO_ENV=production`, which templui reads. `CORPUS_ENVIRONMENT` defaults to `development`. In development the handler serves `http.FileServer(http.Dir("assets"))`, which is absent from the image, sets `secureCookies: !options.Development`, enables the GitHub and Google callback routes, and configuration validation skips the production checks: `sslmode=verify-full`, HTTPS base URL, distinct database usernames and OIDC-only providers.
 - Impact: an image deployed without the variable issues non-Secure session cookies and accepts insecure database URLs and dev-only providers without failing. The missing assets make the mistake visible, but the security checks fail open silently. `docs/security-maintenance.md:8` relies on the operator remembering the variable.
-- Recommendation: add `ENV GO_SAAS_ENVIRONMENT=production` to the runtime stage so that missing production settings fail closed.
+- Recommendation: add `ENV CORPUS_ENVIRONMENT=production` to the runtime stage so that missing production settings fail closed.
 
 #### AC-003 - OIDC sign-in accepts an empty or missing `sub`
 
@@ -194,7 +194,7 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
 - Location: `internal/adapter/driven/persistence/access_email_store.go:57-68, 96, 111`; `internal/config/config.go:98, 379`; `internal/cli/worker.go:72`; `internal/adapter/driven/smtp/sender.go:28-31, 39, 54`
 - Reported by: codex-reviewer (medium), lead (medium)
 - Verification: confirmed
-- Description: `Claim` returns no lease token, and `Complete` and `Retry` match only `WHERE id=$1 AND status='processing'`. `GO_SAAS_WORKER_LEASE` is validated only as `> 0` and `<= 10m`. A send can take about 30s in the worst case (15s dial timeout plus a 15s connection deadline), which equals the default 30s lease.
+- Description: `Claim` returns no lease token, and `Complete` and `Retry` match only `WHERE id=$1 AND status='processing'`. `CORPUS_WORKER_LEASE` is validated only as `> 0` and `<= 10m`. A send can take about 30s in the worst case (15s dial timeout plus a 15s connection deadline), which equals the default 30s lease.
 - Impact: with more than one worker process, a second worker can reclaim a row during a slow send. The first worker then completes or reschedules the second worker's attempt, corrupting attempt counts and retry state, in addition to the documented duplicate-send risk.
 - Recommendation: return a lease token from `Claim` and require it, with the expected attempt, in `Complete` and `Retry`. Validate the lease to be greater than the worst-case SMTP send time.
 
@@ -256,7 +256,7 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
   - The tenant cache has no invalidation: a suspension takes effect within the TTL (5s default, 1m maximum, 0 disables).
   - The default database URLs embed development passwords. They use `sslmode=disable`, which production rejects, so they cannot start a production instance, but production never checks the passwords themselves.
   - A verified email from any enabled provider links to the existing principal with that email. Every enabled identity provider must therefore assert `email_verified` truthfully.
-- Recommendation: optionally emit HSTS when cookies are secure, and refuse the well-known development passwords when `GO_SAAS_ENVIRONMENT=production`.
+- Recommendation: optionally emit HSTS when cookies are secure, and refuse the well-known development passwords when `CORPUS_ENVIRONMENT=production`.
 
 #### AC-018 - Default scopes request `profile` data that is never used
 
@@ -346,7 +346,7 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
 - Impact: older retained events are unreachable for tenant owners in the UI.
 - Recommendation: add keyset pagination on `(occurred_at, id)`.
 
-#### AC-026 - Lowering `GO_SAAS_WORKER_MAX_ATTEMPTS` strands pending emails
+#### AC-026 - Lowering `CORPUS_WORKER_MAX_ATTEMPTS` strands pending emails
 
 - Priority: P3
 - Category: reliability
@@ -366,7 +366,7 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
 - Verification: confirmed
 - Description: the counters are mutex-guarded in-memory maps. `README.md:449` documents per-replica semantics only for the provisioning limiter, and the comment at `rate_limit.go:15` ("counts per scope rather than per process") is misleading.
 - Impact: N replicas multiply the effective sign-in budget by N without the operator knowing.
-- Recommendation: document the per-process semantics next to `GO_SAAS_AUTH_RATE_LIMIT_*` and fix the comment, or move the counters to a shared store.
+- Recommendation: document the per-process semantics next to `CORPUS_AUTH_RATE_LIMIT_*` and fix the comment, or move the counters to a shared store.
 
 #### AC-028 - Console lists are unbounded
 
@@ -419,7 +419,7 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
 - Location: `scripts/rename/identity.go:59-78, 245`; `internal/cli/command.go:69`; `internal/adapter/driving/http/views.templ:33`
 - Reported by: codex-reviewer (medium), lead (low)
 - Verification: confirmed
-- Description: `validateDisplayName` rejects only control characters and path separators, and the name is substituted as raw text, including inside the Go literal `Short: "Minimal server-first Go SaaS foundation"` and templ text, where `{` also breaks.
+- Description: `validateDisplayName` rejects only control characters and path separators, and the name is substituted as raw text, including inside the Go literal `Short: "Minimal server-first Corpus foundation"` and templ text, where `{` also breaks.
 - Impact: the rename reports success and the project no longer compiles.
 - Recommendation: restrict display names to a safe character set or escape them per context, and parse the result before applying.
 
@@ -477,7 +477,7 @@ No reviewer found an injection, a missing CSRF defense, a tenant isolation bypas
 | `rand.Read` error ignored | pi-reviewer F15 | Since Go 1.24, `crypto/rand.Read` never returns an error; `go.mod` declares 1.27.1. |
 | `Message-ID` may use `localhost` | pi-reviewer F19 | Configuration requires a base URL hostname. |
 | Ownership key typos silently disable the console | pi-reviewer F31 | `internal/config/config.go:325-327` rejects unknown keys. |
-| Unbounded webhook delivery bodies | pi-reviewer F18 | `maintain_webhook_history` deletes sent and failed deliveries after `GO_SAAS_WEBHOOK_DELIVERY_RETENTION`. |
+| Unbounded webhook delivery bodies | pi-reviewer F18 | `maintain_webhook_history` deletes sent and failed deliveries after `CORPUS_WEBHOOK_DELIVERY_RETENTION`. |
 | Empty audit operation for some routes | pi-reviewer F16 | Unknown patterns are logged as `<METHOD>_unknown`. |
 | Tenant hostname accepts IP literals | pi-reviewer F14 | `NormalizeHostname` rejects them (`internal/core/tenancy/domain/domain.go:318`). All-numeric labels pass, but hostnames are operator-set and only matched against inbound Host headers. |
 | OIDC client without timeout | pi-reviewer F17 | One client with `AuthProviderTimeout` (15s default, at most 1m) serves discovery, token exchange, JWKS and logout (`internal/cli/provider_http.go:12-27`). |

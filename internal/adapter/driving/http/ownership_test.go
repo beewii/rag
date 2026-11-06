@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
 )
 
 func TestMixedOwnershipControlsRoutesAndBothViewShapes(t *testing.T) {

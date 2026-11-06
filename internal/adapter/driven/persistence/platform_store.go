@@ -8,9 +8,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	platformdomain "github.com/kvitrvn/go-saas/internal/core/platform/domain"
-	platformdriven "github.com/kvitrvn/go-saas/internal/core/platform/port/driven"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
+	platformdriven "github.com/beewii/corpus/internal/core/platform/port/driven"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 type PlatformStore struct{ pool *pgxpool.Pool }

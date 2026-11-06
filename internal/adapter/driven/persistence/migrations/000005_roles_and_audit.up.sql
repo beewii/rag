@@ -42,10 +42,10 @@ CREATE POLICY tenancy_events_tenant_policy ON tenancy_events
 REVOKE ALL ON tenancy_events FROM PUBLIC;
 
 -- Append-only at the grant level: no UPDATE and no DELETE for either role.
-GRANT SELECT, INSERT ON tenancy_events TO go_saas_app;
-GRANT SELECT ON tenancy_events TO go_saas_provisioner;
+GRANT SELECT, INSERT ON tenancy_events TO corpus_app;
+GRANT SELECT ON tenancy_events TO corpus_provisioner;
 
--- The tenant console runs in the data plane, so go_saas_app stops being
+-- The tenant console runs in the data plane, so corpus_app stops being
 -- read-only on tenancy state. Row security on tenant_id, the service-layer
 -- permission check, and the absence of any DELETE grant are what remain.
-GRANT INSERT, UPDATE ON organizations, organization_memberships TO go_saas_app;
+GRANT INSERT, UPDATE ON organizations, organization_memberships TO corpus_app;

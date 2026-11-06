@@ -15,18 +15,18 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 
-	accessmaildomain "github.com/kvitrvn/go-saas/internal/core/accessmail/domain"
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	platformdomain "github.com/kvitrvn/go-saas/internal/core/platform/domain"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	accessmaildomain "github.com/beewii/corpus/internal/core/accessmail/domain"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 // This test owns and clears the configured database. Point it only at a
 // disposable PostgreSQL database.
 func TestMultiProviderMigrationPreservesDurableAuthenticationData(t *testing.T) {
-	databaseURL := os.Getenv("GO_SAAS_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("CORPUS_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("GO_SAAS_TEST_DATABASE_URL is not set")
+		t.Skip("CORPUS_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
 	engine, db, err := newMigrationEngine(ctx, databaseURL)
@@ -144,9 +144,9 @@ func assertTenantCompatibilityData(t *testing.T, db *sql.DB, userID string) {
 }
 
 func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *testing.T) {
-	databaseURL := os.Getenv("GO_SAAS_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("CORPUS_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("GO_SAAS_TEST_DATABASE_URL is not set")
+		t.Skip("CORPUS_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
 	engine, owner, err := newMigrationEngine(ctx, databaseURL)
@@ -170,9 +170,9 @@ func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *te
 	if err := engine.Steps(5); err != nil {
 		t.Fatalf("migrate through 000005: %v", err)
 	}
-	app := openRoleDB(t, databaseURL, "go_saas_app", "go_saas_app")
+	app := openRoleDB(t, databaseURL, "corpus_app", "corpus_app")
 	defer app.Close()
-	provisioner := openRoleDB(t, databaseURL, "go_saas_provisioner", "go_saas_provisioner")
+	provisioner := openRoleDB(t, databaseURL, "corpus_provisioner", "corpus_provisioner")
 	defer provisioner.Close()
 	const tenantA = "00000000-0000-0000-0000-000000000101"
 	const tenantB = "00000000-0000-0000-0000-000000000201"
@@ -224,7 +224,7 @@ func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *te
 	if tenants != 2 {
 		t.Fatalf("principal tenants=%d", tenants)
 	}
-	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_app", "go_saas_app"), 2)
+	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_app", "corpus_app"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *te
 	if outboxStatus != "failed" {
 		t.Fatalf("exhausted lease status=%q", outboxStatus)
 	}
-	provisionPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_provisioner", "go_saas_provisioner"), 2)
+	provisionPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_provisioner", "corpus_provisioner"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,9 +320,9 @@ func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *te
 }
 
 func TestIdentityAndOutboxPermissionRepairMigration(t *testing.T) {
-	databaseURL := os.Getenv("GO_SAAS_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("CORPUS_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("GO_SAAS_TEST_DATABASE_URL is not set")
+		t.Skip("CORPUS_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
 	engine, owner, err := newMigrationEngine(ctx, databaseURL)
@@ -347,7 +347,7 @@ func TestIdentityAndOutboxPermissionRepairMigration(t *testing.T) {
 		t.Fatalf("apply migrations: %v", err)
 	}
 
-	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_app", "go_saas_app"), 2)
+	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_app", "corpus_app"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,9 +378,9 @@ func TestIdentityAndOutboxPermissionRepairMigration(t *testing.T) {
 }
 
 func TestTenantMigrationRLSConstraintsAndRollbackBoundary(t *testing.T) {
-	databaseURL := os.Getenv("GO_SAAS_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("CORPUS_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("GO_SAAS_TEST_DATABASE_URL is not set")
+		t.Skip("CORPUS_TEST_DATABASE_URL is not set")
 	}
 	ctx := context.Background()
 	engine, owner, err := newMigrationEngine(ctx, databaseURL)
@@ -401,9 +401,9 @@ func TestTenantMigrationRLSConstraintsAndRollbackBoundary(t *testing.T) {
 		t.Fatalf("migrate fresh schema through 000005: %v", err)
 	}
 
-	app := openRoleDB(t, databaseURL, "go_saas_app", "go_saas_app")
+	app := openRoleDB(t, databaseURL, "corpus_app", "corpus_app")
 	defer app.Close()
-	provisioner := openRoleDB(t, databaseURL, "go_saas_provisioner", "go_saas_provisioner")
+	provisioner := openRoleDB(t, databaseURL, "corpus_provisioner", "corpus_provisioner")
 	defer provisioner.Close()
 	const tenantA = "00000000-0000-0000-0000-000000000101"
 	const tenantB = "00000000-0000-0000-0000-000000000201"
@@ -423,7 +423,7 @@ func TestTenantMigrationRLSConstraintsAndRollbackBoundary(t *testing.T) {
 	ensureTenantFixture(t, provisioner, tenantB, orgB, userB, "b", "same@example.com")
 	insertIdentity(t, app, tenantA, userA)
 	insertIdentity(t, app, tenantB, userB)
-	provisionPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_provisioner", "go_saas_provisioner"), 2)
+	provisionPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_provisioner", "corpus_provisioner"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,8 +558,8 @@ func TestTenantMigrationRLSConstraintsAndRollbackBoundary(t *testing.T) {
 func assertRolesAndAuditTrail(t *testing.T, ctx context.Context, app *sql.DB, databaseURL, tenantA, tenantB, orgA, userA, userB string) {
 	t.Helper()
 	// The console runs in the data plane, so these paths are exercised as
-	// go_saas_app rather than as the provisioner.
-	pool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_app", "go_saas_app"), 2)
+	// corpus_app rather than as the provisioner.
+	pool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_app", "corpus_app"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +733,7 @@ func withTenantQuery(ctx context.Context, db *sql.DB, tenantID, query string, ta
 // sessions, which is the whole point of scoping accounts by tenant.
 func assertDuplicateIdentitiesStayIsolated(t *testing.T, ctx context.Context, databaseURL, tenantA, tenantB, userA, userB string) {
 	t.Helper()
-	pool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_app", "go_saas_app"), 4)
+	pool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_app", "corpus_app"), 4)
 	if err != nil {
 		t.Fatal(err)
 	}

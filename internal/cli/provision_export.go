@@ -10,9 +10,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence"
-	provisioning "github.com/kvitrvn/go-saas/internal/adapter/driving/provisioning"
-	"github.com/kvitrvn/go-saas/internal/config"
+	"github.com/beewii/corpus/internal/adapter/driven/persistence"
+	provisioning "github.com/beewii/corpus/internal/adapter/driving/provisioning"
+	"github.com/beewii/corpus/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -63,7 +63,7 @@ func exportProvisioning(ctx context.Context, cfg config.Config, path string) err
 			Source    string            `json:"source"`
 			Cursor    string            `json:"cursor"`
 			Ownership map[string]string `json:"ownership"`
-		}{"header", "go-saas-provisioning-export-v1", source, provisioning.EncodeEventCursor(key, source, position), cfg.Ownership()}
+		}{"header", "corpus-provisioning-export-v1", source, provisioning.EncodeEventCursor(key, source, position), cfg.Ownership()}
 		if err := json.NewEncoder(out).Encode(header); err != nil {
 			return 0, err
 		}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/service"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/service"
 )
 
 type ProvisioningReadStore struct{ pool *pgxpool.Pool }

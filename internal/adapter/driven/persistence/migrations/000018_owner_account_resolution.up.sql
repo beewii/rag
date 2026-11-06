@@ -6,10 +6,10 @@
 -- UPDATE policy cannot restrict columns, so it only reaches the unlinked
 -- accounts that attach_principal_accounts may link.
 CREATE POLICY users_owner_unscoped_select_policy ON users
-    FOR SELECT TO go_saas
+    FOR SELECT TO corpus
     USING (NULLIF(current_setting('app.tenant_id', true), '') IS NULL);
 CREATE POLICY users_owner_unscoped_update_policy ON users
-    FOR UPDATE TO go_saas
+    FOR UPDATE TO corpus
     USING (NULLIF(current_setting('app.tenant_id', true), '') IS NULL
         AND principal_id IS NULL)
     WITH CHECK (NULLIF(current_setting('app.tenant_id', true), '') IS NULL);

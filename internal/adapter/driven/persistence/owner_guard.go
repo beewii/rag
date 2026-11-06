@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 // Serialize owner changes before reading or locking individual records. The

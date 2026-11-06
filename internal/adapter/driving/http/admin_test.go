@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 func ownerFakes() (*fakeAuth, *fakeTenancy) {

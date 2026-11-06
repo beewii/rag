@@ -1,4 +1,4 @@
-module github.com/kvitrvn/go-saas
+module github.com/beewii/corpus
 
 go 1.27.3
 

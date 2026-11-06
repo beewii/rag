@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 // auditPageSize is one screen of the audit trail. The service clamps anything

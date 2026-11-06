@@ -26,13 +26,13 @@ import (
 )
 
 func TestManagedContract(t *testing.T) {
-	base := os.Getenv("GO_SAAS_TEST_PROVISIONING_URL")
+	base := os.Getenv("CORPUS_TEST_PROVISIONING_URL")
 	if base == "" {
 		t.Skip("run make test-contract for the managed fixture")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
-	pair, err := tls.LoadX509KeyPair(os.Getenv("GO_SAAS_TEST_CLIENT_CERT"), os.Getenv("GO_SAAS_TEST_CLIENT_KEY"))
+	pair, err := tls.LoadX509KeyPair(os.Getenv("CORPUS_TEST_CLIENT_CERT"), os.Getenv("CORPUS_TEST_CLIENT_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestManagedContract(t *testing.T) {
 	}
 	clientURI := leaf.URIs[0].String()
 
-	ca, err := os.ReadFile(os.Getenv("GO_SAAS_PROVISIONING_CLIENT_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("CORPUS_PROVISIONING_CLIENT_CA_FILE"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestManagedContract(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
-	db, err := sql.Open("pgx", os.Getenv("GO_SAAS_TEST_DATABASE_URL"))
+	db, err := sql.Open("pgx", os.Getenv("CORPUS_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestManagedContract(t *testing.T) {
 		for _, item := range resources {
 			read(item.query, item.body)
 		}
-		app, err := sql.Open("pgx", os.Getenv("GO_SAAS_DATABASE_URL"))
+		app, err := sql.Open("pgx", os.Getenv("CORPUS_DATABASE_URL"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,14 +269,14 @@ func TestManagedContract(t *testing.T) {
 		var manifest map[string]string
 		decodeErr := json.NewDecoder(res.Body).Decode(&manifest)
 		res.Body.Close()
-		want := map[string]string{"name": "go-saas", "version": "contract-fixture", "contract_version": "0.1.0-draft.3"}
+		want := map[string]string{"name": "corpus", "version": "contract-fixture", "contract_version": "0.1.0-draft.3"}
 		if decodeErr != nil || res.StatusCode != 200 || !reflect.DeepEqual(manifest, want) {
 			t.Fatal("unexpected manifest or build version")
 		}
 		if after := snapshot(); after != before {
 			t.Fatal("discovery changed durable state")
 		}
-		publicReq, err := http.NewRequestWithContext(ctx, "GET", os.Getenv("GO_SAAS_TEST_PUBLIC_URL")+"/v1/manifest", nil)
+		publicReq, err := http.NewRequestWithContext(ctx, "GET", os.Getenv("CORPUS_TEST_PUBLIC_URL")+"/v1/manifest", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,8 +291,8 @@ func TestManagedContract(t *testing.T) {
 		}
 
 		fixture := writeContractFixtures(t)
-		reportPath := os.Getenv("GO_SAAS_TEST_CONTRACT_REPORT")
-		cmd := exec.CommandContext(ctx, os.Getenv("GO_SAAS_TEST_COVENANT_BINARY"), "--base-url", base, "--contract-dir", filepath.Join(os.Getenv("GO_SAAS_TEST_COVENANT_DIR"), "contract"), "--ca", os.Getenv("GO_SAAS_PROVISIONING_CLIENT_CA_FILE"), "--cert", os.Getenv("GO_SAAS_TEST_CLIENT_CERT"), "--key", os.Getenv("GO_SAAS_TEST_CLIENT_KEY"), "--fixtures", fixture, "--profile", "provisioning", "--report", reportPath)
+		reportPath := os.Getenv("CORPUS_TEST_CONTRACT_REPORT")
+		cmd := exec.CommandContext(ctx, os.Getenv("CORPUS_TEST_COVENANT_BINARY"), "--base-url", base, "--contract-dir", filepath.Join(os.Getenv("CORPUS_TEST_COVENANT_DIR"), "contract"), "--ca", os.Getenv("CORPUS_PROVISIONING_CLIENT_CA_FILE"), "--cert", os.Getenv("CORPUS_TEST_CLIENT_CERT"), "--key", os.Getenv("CORPUS_TEST_CLIENT_KEY"), "--fixtures", fixture, "--profile", "provisioning", "--report", reportPath)
 		output, err := cmd.CombinedOutput()
 		exitCode := 0
 		if err != nil {

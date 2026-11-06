@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 type teamProvisioner interface {
@@ -27,7 +27,7 @@ const (
 )
 
 // Teams and team memberships belong to the common contract. Physical DELETE is
-// a go-saas extension: a team must have no memberships, and both deletions are
+// a corpus extension: a team must have no memberships, and both deletions are
 // idempotent when the resource is absent.
 func (h *handler) registerTeams(mux *http.ServeMux, teams teamProvisioner) {
 	registerWritableResource(h, mux, teamUnitPath, teamCollectionPath,

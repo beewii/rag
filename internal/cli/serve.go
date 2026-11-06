@@ -14,18 +14,18 @@ import (
 
 	"github.com/spf13/cobra"
 
-	githubadapter "github.com/kvitrvn/go-saas/internal/adapter/driven/github"
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/oidc"
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence"
-	httpadapter "github.com/kvitrvn/go-saas/internal/adapter/driving/http"
-	provisioningadapter "github.com/kvitrvn/go-saas/internal/adapter/driving/provisioning"
-	"github.com/kvitrvn/go-saas/internal/config"
-	"github.com/kvitrvn/go-saas/internal/core/auth/port/driven"
-	authservice "github.com/kvitrvn/go-saas/internal/core/auth/service"
-	platformservice "github.com/kvitrvn/go-saas/internal/core/platform/service"
-	tenantservice "github.com/kvitrvn/go-saas/internal/core/tenancy/service"
-	webhookcore "github.com/kvitrvn/go-saas/internal/core/webhook"
-	"github.com/kvitrvn/go-saas/internal/i18n"
+	githubadapter "github.com/beewii/corpus/internal/adapter/driven/github"
+	"github.com/beewii/corpus/internal/adapter/driven/oidc"
+	"github.com/beewii/corpus/internal/adapter/driven/persistence"
+	httpadapter "github.com/beewii/corpus/internal/adapter/driving/http"
+	provisioningadapter "github.com/beewii/corpus/internal/adapter/driving/provisioning"
+	"github.com/beewii/corpus/internal/config"
+	"github.com/beewii/corpus/internal/core/auth/port/driven"
+	authservice "github.com/beewii/corpus/internal/core/auth/service"
+	platformservice "github.com/beewii/corpus/internal/core/platform/service"
+	tenantservice "github.com/beewii/corpus/internal/core/tenancy/service"
+	webhookcore "github.com/beewii/corpus/internal/core/webhook"
+	"github.com/beewii/corpus/internal/i18n"
 )
 
 func newServeCommand(options Options) *cobra.Command {

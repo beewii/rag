@@ -36,7 +36,7 @@ including reusing a former UUID. Event consumers always re-read current state.
 
 ## Wire profile
 
-The full `go-saas-v1` manifest advertises `lifecycle.resources`,
+The full `corpus-v1` manifest advertises `lifecycle.resources`,
 `deletion_suffix` and `confirmation_suffix`, plus deleted/export_confirmed/purged
 event types. The minimal App Covenant manifest stays unchanged. Lifecycle is an
 application extension; the independent harness covers only the `provisioning`
@@ -97,14 +97,14 @@ memberships of a deleted organization or member are frozen like other descendant
 
 ## Worker and database boundaries
 
-`GO_SAAS_DELETION_RETENTION` defaults to `720h` (30 days); valid values are one
+`CORPUS_DELETION_RETENTION` defaults to `720h` (30 days); valid values are one
 second through 3650 days. Fractional seconds round up. The deadline is fixed when DELETE commits; changing
 configuration never shortens an existing deadline. The lower bound permits
 short isolated tests; production policy must choose an appropriate value.
-`GO_SAAS_PURGE_POLL_INTERVAL` defaults to `1m`, between one second and one hour.
+`CORPUS_PURGE_POLL_INTERVAL` defaults to `1m`, between one second and one hour.
 The worker checks at startup and each interval in both deployment modes.
 
-The purge loop uses `GO_SAAS_WEBHOOK_DATABASE_URL`, even when webhook delivery
+The purge loop uses `CORPUS_WEBHOOK_DATABASE_URL`, even when webhook delivery
 is disabled. That role can execute narrow owner functions and list at most 100
 due keys through a function; it has no direct DELETE or account/session reads.
 The public role cannot schedule, confirm or purge. Each scope is purged in its
@@ -126,7 +126,7 @@ Physical purge removes:
   Base-origin sessions survive with their active tenant cleared.
 - Organization: its memberships, teams, resource row and matching audit facts.
 - Member: its memberships, team memberships, outbox and row; retained audit actions on other
-  resources replace the actor with `urn:go-saas:actor:erased`. Global principal,
+  resources replace the actor with `urn:corpus:actor:erased`. Global principal,
   provider links and other tenant sessions follow existing orphan retention.
 - Every scope: matching publication history and materialized webhook deliveries,
   including deliveries whose publication was already pruned. Product keys must

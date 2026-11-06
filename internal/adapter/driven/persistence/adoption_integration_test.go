@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/beewii/corpus/internal/adapter/driven/persistence/migrations"
+	auth "github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 	"github.com/jackc/pgx/v5"
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence/migrations"
-	auth "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
 )
 
 func TestAdoptionExportAndLeafDeletion(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "go_saas_provisioner")
+	pool := journalPool(t, f, "corpus_provisioner")
 	ctx := t.Context()
 	store := NewTenancyStore(pool)
 	const tenant = "90000000-0000-0000-0000-000000000061"
@@ -112,7 +112,7 @@ func TestAdoptionExportAndLeafDeletion(t *testing.T) {
 	if _, err := NewProvisioningReadStore(pool).ReadDomain(ctx, tenant, host.Hostname); err != nil {
 		t.Fatal(err)
 	}
-	owner := journalPool(t, f, "go_saas")
+	owner := journalPool(t, f, "corpus")
 	if _, err := owner.Exec(ctx, `INSERT INTO webhook_subscriptions(id,url,status,secrets,last_sequence) VALUES($1,'https://receiver.test','active',ARRAY['private'],0)`, tenant); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAdoptionExportAndLeafDeletion(t *testing.T) {
 
 func TestExportFailureKeepsDatabaseUnchanged(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "go_saas_provisioner")
+	pool := journalPool(t, f, "corpus_provisioner")
 	sentinel := errors.New("disk full")
 	_, err := NewTenancyStore(pool).EnsureTenant(t.Context(), journalActor, domain.Tenant{ID: "90000000-0000-0000-0000-000000000071", Slug: "export", Name: "Export", Status: domain.StatusSuspended}, nil)
 	if err != nil {
@@ -190,7 +190,7 @@ func (w failingExportWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestExportSnapshotSurvivesConcurrentMutation(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "go_saas_provisioner")
+	pool := journalPool(t, f, "corpus_provisioner")
 	store := NewTenancyStore(pool)
 	const tenant = "90000000-0000-0000-0000-000000000075"
 	const org = "90000000-0000-0000-0000-000000000076"

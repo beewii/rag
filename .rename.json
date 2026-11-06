@@ -1,7 +1,7 @@
 {
-  "display_name": "Go SaaS",
-  "module_path": "github.com/kvitrvn/go-saas",
-  "binary_slug": "go-saas",
-  "env_prefix": "GO_SAAS_",
-  "postgres_identifier": "go_saas"
+  "display_name": "Corpus",
+  "module_path": "github.com/beewii/corpus",
+  "binary_slug": "corpus",
+  "env_prefix": "CORPUS_",
+  "postgres_identifier": "corpus"
 }

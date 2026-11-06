@@ -51,7 +51,7 @@
 // handoffs cannot authorize the detached account because account resolution
 // reads its current principal_id; other accounts and global sessions survive.
 // Migration 000011 adds subscriptions and one pending delivery per subscription.
-// The dedicated go_saas_webhook role reads publication and signing secrets but
+// The dedicated corpus_webhook role reads publication and signing secrets but
 // cannot read account/session data. Enqueue copies immutable CloudEvents bytes
 // and advances a subscription checkpoint atomically, locking the retention
 // state against pruning. Claims use SKIP LOCKED; lease UUIDs and configuration

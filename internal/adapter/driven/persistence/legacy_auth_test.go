@@ -5,8 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/beewii/corpus/internal/core/auth/domain"
 	"github.com/jackc/pgx/v5"
-	"github.com/kvitrvn/go-saas/internal/core/auth/domain"
 	"time"
 )
 

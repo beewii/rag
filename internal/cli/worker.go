@@ -11,13 +11,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence"
-	smtpadapter "github.com/kvitrvn/go-saas/internal/adapter/driven/smtp"
-	webhookadapter "github.com/kvitrvn/go-saas/internal/adapter/driven/webhook"
-	"github.com/kvitrvn/go-saas/internal/config"
-	mailservice "github.com/kvitrvn/go-saas/internal/core/accessmail/service"
-	webhookcore "github.com/kvitrvn/go-saas/internal/core/webhook"
-	"github.com/kvitrvn/go-saas/internal/i18n"
+	"github.com/beewii/corpus/internal/adapter/driven/persistence"
+	smtpadapter "github.com/beewii/corpus/internal/adapter/driven/smtp"
+	webhookadapter "github.com/beewii/corpus/internal/adapter/driven/webhook"
+	"github.com/beewii/corpus/internal/config"
+	mailservice "github.com/beewii/corpus/internal/core/accessmail/service"
+	webhookcore "github.com/beewii/corpus/internal/core/webhook"
+	"github.com/beewii/corpus/internal/i18n"
 )
 
 func newWorkerCommand(options Options) *cobra.Command {

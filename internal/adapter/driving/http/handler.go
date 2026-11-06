@@ -17,9 +17,9 @@ import (
 	"github.com/a-h/templ"
 	"golang.org/x/text/language"
 
-	"github.com/kvitrvn/go-saas/assets"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
-	"github.com/kvitrvn/go-saas/internal/i18n"
+	"github.com/beewii/corpus/assets"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/i18n"
 )
 
 const maxRequestBody = 1 << 20
@@ -209,7 +209,7 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 
 	// The tenant console. Reads stay available in every console mode because
 	// they are the tenant role's reason to exist; only the writes follow
-	// GO_SAAS_DEPLOYMENT_MODE.
+	// CORPUS_DEPLOYMENT_MODE.
 	mux.HandleFunc("GET /admin", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminOverview))
 	mux.HandleFunc("GET /admin/organizations/{organizationSlug}/members", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminOrganizationMembers))
 	mux.HandleFunc("GET /admin/accounts", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminAccounts))

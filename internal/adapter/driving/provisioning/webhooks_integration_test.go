@@ -26,17 +26,17 @@ import (
 )
 
 func TestManagedContractWebhooks(t *testing.T) {
-	base := os.Getenv("GO_SAAS_TEST_PROVISIONING_URL")
+	base := os.Getenv("CORPUS_TEST_PROVISIONING_URL")
 	if base == "" {
 		t.Skip("run make test-contract")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	pair, err := tls.LoadX509KeyPair(os.Getenv("GO_SAAS_TEST_CLIENT_CERT"), os.Getenv("GO_SAAS_TEST_CLIENT_KEY"))
+	pair, err := tls.LoadX509KeyPair(os.Getenv("CORPUS_TEST_CLIENT_CERT"), os.Getenv("CORPUS_TEST_CLIENT_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := os.ReadFile(os.Getenv("GO_SAAS_PROVISIONING_CLIENT_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("CORPUS_PROVISIONING_CLIENT_CA_FILE"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,8 +129,8 @@ func TestManagedContractWebhooks(t *testing.T) {
 	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: receiver.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	worker := exec.CommandContext(ctx, os.Getenv("GO_SAAS_TEST_APP_BINARY"), "worker")
-	worker.Env = append(os.Environ(), "GO_SAAS_WEBHOOK_CA_FILE="+caPath, "GO_SAAS_DATABASE_AUTO_MIGRATE=false", "GO_SAAS_WEBHOOK_POLL_INTERVAL=50ms")
+	worker := exec.CommandContext(ctx, os.Getenv("CORPUS_TEST_APP_BINARY"), "worker")
+	worker.Env = append(os.Environ(), "CORPUS_WEBHOOK_CA_FILE="+caPath, "CORPUS_DATABASE_AUTO_MIGRATE=false", "CORPUS_WEBHOOK_POLL_INTERVAL=50ms")
 	worker.Stdout = io.Discard
 	worker.Stderr = io.Discard
 	if err := worker.Start(); err != nil {
@@ -184,7 +184,7 @@ func TestManagedContractWebhooks(t *testing.T) {
 		t.Fatal("webhook and feed event profiles differ")
 	}
 	// Wait for durable acknowledgement rather than treating HTTP receipt as success.
-	db, err := sql.Open("pgx", os.Getenv("GO_SAAS_TEST_DATABASE_URL"))
+	db, err := sql.Open("pgx", os.Getenv("CORPUS_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,11 +9,11 @@ CREATE TABLE logout_replays (
     PRIMARY KEY (issuer_hash, jti_hash)
 );
 CREATE INDEX logout_replays_expiry_idx ON logout_replays(expires_at);
-GRANT SELECT, INSERT ON logout_replays TO go_saas_app;
+GRANT SELECT, INSERT ON logout_replays TO corpus_app;
 
 CREATE FUNCTION purge_logout_replays() RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
     DELETE FROM public.logout_replays WHERE expires_at <= statement_timestamp();
 $$;
 REVOKE ALL ON FUNCTION purge_logout_replays() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION purge_logout_replays() TO go_saas_app, go_saas_webhook;
+GRANT EXECUTE ON FUNCTION purge_logout_replays() TO corpus_app, corpus_webhook;

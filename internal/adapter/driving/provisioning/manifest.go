@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
-const ManifestProfile = "go-saas-v1"
+const ManifestProfile = "corpus-v1"
 
 // ContractVersion is the exact App Covenant draft this adapter implements.
 const ContractVersion = "0.1.0-draft.3"
@@ -52,8 +52,8 @@ func (h *handler) manifest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_parameter", "The manifest profile is invalid.")
 		return
 	}
-	identity := manifestIdentity{Name: "go-saas", Version: h.applicationVersion, ContractVersion: ContractVersion}
-	w.Header().Set("Link", `</v1/manifest?profile=go-saas-v1>; rel="alternate"; type="application/json"`)
+	identity := manifestIdentity{Name: "corpus", Version: h.applicationVersion, ContractVersion: ContractVersion}
+	w.Header().Set("Link", `</v1/manifest?profile=corpus-v1>; rel="alternate"; type="application/json"`)
 	if len(query) == 0 {
 		writeJSON(w, http.StatusOK, identity)
 		return

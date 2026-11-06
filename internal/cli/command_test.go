@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence"
-	"github.com/kvitrvn/go-saas/internal/config"
+	"github.com/beewii/corpus/internal/adapter/driven/persistence"
+	"github.com/beewii/corpus/internal/config"
 )
 
 func TestVersionCommand(t *testing.T) {
@@ -26,7 +26,7 @@ func TestVersionCommand(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if got := output.String(); got != "go-saas v1.2.3 (commit abc123, built 2026-07-28)\n" {
+	if got := output.String(); got != "corpus v1.2.3 (commit abc123, built 2026-07-28)\n" {
 		t.Errorf("output = %q", got)
 	}
 }

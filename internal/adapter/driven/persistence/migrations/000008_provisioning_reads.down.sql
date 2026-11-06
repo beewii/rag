@@ -22,7 +22,7 @@ BEGIN
     RETURN attached;
 END
 $$;
-ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO go_saas;
+ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO corpus;
 REVOKE ALL ON FUNCTION attach_principal_accounts(uuid, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO go_saas_app;
+GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO corpus_app;
 

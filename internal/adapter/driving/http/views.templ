@@ -4,8 +4,8 @@ import (
 	"time"
 
 	"github.com/axadrn/shadcn-templ/v2/components/button"
-	"github.com/kvitrvn/go-saas/internal/adapter/driving/http/components/localeswitch"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/adapter/driving/http/components/localeswitch"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 templ layout(title string) {
@@ -29,7 +29,7 @@ templ layout(title string) {
 templ applicationHeader(administrative bool) {
 	<header class="border-b border-zinc-200 bg-white">
 		<div class="mx-auto flex min-h-16 max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
-			<a href="/" class="font-semibold tracking-tight outline-none hover:text-zinc-600 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4">Go SaaS</a>
+			<a href="/" class="font-semibold tracking-tight outline-none hover:text-zinc-600 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4">Corpus</a>
 			<div class="flex items-center gap-3">
 				<a href="/organizations" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "nav.organizations") }</a>
 				if administrative {

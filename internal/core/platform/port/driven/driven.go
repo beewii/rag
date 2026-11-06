@@ -4,7 +4,7 @@ package driven
 import (
 	"context"
 
-	"github.com/kvitrvn/go-saas/internal/core/platform/domain"
+	"github.com/beewii/corpus/internal/core/platform/domain"
 )
 
 type Store interface {

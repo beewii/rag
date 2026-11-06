@@ -32,7 +32,7 @@
 // The composition root injects the database's persistent cursor signing key.
 // Reads retain mTLS, rate limiting and request IDs; responses are not cached.
 // Effective PUTs propagate the authorized URI SAN and selected request ID to
-// atomic audit/publication writes. The urn:go-saas: namespace is reserved for
+// atomic audit/publication writes. The urn:corpus: namespace is reserved for
 // local actors and is never authorized by TLS or request allowlists.
 // GET /v1/events/cursor captures the safe horizon before collection traversal;
 // GET /v1/events returns identifier-only CloudEvents and a continuation cursor.
@@ -56,7 +56,7 @@
 // the key. Account/principal conflicts return identity_conflict/principal_conflict
 // without leaking the conflicting account. This extends the current draft;
 // application tests cover it separately from the independent provisioning profile.
-// The go-saas-v1 manifest profile adds build commit, registered resource paths,
+// The corpus-v1 manifest profile adds build commit, registered resource paths,
 // ownership, event vocabulary and authorization catalogues. The default response
 // preserves the strict common draft. Resources injected through Options use
 // typed PUT/GET/list transport within the same middleware; descriptors and routes

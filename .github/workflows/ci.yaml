@@ -151,14 +151,14 @@ jobs:
         with:
           context: .
           load: true
-          tags: go-saas:local
+          tags: corpus:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan production image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: go-saas:local
+          image-ref: corpus:local
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -168,14 +168,14 @@ jobs:
       - name: Generate image SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: go-saas:local
+          image-ref: corpus:local
           format: cyclonedx
-          output: go-saas.sbom.cdx.json
+          output: corpus.sbom.cdx.json
           skip-setup-trivy: true
 
       - name: Upload image SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: go-saas-sbom-${{ github.sha }}
-          path: go-saas.sbom.cdx.json
+          name: corpus-sbom-${{ github.sha }}
+          path: corpus.sbom.cdx.json
           retention-days: 30

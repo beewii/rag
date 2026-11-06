@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const ProvisioningCLIActor = "urn:go-saas:cli:provision"
+const ProvisioningCLIActor = "urn:corpus:cli:provision"
 
 // ProvisioningActor identifies a control-plane writer independently of accounts.
 type ProvisioningActor struct {

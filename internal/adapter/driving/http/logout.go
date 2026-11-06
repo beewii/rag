@@ -5,8 +5,8 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	authservice "github.com/kvitrvn/go-saas/internal/core/auth/service"
+	"github.com/beewii/corpus/internal/core/auth/domain"
+	authservice "github.com/beewii/corpus/internal/core/auth/service"
 )
 
 func (h *handler) backChannelLogout(providerID string) http.HandlerFunc {

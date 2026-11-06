@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/accessmail/domain"
-	"github.com/kvitrvn/go-saas/internal/core/accessmail/port/driven"
+	"github.com/beewii/corpus/internal/core/accessmail/domain"
+	"github.com/beewii/corpus/internal/core/accessmail/port/driven"
 )
 
 type Worker struct {

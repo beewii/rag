@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/auth/domain"
+	"github.com/beewii/corpus/internal/core/auth/domain"
 )
 
 func TestLogoutTokenValidation(t *testing.T) {

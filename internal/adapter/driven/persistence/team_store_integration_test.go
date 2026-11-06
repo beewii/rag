@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 func TestTeamProvisioningInvariantsAndPublication(t *testing.T) {
 	f := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	provision := journalPool(t, f, "go_saas_provisioner")
+	provision := journalPool(t, f, "corpus_provisioner")
 	tenancy, teams, users := NewTenancyStore(provision), NewTeamStore(provision), NewUserStore(provision)
 	const (
 		tenantID   = "91000000-0000-0000-0000-000000000001"
@@ -161,10 +161,10 @@ func TestTeamProvisioningInvariantsAndPublication(t *testing.T) {
 func TestTeamConsoleFactsAndOrganizationPurge(t *testing.T) {
 	f := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	provision := journalPool(t, f, "go_saas_provisioner")
-	app := journalPool(t, f, "go_saas_app")
-	worker := journalPool(t, f, "go_saas_webhook")
-	owner := journalPool(t, f, "go_saas")
+	provision := journalPool(t, f, "corpus_provisioner")
+	app := journalPool(t, f, "corpus_app")
+	worker := journalPool(t, f, "corpus_webhook")
+	owner := journalPool(t, f, "corpus")
 	tenancy, users := NewTenancyStore(provision), NewUserStore(provision)
 	console := NewTeamStore(app)
 	const (

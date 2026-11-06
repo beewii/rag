@@ -1,6 +1,6 @@
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='go_saas_webhook' AND NOT rolbypassrls AND NOT rolsuper) THEN
-        RAISE EXCEPTION 'create the NOBYPASSRLS non-superuser go_saas_webhook role before migration';
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='corpus_webhook' AND NOT rolbypassrls AND NOT rolsuper) THEN
+        RAISE EXCEPTION 'create the NOBYPASSRLS non-superuser corpus_webhook role before migration';
     END IF;
 END $$;
 
@@ -36,16 +36,16 @@ CREATE TABLE webhook_deliveries (
 CREATE UNIQUE INDEX webhook_one_pending ON webhook_deliveries(subscription_id) WHERE status IN ('pending','processing');
 CREATE INDEX webhook_ready ON webhook_deliveries(available_at) WHERE status IN ('pending','processing');
 CREATE INDEX webhook_retention ON webhook_deliveries(updated_at) WHERE status IN ('sent','failed');
-REVOKE ALL ON webhook_subscriptions, webhook_deliveries FROM PUBLIC, go_saas_app, go_saas_provisioner, go_saas_webhook;
-GRANT SELECT, INSERT ON webhook_subscriptions TO go_saas_provisioner;
-GRANT UPDATE(url,status,secrets,updated_at,generation) ON webhook_subscriptions TO go_saas_provisioner;
-GRANT SELECT ON webhook_deliveries TO go_saas_provisioner;
-GRANT SELECT ON webhook_subscriptions, change_publication, change_publication_state, change_feed_identity TO go_saas_webhook;
-GRANT UPDATE(last_sequence,history_lost_at,last_delivered_at) ON webhook_subscriptions TO go_saas_webhook;
+REVOKE ALL ON webhook_subscriptions, webhook_deliveries FROM PUBLIC, corpus_app, corpus_provisioner, corpus_webhook;
+GRANT SELECT, INSERT ON webhook_subscriptions TO corpus_provisioner;
+GRANT UPDATE(url,status,secrets,updated_at,generation) ON webhook_subscriptions TO corpus_provisioner;
+GRANT SELECT ON webhook_deliveries TO corpus_provisioner;
+GRANT SELECT ON webhook_subscriptions, change_publication, change_publication_state, change_feed_identity TO corpus_webhook;
+GRANT UPDATE(last_sequence,history_lost_at,last_delivered_at) ON webhook_subscriptions TO corpus_webhook;
 -- Row locking the horizon requires UPDATE privilege on at least one column.
-GRANT UPDATE(singleton) ON change_publication_state TO go_saas_webhook;
-GRANT SELECT, INSERT, UPDATE ON webhook_deliveries TO go_saas_webhook;
-GRANT EXECUTE ON FUNCTION refresh_change_horizon() TO go_saas_webhook;
+GRANT UPDATE(singleton) ON change_publication_state TO corpus_webhook;
+GRANT SELECT, INSERT, UPDATE ON webhook_deliveries TO corpus_webhook;
+GRANT EXECUTE ON FUNCTION refresh_change_horizon() TO corpus_webhook;
 
 CREATE FUNCTION maintain_webhook_history(audit_before timestamptz, publication_before timestamptz, orphan_before timestamptz, delivery_before timestamptz) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -58,4 +58,4 @@ BEGIN
     DELETE FROM public.webhook_deliveries WHERE status IN ('sent','failed') AND updated_at < delivery_before;
 END $$;
 REVOKE ALL ON FUNCTION maintain_webhook_history(timestamptz,timestamptz,timestamptz,timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION maintain_webhook_history(timestamptz,timestamptz,timestamptz,timestamptz) TO go_saas_webhook;
+GRANT EXECUTE ON FUNCTION maintain_webhook_history(timestamptz,timestamptz,timestamptz,timestamptz) TO corpus_webhook;

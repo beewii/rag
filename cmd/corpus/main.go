@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/kvitrvn/go-saas/internal/cli"
+	"github.com/beewii/corpus/internal/cli"
 )
 
 var (

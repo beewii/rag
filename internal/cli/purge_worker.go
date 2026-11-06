@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence"
-	"github.com/kvitrvn/go-saas/internal/config"
+	"github.com/beewii/corpus/internal/adapter/driven/persistence"
+	"github.com/beewii/corpus/internal/config"
 )
 
 func purgeWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

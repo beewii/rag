@@ -10,19 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beewii/corpus/internal/adapter/driven/persistence/migrations"
+	auth "github.com/beewii/corpus/internal/core/auth/domain"
+	platform "github.com/beewii/corpus/internal/core/platform/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 	"github.com/jackc/pgx/v5"
-	"github.com/kvitrvn/go-saas/internal/adapter/driven/persistence/migrations"
-	auth "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	platform "github.com/kvitrvn/go-saas/internal/core/platform/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
 )
 
 func TestResourceLifecycleRetentionExportAndPurge(t *testing.T) {
 	f := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	provision := journalPool(t, f, "go_saas_provisioner")
-	owner := journalPool(t, f, "go_saas")
-	worker := journalPool(t, f, "go_saas_webhook")
+	provision := journalPool(t, f, "corpus_provisioner")
+	owner := journalPool(t, f, "corpus")
+	worker := journalPool(t, f, "corpus_webhook")
 	life := NewLifecycleStore(provision)
 	store := NewTenancyStore(provision)
 	reads := NewProvisioningReadStore(provision)
@@ -101,7 +101,7 @@ func TestResourceLifecycleRetentionExportAndPurge(t *testing.T) {
 		t.Fatal("member survived", err)
 	}
 	var sanitized bool
-	if err := owner.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenancy_events WHERE actor_uri='urn:go-saas:actor:erased')`).Scan(&sanitized); err != nil || !sanitized {
+	if err := owner.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenancy_events WHERE actor_uri='urn:corpus:actor:erased')`).Scan(&sanitized); err != nil || !sanitized {
 		t.Fatal("actor not sanitized", err)
 	}
 
@@ -134,7 +134,7 @@ func TestResourceLifecycleRetentionExportAndPurge(t *testing.T) {
 	if _, err := store.EnsureOrganization(ctx, journalActor, domain.Organization{ID: org, TenantID: tenant.ID, Slug: "home", Name: "changed", Status: domain.StatusActive}, nil); !errors.Is(err, domain.ErrDeleted) {
 		t.Fatal("changed frozen subtree", err)
 	}
-	if _, err := NewTenancyStore(journalPool(t, f, "go_saas_app")).ResolveActiveTenantByHostname(ctx, "lifecycle.test"); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := NewTenancyStore(journalPool(t, f, "corpus_app")).ResolveActiveTenantByHostname(ctx, "lifecycle.test"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("deleted tenant accessible", err)
 	}
 	var export bytes.Buffer

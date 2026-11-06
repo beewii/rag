@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kvitrvn/go-saas/internal/core/auth/domain"
+	"github.com/beewii/corpus/internal/core/auth/domain"
 )
 
 func TestProvisionedIdentityValidationPreservesExactProviderKey(t *testing.T) {

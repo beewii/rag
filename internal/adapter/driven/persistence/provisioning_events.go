@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 func recordProvisioningEvent(ctx context.Context, tx pgx.Tx, tenantID string, actor domain.ProvisioningActor, subject domain.EventSubject, subjectID string, created, changed bool) error {

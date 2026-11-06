@@ -9,23 +9,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 func TestChangeFeedPagingIdentityAndRetention(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "go_saas_provisioner")
+	pool := journalPool(t, f, "corpus_provisioner")
 	feed, tenants := NewChangeStore(pool), NewTenancyStore(pool)
 	ctx := t.Context()
 	source, err := feed.Source(ctx)
 	if err != nil || !strings.HasPrefix(source, "urn:uuid:") {
 		t.Fatalf("source=%q err=%v", source, err)
 	}
-	second := NewChangeStore(journalPool(t, f, "go_saas_provisioner"))
+	second := NewChangeStore(journalPool(t, f, "corpus_provisioner"))
 	if again, err := second.Source(ctx); err != nil || again != source {
 		t.Fatal("replicas changed source")
 	}
-	app := NewChangeStore(journalPool(t, f, "go_saas_app"))
+	app := NewChangeStore(journalPool(t, f, "corpus_app"))
 	if _, err := app.Source(ctx); err == nil {
 		t.Fatal("public role read feed identity")
 	}
@@ -97,7 +97,7 @@ func TestChangeFeedPagingIdentityAndRetention(t *testing.T) {
 
 func TestChangePageSnapshotSurvivesConcurrentPruning(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "go_saas_provisioner")
+	pool := journalPool(t, f, "corpus_provisioner")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	tenants, feed := NewTenancyStore(pool), NewChangeStore(pool)
@@ -191,7 +191,7 @@ func TestChangeFeedUpgradePreservesResourcesWithoutBackfillingHistory(t *testing
 	if err := engine.Up(); err != nil {
 		t.Fatal(err)
 	}
-	pool := journalPool(t, f, "go_saas_provisioner")
+	pool := journalPool(t, f, "corpus_provisioner")
 	feed, reads := NewChangeStore(pool), NewProvisioningReadStore(pool)
 	if position, err := feed.CaptureChangePosition(ctx); err != nil || position != 0 {
 		t.Fatalf("upgrade invented replay history: %d, %v", position, err)

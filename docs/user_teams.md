@@ -1,6 +1,6 @@
 # User teams
 
-Plan for adding teams of users to go-saas, consistently with the team model of
+Plan for adding teams of users to corpus, consistently with the team model of
 xolo, and for sharing the resource through the App Covenant provisioning
 contract.
 
@@ -30,10 +30,10 @@ Aligned with xolo (`internal/core/model/team.go`):
   every level to be active.
 - Teams are managed by organization `owner` and `admin`. Tenant scope never
   opens an organization.
-- Common contract: PUT, GET and list only. go-saas and xolo may add DELETE as
+- Common contract: PUT, GET and list only. corpus and xolo may add DELETE as
   application extensions.
 
-## 2. go-saas
+## 2. corpus
 
 Branch: `feature/user-teams` (create from `main`).
 
@@ -108,7 +108,7 @@ Common contract routes:
 - `PUT|GET .../teams/{teamID}/members/{memberID}` body `{"status"}`
 - `GET .../teams/{teamID}/members`
 
-go-saas extensions (`go-saas-v1` profile):
+corpus extensions (`corpus-v1` profile):
 
 - `DELETE .../teams/{teamID}/members/{memberID}`: 204, idempotent when absent,
   emits `team_membership.deleted.v1`.
@@ -132,8 +132,8 @@ Events: `team.created.v1`, `team.updated.v1`, `team.status_changed.v1`,
 ### 2.4 Ownership and configuration
 
 - Add ownership keys `team` and `team_membership` in `config/ownership.go`
-  (defaults follow `GO_SAAS_DEPLOYMENT_MODE`, overridable through
-  `GO_SAAS_RESOURCE_OWNERSHIP`).
+  (defaults follow `CORPUS_DEPLOYMENT_MODE`, overridable through
+  `CORPUS_RESOURCE_OWNERSHIP`).
 - `localBootstrap` is unchanged because tenant bootstrap creates no team, and
   `LocalAdministration` ignores the team keys: local teams never expose
   `/platform` in a managed deployment.
@@ -272,9 +272,9 @@ under `/v1/xolo`.
 ## 5. Order of work
 
 1. app-covenant `feature/teams`.
-2. go-saas `feature/user-teams`, tested against the local app-covenant branch.
+2. corpus `feature/user-teams`, tested against the local app-covenant branch.
 3. xolo `feature/covenant-teams`, tested against the same branch.
 
-Draft compatibility is exact-match: go-saas and xolo must move to
+Draft compatibility is exact-match: corpus and xolo must move to
 `0.1.0-draft.2` together. Publishing, committing, pushing and updating CI pins
 are left to a human.

@@ -5,5 +5,5 @@ CREATE TABLE change_feed_identity (
     id uuid NOT NULL DEFAULT gen_random_uuid()
 );
 INSERT INTO change_feed_identity DEFAULT VALUES;
-REVOKE ALL ON change_feed_identity FROM PUBLIC, go_saas_app, go_saas_provisioner;
-GRANT SELECT ON change_feed_identity TO go_saas_provisioner;
+REVOKE ALL ON change_feed_identity FROM PUBLIC, corpus_app, corpus_provisioner;
+GRANT SELECT ON change_feed_identity TO corpus_provisioner;

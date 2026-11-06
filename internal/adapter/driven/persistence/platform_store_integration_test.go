@@ -12,9 +12,9 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	platformdomain "github.com/kvitrvn/go-saas/internal/core/platform/domain"
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
+	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
 )
 
 type bootstrapRowCounts struct {
@@ -31,9 +31,9 @@ type platformStoreFixture struct {
 
 func newPlatformStoreFixture(t *testing.T) platformStoreFixture {
 	t.Helper()
-	databaseURL := os.Getenv("GO_SAAS_TEST_DATABASE_URL")
+	databaseURL := os.Getenv("CORPUS_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("GO_SAAS_TEST_DATABASE_URL is not set")
+		t.Skip("CORPUS_TEST_DATABASE_URL is not set")
 	}
 	return newPlatformStoreFixtureAt(t, databaseURL)
 }
@@ -64,7 +64,7 @@ func newPlatformStoreFixtureAt(t *testing.T, databaseURL string) platformStoreFi
 		t.Fatalf("apply migrations: %v", err)
 	}
 
-	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "go_saas_app", "go_saas_app"), 2)
+	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_app", "corpus_app"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func TestPlatformStoreCreateTenantBootstrapsHomeOrganization(t *testing.T) {
 		t.Fatalf("rolled-back resources=%d", rolledBackRows)
 	}
 
-	provisionPool, err := Open(ctx, roleDatabaseURL(t, fixture.databaseURL, "go_saas_provisioner", "go_saas_provisioner"), 2)
+	provisionPool, err := Open(ctx, roleDatabaseURL(t, fixture.databaseURL, "corpus_provisioner", "corpus_provisioner"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/accessmail/domain"
+	"github.com/beewii/corpus/internal/core/accessmail/domain"
 )
 
 type Store interface {

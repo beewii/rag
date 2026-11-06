@@ -186,9 +186,9 @@ AS $$
       AND t.disabled_at IS NULL
     ORDER BY t.name, t.id
 $$;
-ALTER FUNCTION list_active_principal_tenants(uuid) OWNER TO go_saas;
+ALTER FUNCTION list_active_principal_tenants(uuid) OWNER TO corpus;
 REVOKE ALL ON FUNCTION list_active_principal_tenants(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION list_active_principal_tenants(uuid) TO go_saas_app;
+GRANT EXECUTE ON FUNCTION list_active_principal_tenants(uuid) TO corpus_app;
 
 CREATE OR REPLACE FUNCTION resolve_active_principal_account(
     requested_principal_id uuid,
@@ -208,9 +208,9 @@ AS $$
       AND u.disabled_at IS NULL
       AND t.disabled_at IS NULL
 $$;
-ALTER FUNCTION resolve_active_principal_account(uuid, uuid) OWNER TO go_saas;
+ALTER FUNCTION resolve_active_principal_account(uuid, uuid) OWNER TO corpus;
 REVOKE ALL ON FUNCTION resolve_active_principal_account(uuid, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION resolve_active_principal_account(uuid, uuid) TO go_saas_app;
+GRANT EXECUTE ON FUNCTION resolve_active_principal_account(uuid, uuid) TO corpus_app;
 
 CREATE OR REPLACE FUNCTION attach_principal_accounts(
     requested_principal_id uuid,
@@ -233,9 +233,9 @@ BEGIN
     RETURN attached;
 END
 $$;
-ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO go_saas;
+ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO corpus;
 REVOKE ALL ON FUNCTION attach_principal_accounts(uuid, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO go_saas_app;
+GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO corpus_app;
 
 CREATE OR REPLACE FUNCTION delete_orphan_principals(older_than timestamptz)
 RETURNS bigint
@@ -254,21 +254,21 @@ BEGIN
     RETURN removed;
 END
 $$;
-ALTER FUNCTION delete_orphan_principals(timestamptz) OWNER TO go_saas;
+ALTER FUNCTION delete_orphan_principals(timestamptz) OWNER TO corpus;
 REVOKE ALL ON FUNCTION delete_orphan_principals(timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION delete_orphan_principals(timestamptz) TO go_saas_app;
+GRANT EXECUTE ON FUNCTION delete_orphan_principals(timestamptz) TO corpus_app;
 
 REVOKE ALL ON principals, external_identities, sessions, auth_requests,
     session_handoffs, platform_events, access_email_outbox FROM PUBLIC;
 
-GRANT SELECT, INSERT, UPDATE ON principals, external_identities TO go_saas_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO go_saas_app;
-GRANT SELECT, INSERT ON platform_events TO go_saas_app;
-GRANT SELECT, INSERT, UPDATE ON access_email_outbox TO go_saas_app;
-GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO go_saas_app;
-GRANT INSERT ON users TO go_saas_app;
+GRANT SELECT, INSERT, UPDATE ON principals, external_identities TO corpus_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO corpus_app;
+GRANT SELECT, INSERT ON platform_events TO corpus_app;
+GRANT SELECT, INSERT, UPDATE ON access_email_outbox TO corpus_app;
+GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO corpus_app;
+GRANT INSERT ON users TO corpus_app;
 
-GRANT SELECT ON principals, external_identities TO go_saas_provisioner;
-GRANT SELECT ON platform_events, access_email_outbox TO go_saas_provisioner;
+GRANT SELECT ON principals, external_identities TO corpus_provisioner;
+GRANT SELECT ON platform_events, access_email_outbox TO corpus_provisioner;
 
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
