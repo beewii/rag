@@ -1,0 +1,38 @@
+package localeswitch
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/nativeselect"
+)
+
+// Option is one selectable language, labeled with its native name.
+type Option struct {
+	Value    string
+	Label    string
+	Selected bool
+}
+
+// Props carries already translated copy: the component renders no text of its
+// own.
+type Props struct {
+	Action   string
+	ReturnTo string
+	Label    string
+	Submit   string
+	Options  []Option
+}
+
+// LocaleSwitch posts the chosen language without JavaScript. It opts out of
+// hx-boost so the redirect reloads the whole document in the new language.
+templ LocaleSwitch(props Props) {
+	<form method="post" action={ templ.SafeURL(props.Action) } hx-boost="false" class="flex items-center gap-2">
+		<input type="hidden" name="return_to" value={ props.ReturnTo }/>
+		<label for="locale-switch" class="sr-only">{ props.Label }</label>
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "locale-switch", Name: "locale", Size: nativeselect.SizeSm}) {
+			for _, option := range props.Options {
+				@nativeselect.Option(nativeselect.OptionProps{Value: option.Value, Selected: option.Selected, Attributes: templ.Attributes{"lang": option.Value}}) { { option.Label } }
+			}
+		}
+		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { props.Submit } }
+	</form>
+}

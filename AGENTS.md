@@ -1,0 +1,52 @@
+# Repository guidance
+
+## Project and source routing
+
+This repository is a minimal, product-neutral, server-first Go SaaS foundation. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
+
+- Read `README.md` for setup, commands, structure, and runtime behavior.
+- Before changing a package, read its `doc.go`; package documentation is normative.
+- Use `docs/adding-a-vertical-slice.md` for product slices, `docs/authentication.md` before touching authentication or an identity provider, `docs/security-privacy-checklist.md` before introducing personal data, and `docs/background-jobs.md` before adding deferred work. `docs/recipes.md` records other extension decisions.
+
+## Change rules
+
+- Read a file before modifying it; never edit blind. Do not add documentation comments to code that is outside the task.
+- Make the simplest cohesive change that satisfies the task. Do not create single-use abstractions or speculative error handling for impossible cases. Do not add placeholder users, tenants, roles, generic repositories, job abstractions, or production dependencies not justified by the task.
+- Keep core packages dependent on the standard library and packages from the same bounded context only. Move code to an adapter instead of weakening this boundary to make a change compile.
+- Keep CLI dependencies injected through `cli.Options`; do not introduce hidden globals.
+- Treat the member `locale` as the only member field the application writes itself while the control plane owns `member` (App Covenant `0.1.0-draft.3`): `POST /locale` writes only that column, its audit fact, and one `member.updated.v1` with an application request ID in one transaction, and a repeated value is a no-op. Keep every other member field refused locally, and resolve the interface language from the account locale, then the cookie, `Accept-Language`, and `GO_SAAS_DEFAULT_LOCALE`.
+- Read configuration only from `GO_SAAS_*` variables. Give each field a default and an explicit validation rule.
+- Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`.
+- Keep HTTP server-rendered and keep every existing middleware protection active for every route.
+- Write idiomatic Go: define narrow interfaces at the consumer, propagate `context.Context`, wrap errors with `%w`, add focused tests, and comment only non-obvious logic.
+- Keep code, comments, documentation, logs, and validation messages in English. Use plain ASCII punctuation.
+- Never write UI copy in templates or handlers: add a key to `internal/i18n/locales/en.json`, translate it in every other catalog, and render it with `t(ctx, key)`. Translated catalogs may use the accented letters their language requires.
+- After a structural change, update `README.md` and the affected package `doc.go` files in the same change.
+- Preserve unrelated user changes. After generators or formatters run, inspect the diff and revert none of the user's work.
+
+## Generated files
+
+Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, or vendored `assets/css/templui/`. Edit the source and regenerate with repository commands.
+
+## shadcn-templ components
+
+- Prefer a shadcn-templ primitive from `github.com/axadrn/shadcn-templ/v2/components/...` before creating an equivalent application component.
+- shadcn-templ v2 tracks the latest stable release. The module moved from `github.com/templui/templui/v2` to `github.com/axadrn/shadcn-templ/v2` at `v2.0.0-beta.2`; never import the legacy path. Upgrade with `go get github.com/axadrn/shadcn-templ/v2@latest`. Its generated code is tied to a templ version, so bump `github.com/a-h/templ` in the same change: Dependabot groups both modules in one pull request, and CI warns through `make shadcn-templ-latest` when `go.mod` is behind.
+- Keep theme changes in the Tailwind sources (`assets/css/globals.css`). The `<body>` carries the active style class (`style-nova`).
+- Primitives render `cn-*` classes, not plain utilities: `make assets` runs `scripts/vendor-templui-assets.sh` to copy the module stylesheets and component templates into `assets/css/templui/` (build-time only), which `globals.css` imports and scans. Re-run it after a module bump.
+- Put application-owned components in a dedicated subpackage of the driving adapter and compose shadcn-templ primitives rather than copying them.
+- The imported primitives ship no JavaScript, and the module provides no JS bundle: do not render the module's `components.Scripts()`, which points at a file the application does not serve. A primitive with browser behavior requires the CLI workflow (`shadcn-templ add`, then `shadcn-templ bundle`) and serving the generated bundle under `/assets/js/`.
+
+## Development and verification
+
+- Run `make setup` once to install pinned Go and Node dependencies. Use `make dev` for the local stack: it starts PostgreSQL and Mailpit, applies pending migrations on server startup, regenerates templ output, builds and watches Tailwind CSS, and rebuilds/restarts the server on Go or CSS changes.
+- During development, run focused tests such as `go test ./internal/adapter/driving/http -run TestName`.
+- Add tests for changed behavior, including error paths and boundaries. For web behavior, cover the full HTML document and HTMX fragment where applicable.
+- Run `make verify` before completion.
+- Also run `make docker-build` for Docker, dependency, asset-pipeline, or release changes. If Docker is unavailable, report that explicitly.
+
+Keep detailed formatting policy in the repository tooling and CI rather than duplicating it here.
+
+## Review checklist
+
+Review changes for bypassed HTTP protections, drift from the `GO_SAAS_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, and accidental product-domain scaffolding. Confirm tests cover the behavior and relevant failure boundaries.

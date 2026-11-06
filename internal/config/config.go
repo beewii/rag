@@ -1,0 +1,444 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/caarlos0/env/v11"
+
+	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/kvitrvn/go-saas/internal/i18n"
+)
+
+const Prefix = "GO_SAAS_"
+
+type Environment string
+
+const (
+	Development Environment = "development"
+	Production  Environment = "production"
+)
+
+type DeploymentMode string
+
+const (
+	DeploymentStandalone DeploymentMode = "standalone"
+	DeploymentManaged    DeploymentMode = "managed"
+)
+
+type Config struct {
+	DeletionRetention time.Duration     `env:"DELETION_RETENTION" envDefault:"720h"`
+	PurgePollInterval time.Duration     `env:"PURGE_POLL_INTERVAL" envDefault:"1m"`
+	ResourceOwnership map[string]string `env:"RESOURCE_OWNERSHIP" envDefault:""`
+
+	WebhookDatabaseURL         string        `env:"WEBHOOK_DATABASE_URL" envDefault:"postgres://go_saas_webhook:go_saas_webhook@localhost:5432/go_saas?sslmode=disable"`
+	WebhookCAFile              string        `env:"WEBHOOK_CA_FILE" envDefault:""`
+	WebhookPollInterval        time.Duration `env:"WEBHOOK_POLL_INTERVAL" envDefault:"1s"`
+	WebhookTimeout             time.Duration `env:"WEBHOOK_TIMEOUT" envDefault:"10s"`
+	WebhookLease               time.Duration `env:"WEBHOOK_LEASE" envDefault:"30s"`
+	WebhookMaxAttempts         int           `env:"WEBHOOK_MAX_ATTEMPTS" envDefault:"24"`
+	WebhookDeliveryLifetime    time.Duration `env:"WEBHOOK_DELIVERY_LIFETIME" envDefault:"24h"`
+	WebhookDeliveryRetention   time.Duration `env:"WEBHOOK_DELIVERY_RETENTION" envDefault:"168h"`
+	ChangeAuditRetention       time.Duration `env:"CHANGE_AUDIT_RETENTION" envDefault:"2160h"`
+	ChangePublicationRetention time.Duration `env:"CHANGE_PUBLICATION_RETENTION" envDefault:"168h"`
+
+	Environment             Environment    `env:"ENVIRONMENT" envDefault:"development"`
+	DeploymentMode          DeploymentMode `env:"DEPLOYMENT_MODE" envDefault:"standalone"`
+	HTTPAddress             string         `env:"HTTP_ADDRESS" envDefault:":8080"`
+	DatabaseURL             string         `env:"DATABASE_URL" envDefault:"postgres://go_saas_app:go_saas_app@localhost:5432/go_saas?sslmode=disable"`
+	DatabaseMigrationURL    string         `env:"DATABASE_MIGRATION_URL" envDefault:"postgres://go_saas:go_saas@localhost:5432/go_saas?sslmode=disable"`
+	ProvisioningDatabaseURL string         `env:"PROVISIONING_DATABASE_URL" envDefault:"postgres://go_saas_provisioner:go_saas_provisioner@localhost:5432/go_saas?sslmode=disable"`
+	DatabaseMaxConns        int32          `env:"DATABASE_MAX_CONNS" envDefault:"0"`
+	Automigrate             bool           `env:"DATABASE_AUTO_MIGRATE" envDefault:"true"`
+	LogLevel                slog.Level     `env:"LOG_LEVEL" envDefault:"info"`
+	ShutdownTimeout         time.Duration  `env:"SHUTDOWN_TIMEOUT" envDefault:"10s"`
+
+	BaseURL        string        `env:"BASE_URL" envDefault:"http://localhost:8080"`
+	SessionTTL     time.Duration `env:"SESSION_TTL" envDefault:"336h"`
+	TenantCacheTTL time.Duration `env:"TENANT_CACHE_TTL" envDefault:"5s"`
+	DefaultLocale  string        `env:"DEFAULT_LOCALE" envDefault:"en"`
+
+	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
+	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
+	AuthGoogleClientID               string        `env:"AUTH_GOOGLE_CLIENT_ID"`
+	AuthGoogleClientSecret           string        `env:"AUTH_GOOGLE_CLIENT_SECRET"`
+	AuthOIDCIssuerURL                string        `env:"AUTH_OIDC_ISSUER_URL"`
+	AuthOIDCClientID                 string        `env:"AUTH_OIDC_CLIENT_ID"`
+	AuthOIDCClientSecret             string        `env:"AUTH_OIDC_CLIENT_SECRET"`
+	AuthOIDCScopes                   []string      `env:"AUTH_OIDC_SCOPES" envDefault:"openid,profile,email"`
+	AuthOIDCProviderName             string        `env:"AUTH_OIDC_PROVIDER_NAME" envDefault:"OpenID Connect"`
+	AuthOIDCPlatformPermissionsClaim string        `env:"AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM" envDefault:"permissions"`
+	DevPlatformAdminEmail            string        `env:"DEV_PLATFORM_ADMIN_EMAIL"`
+	AuthRequestTTL                   time.Duration `env:"AUTH_REQUEST_TTL" envDefault:"10m"`
+	AuthHandoffTTL                   time.Duration `env:"AUTH_HANDOFF_TTL" envDefault:"1m"`
+	AuthDiscoveryTimeout             time.Duration `env:"AUTH_DISCOVERY_TIMEOUT" envDefault:"10s"`
+	AuthProviderTimeout              time.Duration `env:"AUTH_PROVIDER_TIMEOUT" envDefault:"15s"`
+	AuthRateLimitPerClient           int           `env:"AUTH_RATE_LIMIT_PER_CLIENT" envDefault:"30"`
+	AuthRateLimitGlobal              int           `env:"AUTH_RATE_LIMIT_GLOBAL" envDefault:"6000"`
+	TrustedProxies                   []string      `env:"TRUSTED_PROXIES" envDefault:""`
+
+	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
+	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
+	ProvisioningTLSKeyFile        string        `env:"PROVISIONING_TLS_KEY_FILE"`
+	ProvisioningClientCAFile      string        `env:"PROVISIONING_CLIENT_CA_FILE"`
+	ProvisioningAllowedClientURIs []string      `env:"PROVISIONING_ALLOWED_CLIENT_URI_SANS"`
+	ProvisioningRateLimitPerURI   int           `env:"PROVISIONING_RATE_LIMIT_PER_URI" envDefault:"600"`
+	ProvisioningRateLimitWindow   time.Duration `env:"PROVISIONING_RATE_LIMIT_WINDOW" envDefault:"1m"`
+
+	SMTPAddress              string        `env:"SMTP_ADDRESS" envDefault:"localhost:1025"`
+	SMTPFrom                 string        `env:"SMTP_FROM" envDefault:"no-reply@localhost"`
+	SMTPUsername             string        `env:"SMTP_USERNAME"`
+	SMTPPassword             string        `env:"SMTP_PASSWORD"`
+	SMTPStartTLS             bool          `env:"SMTP_STARTTLS" envDefault:"false"`
+	WorkerPollInterval       time.Duration `env:"WORKER_POLL_INTERVAL" envDefault:"1s"`
+	WorkerLease              time.Duration `env:"WORKER_LEASE" envDefault:"30s"`
+	WorkerMaxAttempts        int           `env:"WORKER_MAX_ATTEMPTS" envDefault:"5"`
+	AccessEmailRetention     time.Duration `env:"ACCESS_EMAIL_RETENTION" envDefault:"720h"`
+	OrphanPrincipalRetention time.Duration `env:"ORPHAN_PRINCIPAL_RETENTION" envDefault:"720h"`
+}
+
+// AuthRedirectURL is derived from BaseURL rather than configured, so the
+// redirect URI registered at the provider can never drift from the public URL
+// the application actually serves.
+func (c Config) AuthRedirectURL(providerID string) string {
+	path := "/oidc/callback"
+	switch providerID {
+	case "google":
+		path = "/oidc/google/callback"
+	case "github":
+		path = "/oauth/github/callback"
+	}
+	return strings.TrimSuffix(c.BaseURL, "/") + path
+}
+
+func (c Config) GitHubEnabled() bool {
+	return strings.TrimSpace(c.AuthGitHubClientID) != "" && strings.TrimSpace(c.AuthGitHubClientSecret) != ""
+}
+
+func (c Config) GoogleEnabled() bool {
+	return strings.TrimSpace(c.AuthGoogleClientID) != "" && strings.TrimSpace(c.AuthGoogleClientSecret) != ""
+}
+
+func (c Config) Standalone() bool { return c.DeploymentMode == DeploymentStandalone }
+
+func (c Config) OIDCEnabled() bool {
+	return strings.TrimSpace(c.AuthOIDCIssuerURL) != "" && strings.TrimSpace(c.AuthOIDCClientID) != "" && strings.TrimSpace(c.AuthOIDCClientSecret) != ""
+}
+
+// TrustedProxyPrefixes parses TrustedProxies. A bare address is a single-host
+// prefix. An empty list means the application is exposed directly and
+// forwarding headers are never read.
+func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
+	prefixes := make([]netip.Prefix, 0, len(c.TrustedProxies))
+	for _, value := range c.TrustedProxies {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if !strings.Contains(value, "/") {
+			addr, err := netip.ParseAddr(value)
+			if err != nil {
+				return nil, fmt.Errorf("trusted proxy %q must be an IP address or CIDR prefix", value)
+			}
+			addr = addr.Unmap()
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return nil, fmt.Errorf("trusted proxy %q must be an IP address or CIDR prefix", value)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
+}
+
+func Load() (Config, error) {
+	var cfg Config
+	if err := env.ParseWithOptions(&cfg, env.Options{Prefix: Prefix}); err != nil {
+		return Config{}, fmt.Errorf("parse environment: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func (c Config) Validate() error {
+	var errs []error
+	if c.DeletionRetention < time.Second || c.DeletionRetention > 3650*24*time.Hour {
+		errs = append(errs, errors.New("deletion retention must be between one second and ten years"))
+	}
+	if c.PurgePollInterval < time.Second || c.PurgePollInterval > time.Hour {
+		errs = append(errs, errors.New("purge poll interval must be between one second and one hour"))
+	}
+
+	switch c.Environment {
+	case Development, Production:
+	default:
+		errs = append(errs, fmt.Errorf("environment must be %q or %q", Development, Production))
+	}
+	switch c.DeploymentMode {
+	case DeploymentStandalone, DeploymentManaged:
+	default:
+		errs = append(errs, fmt.Errorf("deployment mode must be %q or %q", DeploymentStandalone, DeploymentManaged))
+	}
+	if strings.TrimSpace(c.HTTPAddress) == "" {
+		errs = append(errs, errors.New("HTTP address must not be empty"))
+	}
+	if c.ShutdownTimeout <= 0 {
+		errs = append(errs, errors.New("shutdown timeout must be positive"))
+	}
+
+	databaseURLs := []struct{ name, value string }{
+		{"database URL", c.DatabaseURL},
+		{"database migration URL", c.DatabaseMigrationURL},
+		{"provisioning database URL", c.ProvisioningDatabaseURL},
+		{"webhook database URL", c.WebhookDatabaseURL},
+	}
+	usernames := make(map[string]string, len(databaseURLs))
+	for _, item := range databaseURLs {
+		parsed, parseErr := validateDatabaseURL(item.name, item.value, c.Environment)
+		if parseErr != nil {
+			errs = append(errs, parseErr)
+			continue
+		}
+		username := ""
+		if parsed.User != nil {
+			username = parsed.User.Username()
+		}
+		if c.Environment == Production {
+			if username == "" {
+				errs = append(errs, fmt.Errorf("production %s must contain a PostgreSQL username", item.name))
+			} else if previous, exists := usernames[username]; exists {
+				errs = append(errs, fmt.Errorf("production %s and %s must use distinct PostgreSQL usernames", previous, item.name))
+			} else {
+				usernames[username] = item.name
+			}
+		}
+	}
+	if c.DatabaseMaxConns < 0 {
+		errs = append(errs, errors.New("database max connections must be zero (pgx default) or positive"))
+	}
+
+	baseURL, err := url.Parse(c.BaseURL)
+	if err != nil || !baseURL.IsAbs() || baseURL.Host == "" {
+		errs = append(errs, errors.New("base URL must be an absolute http or https URL"))
+	} else if baseURL.Scheme != "http" && baseURL.Scheme != "https" {
+		errs = append(errs, errors.New("base URL scheme must be http or https"))
+	} else {
+		if baseURL.User != nil || baseURL.RawQuery != "" || baseURL.Fragment != "" || (baseURL.Path != "" && baseURL.Path != "/") {
+			errs = append(errs, errors.New("base URL must not contain credentials, a path, query, or fragment"))
+		}
+		if _, hostnameErr := tenantdomain.NormalizeHostname(strings.TrimSuffix(baseURL.Hostname(), ".")); hostnameErr != nil {
+			errs = append(errs, errors.New("base URL hostname must be a valid ASCII DNS hostname"))
+		}
+		if c.Environment == Production && baseURL.Scheme != "https" {
+			errs = append(errs, errors.New("production base URL must use https"))
+		}
+	}
+	if c.SessionTTL <= 0 {
+		errs = append(errs, errors.New("session TTL must be positive"))
+	}
+	if locales, err := i18n.Load(); err != nil {
+		errs = append(errs, err)
+	} else if _, ok := locales.Lookup(c.DefaultLocale); !ok {
+		errs = append(errs, fmt.Errorf("default locale must be one of %v", locales.Supported()))
+	}
+	// Zero disables the cache. The upper bound keeps a suspended tenant or a
+	// removed hostname from staying reachable for long after provisioning.
+	if c.TenantCacheTTL < 0 || c.TenantCacheTTL > time.Minute {
+		errs = append(errs, errors.New("tenant cache TTL must not be negative and must be at most one minute"))
+	}
+	errs = append(errs, validateCredentialPair("GitHub", c.AuthGitHubClientID, c.AuthGitHubClientSecret)...)
+	errs = append(errs, validateCredentialPair("Google", c.AuthGoogleClientID, c.AuthGoogleClientSecret)...)
+
+	oidcConfigured := c.AuthOIDCIssuerURL != "" || c.AuthOIDCClientID != "" || c.AuthOIDCClientSecret != ""
+	if oidcConfigured {
+		if strings.TrimSpace(c.AuthOIDCIssuerURL) == "" || strings.TrimSpace(c.AuthOIDCClientID) == "" || strings.TrimSpace(c.AuthOIDCClientSecret) == "" {
+			errs = append(errs, errors.New("OIDC issuer URL, client ID, and client secret must be configured together"))
+		} else {
+			issuerURL, err := url.Parse(c.AuthOIDCIssuerURL)
+			if err != nil || !issuerURL.IsAbs() || issuerURL.Host == "" {
+				errs = append(errs, errors.New("OIDC issuer URL must be an absolute http or https URL"))
+			} else if issuerURL.Scheme != "http" && issuerURL.Scheme != "https" {
+				errs = append(errs, errors.New("OIDC issuer URL scheme must be http or https"))
+			} else {
+				if issuerURL.User != nil || issuerURL.RawQuery != "" || issuerURL.Fragment != "" {
+					errs = append(errs, errors.New("OIDC issuer URL must not contain credentials, a query, or fragment"))
+				}
+				if c.Environment == Production && issuerURL.Scheme != "https" {
+					errs = append(errs, errors.New("production OIDC issuer URL must use https"))
+				}
+			}
+		}
+		if !slices.Contains(c.AuthOIDCScopes, "openid") {
+			errs = append(errs, errors.New("OIDC scopes must contain openid"))
+		}
+		if strings.TrimSpace(c.AuthOIDCProviderName) == "" {
+			errs = append(errs, errors.New("OIDC provider name must not be empty"))
+		}
+	}
+	if strings.TrimSpace(c.AuthOIDCPlatformPermissionsClaim) == "" || strings.ContainsAny(c.AuthOIDCPlatformPermissionsClaim, " \t\r\n") {
+		errs = append(errs, errors.New("OIDC platform permissions claim must be a non-empty claim name without whitespace"))
+	}
+	if c.DevPlatformAdminEmail != "" {
+		email := strings.TrimSpace(c.DevPlatformAdminEmail)
+		if c.Environment != Development {
+			errs = append(errs, errors.New("development platform admin email is allowed only in development"))
+		}
+		if email != strings.ToLower(email) || !strings.Contains(email, "@") || len(email) > 320 {
+			errs = append(errs, errors.New("development platform admin email must be a normalized email address"))
+		}
+	}
+	if c.Environment == Production && (c.GitHubEnabled() || c.GoogleEnabled()) {
+		errs = append(errs, errors.New("production allows only the generic OpenID Connect provider"))
+	}
+	if c.AuthRequestTTL <= 0 {
+		errs = append(errs, errors.New("authorization request TTL must be positive"))
+	}
+	if c.AuthHandoffTTL <= 0 || c.AuthHandoffTTL > time.Minute {
+		errs = append(errs, errors.New("authentication handoff TTL must be positive and at most one minute"))
+	}
+	if c.AuthDiscoveryTimeout <= 0 || c.AuthDiscoveryTimeout > time.Minute {
+		errs = append(errs, errors.New("authentication discovery timeout must be positive and at most one minute"))
+	}
+	if c.AuthProviderTimeout <= 0 || c.AuthProviderTimeout > time.Minute {
+		errs = append(errs, errors.New("authentication provider timeout must be positive and at most one minute"))
+	}
+	if c.AuthRateLimitPerClient <= 0 {
+		errs = append(errs, errors.New("authentication per-client rate limit must be positive"))
+	}
+	if c.AuthRateLimitGlobal <= 0 || c.AuthRateLimitGlobal < c.AuthRateLimitPerClient {
+		errs = append(errs, errors.New("authentication global rate limit must be positive and at least the per-client limit"))
+	}
+	if _, err := c.TrustedProxyPrefixes(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if c.ProvisioningRateLimitPerURI <= 0 {
+		errs = append(errs, errors.New("provisioning per-URI rate limit must be positive"))
+	}
+	if c.ProvisioningRateLimitWindow < time.Second || c.ProvisioningRateLimitWindow > time.Minute {
+		errs = append(errs, errors.New("provisioning rate-limit window must be between one second and one minute"))
+	}
+	provisioningEnabled := strings.TrimSpace(c.ProvisioningHTTPAddress) != ""
+	for resource, owner := range c.ResourceOwnership {
+		if !slices.Contains(resourceTypes, resource) || (owner != "local" && owner != "control_plane") {
+			errs = append(errs, errors.New("resource ownership must map a known resource type to local or control_plane"))
+		}
+		if owner == "control_plane" && !provisioningEnabled {
+			errs = append(errs, errors.New("control-plane resource ownership requires the provisioning listener"))
+		}
+	}
+	if c.DeploymentMode == DeploymentManaged && !provisioningEnabled {
+		errs = append(errs, errors.New("managed deployment mode requires the external provisioning listener"))
+	}
+	if provisioningEnabled {
+		for name, value := range map[string]string{
+			"provisioning TLS certificate file": c.ProvisioningTLSCertFile,
+			"provisioning TLS key file":         c.ProvisioningTLSKeyFile,
+			"provisioning client CA file":       c.ProvisioningClientCAFile,
+		} {
+			if strings.TrimSpace(value) == "" {
+				errs = append(errs, fmt.Errorf("%s must not be empty when provisioning is enabled", name))
+			}
+		}
+		if len(c.ProvisioningAllowedClientURIs) == 0 {
+			errs = append(errs, errors.New("provisioning allowed client URI SANs must not be empty when provisioning is enabled"))
+		}
+		seen := make(map[string]struct{}, len(c.ProvisioningAllowedClientURIs))
+		for _, value := range c.ProvisioningAllowedClientURIs {
+			value = strings.TrimSpace(value)
+			parsed, err := url.Parse(value)
+			if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+				errs = append(errs, fmt.Errorf("provisioning allowed client URI SAN %q must be an absolute URI", value))
+				continue
+			}
+			if _, exists := seen[value]; exists {
+				errs = append(errs, fmt.Errorf("provisioning allowed client URI SAN %q is duplicated", value))
+			}
+			seen[value] = struct{}{}
+		}
+	}
+	if strings.TrimSpace(c.SMTPAddress) == "" {
+		errs = append(errs, errors.New("SMTP address must not be empty"))
+	}
+	if from := strings.TrimSpace(c.SMTPFrom); from == "" || !strings.Contains(from, "@") || strings.ContainsAny(from, "\r\n") {
+		errs = append(errs, errors.New("SMTP from must be an email address"))
+	}
+	errs = append(errs, validateCredentialPair("SMTP", c.SMTPUsername, c.SMTPPassword)...)
+	// net/smtp refuses PLAIN authentication over an unencrypted connection to
+	// a remote host, so without STARTTLS every access email would fail at send
+	// time instead of at startup.
+	if c.Environment == Production && strings.TrimSpace(c.SMTPUsername) != "" && !c.SMTPStartTLS {
+		errs = append(errs, errors.New("production SMTP authentication requires STARTTLS"))
+	}
+	if c.WorkerPollInterval <= 0 || c.WorkerPollInterval > time.Minute {
+		errs = append(errs, errors.New("worker poll interval must be positive and at most one minute"))
+	}
+	if c.WorkerLease <= 0 || c.WorkerLease > 10*time.Minute {
+		errs = append(errs, errors.New("worker lease must be positive and at most ten minutes"))
+	}
+	if c.WorkerMaxAttempts <= 0 || c.WorkerMaxAttempts > 100 {
+		errs = append(errs, errors.New("worker max attempts must be between 1 and 100"))
+	}
+	if c.AccessEmailRetention <= 0 {
+		errs = append(errs, errors.New("access email retention must be positive"))
+	}
+	if c.OrphanPrincipalRetention <= 0 {
+		errs = append(errs, errors.New("orphan principal retention must be positive"))
+	}
+
+	if c.WebhookPollInterval <= 0 || c.WebhookPollInterval > time.Minute {
+		errs = append(errs, errors.New("webhook poll interval must be positive and at most one minute"))
+	}
+	if c.WebhookTimeout <= 0 || c.WebhookTimeout > time.Minute {
+		errs = append(errs, errors.New("webhook timeout must be positive and at most one minute"))
+	}
+	if c.WebhookLease <= c.WebhookTimeout || c.WebhookLease > 10*time.Minute {
+		errs = append(errs, errors.New("webhook lease must exceed the timeout and be at most ten minutes"))
+	}
+	if c.WebhookMaxAttempts < 1 || c.WebhookMaxAttempts > 100 {
+		errs = append(errs, errors.New("webhook max attempts must be between 1 and 100"))
+	}
+	if c.WebhookDeliveryLifetime <= c.WebhookLease || c.WebhookDeliveryRetention <= 0 || c.ChangeAuditRetention <= 0 || c.ChangePublicationRetention <= 0 {
+		errs = append(errs, errors.New("webhook lifetime must exceed its lease and retention durations must be positive"))
+	}
+	if strings.TrimSpace(c.WebhookCAFile) != c.WebhookCAFile || strings.ContainsAny(c.WebhookCAFile, "\r\n\x00") {
+		errs = append(errs, errors.New("webhook CA file must be empty or a valid path"))
+	}
+	return errors.Join(errs...)
+}
+
+func validateDatabaseURL(name, value string, environment Environment) (*url.URL, error) {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("%s must be an absolute PostgreSQL URL", name)
+	}
+	if parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
+		return nil, fmt.Errorf("%s scheme must be postgres or postgresql", name)
+	}
+	if environment == Production && parsed.Query().Get("sslmode") != "verify-full" {
+		return nil, fmt.Errorf("production %s must set sslmode=verify-full", name)
+	}
+	return parsed, nil
+}
+
+func validateCredentialPair(name, clientID, clientSecret string) []error {
+	if clientID == "" && clientSecret == "" {
+		return nil
+	}
+	idSet := strings.TrimSpace(clientID) != ""
+	secretSet := strings.TrimSpace(clientSecret) != ""
+	if idSet && secretSet {
+		return nil
+	}
+	return []error{fmt.Errorf("%s client ID and client secret must be configured together", name)}
+}

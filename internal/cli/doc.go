@@ -1,0 +1,32 @@
+// Package cli is the application's only composition root. It assembles the
+// Cobra commands and concrete adapters, and owns the server lifecycle:
+// configuration loading, logger construction, optional owner-role migration,
+// provisioning composition, coordinated public/control-plane startup, and
+// graceful shutdown of both listeners. Options.Build supplies the application
+// version exposed by the provisioning manifest. The composition root also
+// loads the persistent provisioning cursor key and feed UUID, and injects both
+// resource and change read services into the managed listener.
+// provision ensure supplies the reserved urn:go-saas:cli:provision actor and one
+// generated request ID for all of its resource writes.
+// The worker always drains access emails and performs their maintenance. When
+// subscriptions are control-plane owned it also runs HTTPS webhook delivery
+// using a separate database identity, with coordinated cancellation. Local
+// subscription ownership refuses residual subscriptions at worker startup.
+// provision export captures a feed cursor before a consistent resource snapshot,
+// writing personal data only to a new 0600 NDJSON file with a completion digest.
+// provision detach requires explicit webhook discard and owner credentials;
+// operators must stop all writers first. Neither operation remaps identifiers.
+// HTTP ownership derives from the same validated configuration for both listeners.
+//
+// Every external dependency (config loading, serving, migrations, output
+// streams) is injected through Options so commands stay testable without a
+// database or network. The composition root also owns the bounded, no-redirect
+// HTTP client shared by identity-provider adapters. New commands must follow
+// the same pattern instead of reaching for globals.
+// Build commit is injected into the full manifest profile. Product adapters
+// register additional provisioning Resources at this composition boundary;
+// the foundation contains no production example resource.
+// A third concrete worker loop purges acknowledged, expired resources in both
+// modes through the dedicated maintenance connection, never owner credentials.
+// One scope per transaction bounds failure; cancellation stops all loops.
+package cli

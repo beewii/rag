@@ -1,0 +1,472 @@
+package config
+
+import (
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+var authEnvironmentKeys = []string{
+	"AUTH_GITHUB_CLIENT_ID",
+	"AUTH_GITHUB_CLIENT_SECRET",
+	"AUTH_GOOGLE_CLIENT_ID",
+	"AUTH_GOOGLE_CLIENT_SECRET",
+	"AUTH_OIDC_ISSUER_URL",
+	"AUTH_OIDC_CLIENT_ID",
+	"AUTH_OIDC_CLIENT_SECRET",
+	"AUTH_OIDC_SCOPES",
+	"AUTH_OIDC_PROVIDER_NAME",
+	"AUTH_REQUEST_TTL",
+	"AUTH_HANDOFF_TTL",
+	"AUTH_DISCOVERY_TIMEOUT",
+	"AUTH_PROVIDER_TIMEOUT",
+	"AUTH_RATE_LIMIT_PER_CLIENT",
+	"AUTH_RATE_LIMIT_GLOBAL",
+	"TRUSTED_PROXIES",
+	"PROVISIONING_RATE_LIMIT_PER_URI",
+	"PROVISIONING_RATE_LIMIT_WINDOW",
+}
+
+func TestWebhookConfigurationBounds(t *testing.T) {
+	for name, value := range map[string]string{
+		"WEBHOOK_POLL_INTERVAL": "0s", "WEBHOOK_TIMEOUT": "61s", "WEBHOOK_LEASE": "10s",
+		"WEBHOOK_MAX_ATTEMPTS": "101", "WEBHOOK_DELIVERY_LIFETIME": "30s", "WEBHOOK_DELIVERY_RETENTION": "0s",
+		"CHANGE_AUDIT_RETENTION": "0s", "CHANGE_PUBLICATION_RETENTION": "0s", "WEBHOOK_CA_FILE": " bad.pem ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(Prefix+name, value)
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid webhook setting accepted")
+			}
+		})
+	}
+}
+
+func clearAuthEnvironment(t *testing.T) {
+	t.Helper()
+	for _, key := range authEnvironmentKeys {
+		t.Setenv(Prefix+key, "")
+	}
+}
+
+func TestLoadDefaultsAllowNoProvider(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"ENVIRONMENT", "")
+	t.Setenv(Prefix+"HTTP_ADDRESS", "")
+	t.Setenv(Prefix+"DATABASE_URL", "")
+	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "")
+	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "")
+	t.Setenv(Prefix+"DATABASE_MAX_CONNS", "")
+	t.Setenv(Prefix+"DATABASE_AUTO_MIGRATE", "")
+	t.Setenv(Prefix+"LOG_LEVEL", "")
+	t.Setenv(Prefix+"SHUTDOWN_TIMEOUT", "")
+	t.Setenv(Prefix+"BASE_URL", "")
+	t.Setenv(Prefix+"SESSION_TTL", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.Environment != Development || cfg.DeploymentMode != DeploymentStandalone || cfg.HTTPAddress != ":8080" {
+		t.Errorf("unexpected runtime defaults: %+v", cfg)
+	}
+	if cfg.LogLevel != slog.LevelInfo || cfg.ShutdownTimeout != 10*time.Second {
+		t.Errorf("unexpected logging defaults: %+v", cfg)
+	}
+	if cfg.DatabaseMaxConns != 0 || !cfg.Automigrate {
+		t.Errorf("unexpected database defaults: %+v", cfg)
+	}
+	if cfg.BaseURL != "http://localhost:8080" || cfg.SessionTTL != 336*time.Hour || cfg.DefaultLocale != "en" {
+		t.Errorf("unexpected HTTP/session defaults: %+v", cfg)
+	}
+	if cfg.GitHubEnabled() || cfg.GoogleEnabled() || cfg.OIDCEnabled() {
+		t.Errorf("no provider should be enabled by default: %+v", cfg)
+	}
+	if cfg.AuthRequestTTL != 10*time.Minute || cfg.AuthHandoffTTL != time.Minute || cfg.AuthDiscoveryTimeout != 10*time.Second || cfg.AuthProviderTimeout != 15*time.Second {
+		t.Errorf("unexpected auth defaults: %+v", cfg)
+	}
+	if cfg.ProvisioningRateLimitPerURI != 600 || cfg.ProvisioningRateLimitWindow != time.Minute {
+		t.Error("unexpected provisioning rate-limit defaults")
+	}
+	if cfg.AuthRateLimitPerClient != 30 || cfg.AuthRateLimitGlobal != 6000 {
+		t.Errorf("unexpected auth rate-limit defaults: %+v", cfg)
+	}
+	if !slices.Equal(cfg.AuthOIDCScopes, []string{"openid", "profile", "email"}) || cfg.AuthOIDCProviderName != "OpenID Connect" {
+		t.Errorf("unexpected generic OIDC defaults: %+v", cfg)
+	}
+}
+
+func TestLoadProviderCombinations(t *testing.T) {
+	tests := []struct {
+		name       string
+		values     map[string]string
+		wantGitHub bool
+		wantGoogle bool
+		wantOIDC   bool
+	}{
+		{name: "none"},
+		{name: "GitHub only", values: map[string]string{
+			"AUTH_GITHUB_CLIENT_ID": "github-id", "AUTH_GITHUB_CLIENT_SECRET": "github-secret",
+		}, wantGitHub: true},
+		{name: "Google only", values: map[string]string{
+			"AUTH_GOOGLE_CLIENT_ID": "google-id", "AUTH_GOOGLE_CLIENT_SECRET": "google-secret",
+		}, wantGoogle: true},
+		{name: "OIDC only", values: map[string]string{
+			"AUTH_OIDC_ISSUER_URL": "https://idp.example.com", "AUTH_OIDC_CLIENT_ID": "oidc-id", "AUTH_OIDC_CLIENT_SECRET": "oidc-secret",
+		}, wantOIDC: true},
+		{name: "all", values: map[string]string{
+			"AUTH_GITHUB_CLIENT_ID": "github-id", "AUTH_GITHUB_CLIENT_SECRET": "github-secret",
+			"AUTH_GOOGLE_CLIENT_ID": "google-id", "AUTH_GOOGLE_CLIENT_SECRET": "google-secret",
+			"AUTH_OIDC_ISSUER_URL": "https://idp.example.com", "AUTH_OIDC_CLIENT_ID": "oidc-id", "AUTH_OIDC_CLIENT_SECRET": "oidc-secret",
+		}, wantGitHub: true, wantGoogle: true, wantOIDC: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			for key, value := range tt.values {
+				t.Setenv(Prefix+key, value)
+			}
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.GitHubEnabled() != tt.wantGitHub || cfg.GoogleEnabled() != tt.wantGoogle || cfg.OIDCEnabled() != tt.wantOIDC {
+				t.Errorf("enabled providers = GitHub %v, Google %v, OIDC %v", cfg.GitHubEnabled(), cfg.GoogleEnabled(), cfg.OIDCEnabled())
+			}
+		})
+	}
+}
+
+func TestLoadRejectsPartialProviderConfiguration(t *testing.T) {
+	tests := []struct {
+		name  string
+		key   string
+		value string
+	}{
+		{name: "GitHub ID only", key: "AUTH_GITHUB_CLIENT_ID", value: "github-id"},
+		{name: "GitHub secret only", key: "AUTH_GITHUB_CLIENT_SECRET", value: "github-secret"},
+		{name: "Google ID only", key: "AUTH_GOOGLE_CLIENT_ID", value: "google-id"},
+		{name: "Google secret only", key: "AUTH_GOOGLE_CLIENT_SECRET", value: "google-secret"},
+		{name: "OIDC issuer only", key: "AUTH_OIDC_ISSUER_URL", value: "https://idp.example.com"},
+		{name: "OIDC ID only", key: "AUTH_OIDC_CLIENT_ID", value: "oidc-id"},
+		{name: "OIDC secret only", key: "AUTH_OIDC_CLIENT_SECRET", value: "oidc-secret"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			t.Setenv(Prefix+tt.key, tt.value)
+			if _, err := Load(); err == nil {
+				t.Fatal("Load() error = nil, want partial-pair validation error")
+			}
+		})
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"ENVIRONMENT", "production")
+	t.Setenv(Prefix+"HTTP_ADDRESS", "127.0.0.1:9000")
+	t.Setenv(Prefix+"DATABASE_URL", "postgresql://user:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgresql://owner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgresql://provisioner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"DATABASE_MAX_CONNS", "16")
+	t.Setenv(Prefix+"DATABASE_AUTO_MIGRATE", "false")
+	t.Setenv(Prefix+"LOG_LEVEL", "debug")
+	t.Setenv(Prefix+"SHUTDOWN_TIMEOUT", "25s")
+	t.Setenv(Prefix+"BASE_URL", "https://app.example.com/")
+	t.Setenv(Prefix+"SESSION_TTL", "24h")
+	t.Setenv(Prefix+"DEFAULT_LOCALE", "fr")
+	t.Setenv(Prefix+"AUTH_OIDC_ISSUER_URL", "https://accounts.example.com")
+	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_ID", "client-id")
+	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_SECRET", "client-secret")
+	t.Setenv(Prefix+"AUTH_OIDC_SCOPES", "openid,email")
+	t.Setenv(Prefix+"AUTH_OIDC_PROVIDER_NAME", "Example SSO")
+	t.Setenv(Prefix+"AUTH_REQUEST_TTL", "2m")
+	t.Setenv(Prefix+"AUTH_HANDOFF_TTL", "30s")
+	t.Setenv(Prefix+"AUTH_DISCOVERY_TIMEOUT", "3s")
+	t.Setenv(Prefix+"AUTH_PROVIDER_TIMEOUT", "4s")
+	t.Setenv(Prefix+"AUTH_RATE_LIMIT_PER_CLIENT", "12")
+	t.Setenv(Prefix+"AUTH_RATE_LIMIT_GLOBAL", "1200")
+	t.Setenv(Prefix+"PROVISIONING_RATE_LIMIT_PER_URI", "10")
+	t.Setenv(Prefix+"PROVISIONING_RATE_LIMIT_WINDOW", "2s")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.ProvisioningRateLimitPerURI != 10 || cfg.ProvisioningRateLimitWindow != 2*time.Second {
+		t.Error("provisioning rate-limit overrides were not loaded")
+	}
+	if cfg.DefaultLocale != "fr" {
+		t.Errorf("default locale=%q", cfg.DefaultLocale)
+	}
+	if cfg.Environment != Production || cfg.HTTPAddress != "127.0.0.1:9000" || cfg.Automigrate {
+		t.Fatalf("unexpected runtime config: %+v", cfg)
+	}
+	if cfg.LogLevel != slog.LevelDebug || cfg.ShutdownTimeout != 25*time.Second || cfg.DatabaseMaxConns != 16 {
+		t.Fatalf("unexpected operational config: %+v", cfg)
+	}
+	if cfg.AuthOIDCIssuerURL != "https://accounts.example.com" || cfg.AuthOIDCProviderName != "Example SSO" {
+		t.Fatalf("unexpected provider config: %+v", cfg)
+	}
+	if !slices.Equal(cfg.AuthOIDCScopes, []string{"openid", "email"}) || cfg.AuthRequestTTL != 2*time.Minute || cfg.AuthHandoffTTL != 30*time.Second || cfg.AuthDiscoveryTimeout != 3*time.Second || cfg.AuthProviderTimeout != 4*time.Second || cfg.AuthRateLimitPerClient != 12 || cfg.AuthRateLimitGlobal != 1200 {
+		t.Fatalf("unexpected auth config: %+v", cfg)
+	}
+}
+
+func TestAuthRedirectURL(t *testing.T) {
+	want := map[string]string{"oidc": "/oidc/callback", "google": "/oidc/google/callback", "github": "/oauth/github/callback"}
+	for provider, path := range want {
+		for _, baseURL := range []string{"https://app.example.com", "https://app.example.com/"} {
+			if got := (Config{BaseURL: baseURL}).AuthRedirectURL(provider); got != "https://app.example.com"+path {
+				t.Errorf("AuthRedirectURL(%q) = %q", provider, got)
+			}
+		}
+	}
+}
+
+func TestLegacyOIDCVariablesAreIgnored(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"OIDC_ISSUER_URL", "https://legacy.example.com")
+	t.Setenv(Prefix+"OIDC_CLIENT_ID", "legacy-id")
+	t.Setenv(Prefix+"OIDC_CLIENT_SECRET", "legacy-secret")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.OIDCEnabled() {
+		t.Fatal("legacy GO_SAAS_OIDC_* variables must not enable a provider")
+	}
+}
+
+func TestLoadRejectsInvalidValues(t *testing.T) {
+	tests := []struct {
+		name   string
+		values map[string]string
+	}{
+		{name: "environment", values: map[string]string{"ENVIRONMENT": "staging"}},
+		{name: "database scheme", values: map[string]string{"DATABASE_URL": "mysql://localhost/app"}},
+		{name: "shutdown timeout", values: map[string]string{"SHUTDOWN_TIMEOUT": "0s"}},
+		{name: "database max conns", values: map[string]string{"DATABASE_MAX_CONNS": "-1"}},
+		{name: "base URL relative", values: map[string]string{"BASE_URL": "/app"}},
+		{name: "base URL path", values: map[string]string{"BASE_URL": "https://app.example.com/app"}},
+		{name: "base URL IP address", values: map[string]string{"BASE_URL": "http://127.0.0.1:8080"}},
+		{name: "base URL non-ASCII hostname", values: map[string]string{"BASE_URL": "https://auth.exämple.com"}},
+		{name: "session TTL", values: map[string]string{"SESSION_TTL": "0s"}},
+		{name: "unsupported default locale", values: map[string]string{"DEFAULT_LOCALE": "de"}},
+		{name: "non-canonical default locale", values: map[string]string{"DEFAULT_LOCALE": "FR"}},
+		{name: "OIDC issuer relative", values: map[string]string{
+			"AUTH_OIDC_ISSUER_URL": "/issuer", "AUTH_OIDC_CLIENT_ID": "id", "AUTH_OIDC_CLIENT_SECRET": "secret",
+		}},
+		{name: "OIDC scopes", values: map[string]string{
+			"AUTH_OIDC_ISSUER_URL": "https://idp.example.com", "AUTH_OIDC_CLIENT_ID": "id", "AUTH_OIDC_CLIENT_SECRET": "secret", "AUTH_OIDC_SCOPES": "profile,email",
+		}},
+		{name: "OIDC provider name", values: map[string]string{
+			"AUTH_OIDC_ISSUER_URL": "https://idp.example.com", "AUTH_OIDC_CLIENT_ID": "id", "AUTH_OIDC_CLIENT_SECRET": "secret", "AUTH_OIDC_PROVIDER_NAME": " ",
+		}},
+		{name: "request TTL", values: map[string]string{"AUTH_REQUEST_TTL": "0s"}},
+		{name: "handoff TTL", values: map[string]string{"AUTH_HANDOFF_TTL": "0s"}},
+		{name: "excessive handoff TTL", values: map[string]string{"AUTH_HANDOFF_TTL": "61s"}},
+		{name: "discovery timeout", values: map[string]string{"AUTH_DISCOVERY_TIMEOUT": "-1s"}},
+		{name: "excessive discovery timeout", values: map[string]string{"AUTH_DISCOVERY_TIMEOUT": "61s"}},
+		{name: "provider timeout", values: map[string]string{"AUTH_PROVIDER_TIMEOUT": "0s"}},
+		{name: "excessive provider timeout", values: map[string]string{"AUTH_PROVIDER_TIMEOUT": "61s"}},
+		{name: "per-client rate limit", values: map[string]string{"AUTH_RATE_LIMIT_PER_CLIENT": "0"}},
+		{name: "global below per-client rate limit", values: map[string]string{"AUTH_RATE_LIMIT_PER_CLIENT": "10", "AUTH_RATE_LIMIT_GLOBAL": "9"}},
+		{name: "provisioning rate zero budget", values: map[string]string{"PROVISIONING_RATE_LIMIT_PER_URI": "0"}},
+		{name: "provisioning rate negative budget", values: map[string]string{"PROVISIONING_RATE_LIMIT_PER_URI": "-1"}},
+		{name: "provisioning rate invalid budget", values: map[string]string{"PROVISIONING_RATE_LIMIT_PER_URI": "oops"}},
+		{name: "provisioning rate zero window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "0s"}},
+		{name: "provisioning rate negative window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "-1s"}},
+		{name: "provisioning rate short window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "999ms"}},
+		{name: "provisioning rate long window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "61s"}},
+		{name: "provisioning rate invalid window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "oops"}},
+		{name: "trusted proxy hostname", values: map[string]string{"TRUSTED_PROXIES": "proxy.internal"}},
+		{name: "trusted proxy prefix", values: map[string]string{"TRUSTED_PROXIES": "10.0.0.0/33"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			for key, value := range tt.values {
+				t.Setenv(Prefix+key, value)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("Load() error = nil, want validation error")
+			} else if strings.TrimSpace(err.Error()) == "" {
+				t.Fatal("validation error is empty")
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInsecureProductionTransport(t *testing.T) {
+	tests := []struct {
+		name   string
+		values map[string]string
+	}{
+		{name: "HTTP base URL", values: map[string]string{"BASE_URL": "http://app.example.com"}},
+		{name: "disabled database TLS", values: map[string]string{"DATABASE_URL": "postgres://user:pass@db.example/app?sslmode=disable"}},
+		{name: "unencrypted OIDC issuer", values: map[string]string{
+			"AUTH_OIDC_ISSUER_URL": "http://idp.example.com", "AUTH_OIDC_CLIENT_ID": "id", "AUTH_OIDC_CLIENT_SECRET": "secret",
+		}},
+		{name: "SMTP authentication without STARTTLS", values: map[string]string{
+			"SMTP_USERNAME": "mailer", "SMTP_PASSWORD": "secret", "SMTP_STARTTLS": "false",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			t.Setenv(Prefix+"ENVIRONMENT", "production")
+			t.Setenv(Prefix+"BASE_URL", "https://app.example.com")
+			t.Setenv(Prefix+"DATABASE_URL", "postgres://user:pass@db.example/app?sslmode=verify-full")
+			t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://owner:pass@db.example/app?sslmode=verify-full")
+			t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
+			t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+			for key, value := range tt.values {
+				t.Setenv(Prefix+key, value)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("Load() error = nil, want production transport validation error")
+			}
+		})
+	}
+}
+
+func TestTrustedProxyPrefixes(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"TRUSTED_PROXIES", "10.0.0.7, 192.168.1.9/16,fd00::/8,::ffff:10.0.0.8")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	prefixes, err := cfg.TrustedProxyPrefixes()
+	if err != nil {
+		t.Fatalf("TrustedProxyPrefixes() error = %v", err)
+	}
+	got := make([]string, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		got = append(got, prefix.String())
+	}
+	want := []string{"10.0.0.7/32", "192.168.0.0/16", "fd00::/8", "10.0.0.8/32"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("TrustedProxyPrefixes() = %v, want %v", got, want)
+	}
+}
+
+func TestProvisioningConfigurationIsAllOrNothing(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")
+	t.Setenv(Prefix+"PROVISIONING_HTTP_ADDRESS", ":8443")
+	if _, err := Load(); err == nil {
+		t.Fatal("partial provisioning configuration accepted")
+	}
+	t.Setenv(Prefix+"PROVISIONING_TLS_CERT_FILE", "/secrets/server.crt")
+	t.Setenv(Prefix+"PROVISIONING_TLS_KEY_FILE", "/secrets/server.key")
+	t.Setenv(Prefix+"PROVISIONING_CLIENT_CA_FILE", "/secrets/ca.crt")
+	t.Setenv(Prefix+"PROVISIONING_ALLOWED_CLIENT_URI_SANS", "spiffe://control.example/provisioner,spiffe://backup.example/provisioner")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ProvisioningHTTPAddress != ":8443" || len(cfg.ProvisioningAllowedClientURIs) != 2 {
+		t.Fatalf("config=%+v", cfg)
+	}
+}
+
+func TestProductionRequiresDistinctDatabaseUsers(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"ENVIRONMENT", "production")
+	t.Setenv(Prefix+"BASE_URL", "https://auth.example.com")
+	t.Setenv(Prefix+"DATABASE_URL", "postgres://same:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://same:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "distinct PostgreSQL usernames") {
+		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestDeploymentModeIsValidated(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"DEPLOYMENT_MODE", "hybrid")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "deployment mode") {
+		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestDeploymentModeControlsProvisioningListener(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"PROVISIONING_HTTP_ADDRESS", ":8443")
+	t.Setenv(Prefix+"PROVISIONING_TLS_CERT_FILE", "/secrets/server.crt")
+	t.Setenv(Prefix+"PROVISIONING_TLS_KEY_FILE", "/secrets/server.key")
+	t.Setenv(Prefix+"PROVISIONING_CLIENT_CA_FILE", "/secrets/ca.crt")
+	t.Setenv(Prefix+"PROVISIONING_ALLOWED_CLIENT_URI_SANS", "spiffe://control.example/provisioner")
+	if _, err := Load(); err != nil {
+		t.Fatalf("standalone error=%v", err)
+	}
+	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")
+	if _, err := Load(); err != nil {
+		t.Fatalf("managed config error=%v", err)
+	}
+}
+
+func TestSMTPStartTLSRequirement(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"SMTP_USERNAME", "mailer")
+	t.Setenv(Prefix+"SMTP_PASSWORD", "secret")
+	t.Setenv(Prefix+"SMTP_STARTTLS", "false")
+	if _, err := Load(); err != nil {
+		t.Fatalf("development SMTP credentials without STARTTLS error=%v", err)
+	}
+	t.Setenv(Prefix+"ENVIRONMENT", "production")
+	t.Setenv(Prefix+"BASE_URL", "https://app.example.com")
+	t.Setenv(Prefix+"DATABASE_URL", "postgres://app:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://owner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "requires STARTTLS") {
+		t.Fatalf("production SMTP credentials without STARTTLS error=%v", err)
+	}
+	t.Setenv(Prefix+"SMTP_STARTTLS", "true")
+	if _, err := Load(); err != nil {
+		t.Fatalf("production SMTP credentials with STARTTLS error=%v", err)
+	}
+}
+
+func TestDevelopmentPlatformAdminEmailIsDevelopmentOnly(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"DEV_PLATFORM_ADMIN_EMAIL", "admin@example.com")
+	if _, err := Load(); err != nil {
+		t.Fatalf("development config error=%v", err)
+	}
+	t.Setenv(Prefix+"ENVIRONMENT", "production")
+	t.Setenv(Prefix+"BASE_URL", "https://app.example.com")
+	t.Setenv(Prefix+"DATABASE_URL", "postgres://app:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://owner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "allowed only in development") {
+		t.Fatalf("production error=%v", err)
+	}
+}
+
+func TestProductionRejectsDirectProviders(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"ENVIRONMENT", "production")
+	t.Setenv(Prefix+"BASE_URL", "https://app.example.com")
+	t.Setenv(Prefix+"DATABASE_URL", "postgres://app:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://owner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"AUTH_GITHUB_CLIENT_ID", "id")
+	t.Setenv(Prefix+"AUTH_GITHUB_CLIENT_SECRET", "secret")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "only the generic OpenID Connect provider") {
+		t.Fatalf("error=%v", err)
+	}
+}

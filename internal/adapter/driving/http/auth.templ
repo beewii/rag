@@ -1,0 +1,111 @@
+package httpadapter
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/alert"
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/card"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/kvitrvn/go-saas/internal/adapter/driving/http/components/localeswitch"
+)
+
+templ signInPage(state signInState) {
+	@layout(t(ctx, "sign_in.title")) {
+		@signInMain(state)
+	}
+}
+templ signInMain(state signInState) {
+	<title>{ t(ctx, "sign_in.title") }</title>
+	<main id="main-content" class="flex min-h-screen items-center justify-center bg-zinc-50 px-5 py-10 text-zinc-950">
+		<div class="w-full max-w-sm">
+			<div class="mb-4 flex justify-end">
+				@localeswitch.LocaleSwitch(localeSwitch(ctx))
+			</div>
+			@card.Card() {
+				@card.Header() {
+					@card.Title() { { t(ctx, "sign_in.title") } }
+					if len(state.Providers) == 0 {
+						@card.Description() { { t(ctx, "sign_in.no_provider") } }
+					} else {
+						@card.Description() { { t(ctx, "sign_in.choose_provider") } }
+					}
+				}
+				@card.Content() {
+					if state.ErrorKey != "" {
+						@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Class: "mb-4"}) {
+							@icon.CircleAlert()
+							@alert.Description() { { t(ctx, state.ErrorKey) } }
+						}
+					}
+					if len(state.Providers) == 0 {
+						<p class="text-sm leading-6 text-zinc-600">{ t(ctx, "sign_in.configure_provider") }</p>
+					} else {
+						<div class="grid gap-3">
+							for _, provider := range state.Providers {
+								<form method="post" action={ "/sign-in/" + provider.ID } hx-boost="false">
+									@button.Button(button.Props{Type: button.TypeSubmit, Class: "w-full"}) { { t(ctx, "sign_in.continue_with", provider.Name) } }
+								</form>
+							}
+						</div>
+					}
+				}
+			}
+		</div>
+	</main>
+}
+
+templ tenantsPage(state tenantsState) {
+	@layout(t(ctx, "tenants.title")) {
+		@tenantsMain(state)
+	}
+}
+
+templ tenantsMain(state tenantsState) {
+	<title>{ t(ctx, "tenants.title") }</title>
+	<main id="main-content" class="mx-auto max-w-3xl px-5 py-12 text-zinc-950 sm:px-8">
+		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5">
+			<h1 class="text-2xl font-semibold">{ t(ctx, "tenants.title") }</h1>
+			<div class="flex flex-wrap items-center gap-4">
+				if state.PlatformAdmin {
+					<a class="text-sm font-medium underline underline-offset-4" href="/platform">{ t(ctx, "tenants.platform_console") }</a>
+				}
+				@localeswitch.LocaleSwitch(localeSwitch(ctx))
+			</div>
+		</div>
+		if len(state.Tenants) == 0 {
+			<p class="mt-8 text-zinc-600">{ t(ctx, "tenants.empty") }</p>
+		} else {
+			<ul class="mt-6 divide-y divide-zinc-200 border-y border-zinc-200">
+				for _, tenant := range state.Tenants {
+					<li class="flex flex-wrap items-center justify-between gap-4 py-4">
+						<div>
+							<p class="font-medium">{ tenant.TenantName }</p>
+							<p class="mt-1 text-sm text-zinc-600">{ tenant.TenantSlug }</p>
+						</div>
+						<form method="post" action={ "/tenants/" + tenant.TenantID + "/select" } hx-boost="false">
+							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "tenants.open") } }
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		<form class="mt-8" method="post" action="/sign-out" hx-boost="false">
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) { { t(ctx, "action.sign_out") } }
+		</form>
+	</main>
+}
+
+templ authFailurePage(messageKey, returnURL string) {
+	@layout(t(ctx, "auth_failure.title")) {
+		@authFailureMain(messageKey, returnURL)
+	}
+}
+templ authFailureMain(messageKey, returnURL string) {
+	<title>{ t(ctx, "auth_failure.title") }</title>
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
+		<h1 class="text-2xl font-semibold">{ t(ctx, "auth_failure.heading") }</h1>
+		<p class="mt-3 leading-7 text-zinc-600">{ t(ctx, messageKey) }</p>
+		if returnURL != "" {
+			<p class="mt-8"><a href={ returnURL } class="font-medium underline underline-offset-4 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "auth_failure.return") }</a></p>
+		}
+	</main>
+}

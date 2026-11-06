@@ -1,0 +1,181 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs run in parallel and need nothing from each other, so one failure hides no
+# other result, and each can be run again on its own.
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # This scan never updates the vulnerability database, so its cache would save a stale
+      # or empty one under the daily key that the image job reads.
+      - name: Scan repository secrets
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          exit-code: 1
+          version: v0.76.1
+          cache: false
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Format
+        run: |
+          make fmt
+          git diff --exit-code
+
+      - name: Vet
+        run: make vet
+
+      - name: Lint
+        run: make lint
+
+      - name: Enforce core dependencies
+        run: make architecture
+
+      - name: Scan Go vulnerabilities
+        id: vuln
+        run: make vuln
+        continue-on-error: true
+
+      - name: Report vulnerabilities
+        if: steps.vuln.outcome == 'failure'
+        run: |
+          echo "::warning file=.github/workflows/ci.yaml::Go vulnerabilities detected. See the 'Scan Go vulnerabilities' step for details. Run 'make vuln' locally to triage."
+
+      - name: Check shadcn-templ version
+        run: make shadcn-templ-latest || echo "::warning file=go.mod::A newer shadcn-templ release is available. Run 'go get github.com/axadrn/shadcn-templ/v2@latest'."
+
+      - name: Test
+        run: make test
+
+      - name: Build
+        run: make build-server
+
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Integration test
+        run: make test-integration
+
+  contract:
+    name: Contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-toolchain
+
+      - name: Check out App Covenant
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: beewii/app-covenant
+          ref: c2296d73736f30b612cb2c3963cb50be16cda113
+          ssh-key: ${{ secrets.APP_COVENANT_SSH_KEY }}
+          persist-credentials: false
+          path: .tmp/app-covenant
+
+      - name: Test provisioning contract
+        id: contract
+        run: make test-contract COVENANT_DIR=.tmp/app-covenant
+
+      - name: Upload contract report
+        if: always() && steps.contract.outcome != 'skipped' && hashFiles('.tmp/contract-report.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provisioning-contract-${{ github.sha }}
+          path: .tmp/contract-report.json
+          include-hidden-files: true
+          retention-days: 30
+
+  # The Dockerfile builds everything itself, so this job needs no toolchain.
+  image:
+    name: Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # mode=max also caches the layers of the intermediate stages, where the work is.
+      - name: Build production image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          load: true
+          tags: go-saas:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan production image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: go-saas:local
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+          version: v0.76.1
+
+      - name: Generate image SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: go-saas:local
+          format: cyclonedx
+          output: go-saas.sbom.cdx.json
+          skip-setup-trivy: true
+
+      - name: Upload image SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-saas-sbom-${{ github.sha }}
+          path: go-saas.sbom.cdx.json
+          retention-days: 30

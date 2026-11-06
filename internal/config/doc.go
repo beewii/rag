@@ -1,0 +1,33 @@
+// Package config loads and validates the application configuration.
+//
+// The process reads only environment variables carrying the GO_SAAS_ prefix;
+// it never reads .env files itself. Every new field gets a sensible default
+// in its env tag and an explicit rule in Validate. Configuration stays a
+// plain value type with no behavior beyond validation, except for values that
+// are strictly derived from another field, such as provider callback URIs.
+// Production keeps migration, data-plane, provisioning and webhook database identities
+// distinct, and refuses SMTP credentials without STARTTLS because net/smtp
+// would reject them at send time. TrustedProxies stays empty for direct
+// exposure; TrustedProxyPrefixes parses it for the HTTP adapter. Standalone allows
+// an optional mTLS provisioning listener; managed requires it. ResourceOwnership
+// overrides mode defaults per built-in type with local or control_plane. Any
+// explicit control_plane owner requires the listener. Ownership returns a fresh
+// effective map; LocalAdministration derives platform/auth composition. Provisioning budgets default to
+// 600 requests per URI per minute. The limit must be positive and the window
+// between one second and one minute to keep retry delays bounded.
+// Managed webhooks have independent polling, timeout, lease, attempts and
+// retention settings. The lease exceeds the timeout; optional PEM roots extend
+// system trust. Startup validates all four database URLs, including in standalone.
+//
+// This package deliberately imports tenancy/domain for hostname normalization
+// so the configured base hostname is accepted by exactly the same rule as a
+// provisioned tenant hostname. Two implementations would drift, and a host the
+// configuration accepts but the resolver rejects is a startup that looks
+// healthy and serves nothing. Keep this the only core dependency here; anything
+// beyond validation helpers belongs in an adapter.
+// DefaultLocale must name a catalog of internal/i18n by its canonical tag; it
+// is the language of last resort for pages and the language of access emails.
+// DeletionRetention defaults to 30 days (one second through ten years); it is
+// persisted when deletion is scheduled. PurgePollInterval defaults to one minute
+// (one second through one hour). Expiry alone never authorizes a purge.
+package config

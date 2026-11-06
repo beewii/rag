@@ -1,0 +1,54 @@
+name: Set up toolchain
+description: Install Go and Node.js, restore the Go caches of the job, and build what the Go packages embed.
+
+runs:
+  using: composite
+  steps:
+    # The action would cache ~/.cache/go-build, which the Makefile does not use, under
+    # one key shared by the parallel jobs, so only the first job to finish would save.
+    - name: Set up Go
+      id: go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    # Each job compiles with its own tags and flags, so each keeps its own cache. Changing
+    # Go starts from nothing, which also drops the entries no build uses anymore.
+    - name: Restore Go caches
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          .tmp/go-build
+          .tmp/staticcheck
+        key: go-${{ github.job }}-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+        restore-keys: |
+          go-${{ github.job }}-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+
+    # Go and staticcheck delete the entries unused for five days after their first command,
+    # which would empty a cache whose key has not changed for that long.
+    - name: Protect restored caches from trimming
+      shell: bash
+      run: |
+        for cache in .tmp/go-build .tmp/staticcheck; do
+          if [ -d "$cache" ]; then date +%s > "$cache/trim.txt"; fi
+        done
+
+    - name: Set up Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 24.11.1
+        cache: npm
+
+    - name: Install Node dependencies
+      shell: bash
+      run: npm ci
+
+    - name: Build browser assets
+      shell: bash
+      run: make assets
+
+    - name: Generate templ files
+      shell: bash
+      run: make generate

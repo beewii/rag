@@ -1,0 +1,8 @@
+.git
+.github
+.tmp
+bin
+node_modules
+tools
+.env
+coverage.out

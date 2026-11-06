@@ -1,0 +1,28 @@
+DROP INDEX tenant_domains_cursor_idx;
+DROP TABLE provisioning_cursor_key;
+
+CREATE OR REPLACE FUNCTION attach_principal_accounts(
+    requested_principal_id uuid,
+    requested_email text
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+    attached integer;
+BEGIN
+    UPDATE public.users
+    SET principal_id = requested_principal_id,
+        updated_at = now()
+    WHERE lower(btrim(email)) = requested_email
+      AND (principal_id IS NULL OR principal_id = requested_principal_id);
+    GET DIAGNOSTICS attached = ROW_COUNT;
+    RETURN attached;
+END
+$$;
+ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO go_saas;
+REVOKE ALL ON FUNCTION attach_principal_accounts(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO go_saas_app;
+

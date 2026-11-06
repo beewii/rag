@@ -1,0 +1,7 @@
+{
+  "display_name": "Go SaaS",
+  "module_path": "github.com/kvitrvn/go-saas",
+  "binary_slug": "go-saas",
+  "env_prefix": "GO_SAAS_",
+  "postgres_identifier": "go_saas"
+}

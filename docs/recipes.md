@@ -1,0 +1,92 @@
+# Extension recipes
+
+These recipes describe decisions to make, not premature code. Each product must
+choose according to its users, risk, and operating model.
+
+## Authentication
+
+Sign-in, sessions, and identity mapping are already decided: the foundation
+supports direct GitHub, Google, and generic OpenID Connect providers, described
+in [Authentication](authentication.md). What is left open:
+
+1. The managed control plane may assert an explicit `(issuer, subject)` on a
+   member, or leave verified-email matching as the default. Document who may
+   perform these privileged writes. Browser sign-in never creates organization
+   access. See Authentication for conflicts and identity removal semantics.
+2. Decide what happens when someone is removed at the provider. Nothing
+   revokes existing sessions today: they simply expire. Add revocation when the
+   delay matters.
+3. Configure only providers the product needs. `external_identities` allows
+   several verified links per global principal. Production permits generic
+   OIDC only; direct GitHub and Google adapters are development conveniences.
+4. Extend roles the way the two existing axes were added: a closed enum plus
+   the enumerable role catalogue in `internal/core/tenancy/domain`, used by both `Permits` and
+   provisioning discovery, and callers that ask for a permission rather than
+   a role name. An explicit check is clearer than a
+   speculative RBAC engine.
+5. Keep `http.CrossOriginProtection`; authentication does not replace protection
+   for state-changing requests.
+6. Add tests for session fixation, sign-out, expiration, and access control.
+
+## Extend tenancy
+
+The foundation defines a tenant as the customer/isolation boundary and an
+organization as a workspace. Accounts belong to tenants and memberships grant
+organization entry. Extend that model deliberately:
+
+1. Put every business row under `tenant_id`; organization-owned data also gets
+   `organization_id` and a composite foreign key.
+2. Run every tenant-scoped store operation through the transaction-local RLS
+   helper, including reads and maintenance queries.
+3. Keep the two authorization axes separate. A tenant role supervises the tenant
+   and never opens an organization; an organization role works inside one
+   organization and never supervises the tenant.
+4. Add custom-domain ownership proof before customer self-service; storing a
+   domain alone does not prove control.
+5. Configure export, suspension and deletion retention through the
+   [resource lifecycle](resource-lifecycle.md). Product adapters must participate
+   in the write barrier, export their descendants and supply transactional cleanup
+   through the migration-owned purge hook before parent deletion is enabled.
+
+Do not derive tenant context from a path/query parameter or unverified host.
+Resolve the normalized hostname through `tenant_domains`, then resolve the
+organization and membership independently.
+
+## Email and jobs
+
+Mailpit is available in the development stack. The application itself sends
+nothing, so there is no mailer adapter to reuse. Add one with the first product
+slice that must send a message.
+
+Add a worker only when the first durable business effect must be deferred. Then
+choose its engine in the application: keep PostgreSQL as the source of truth
+with an outbox when task creation must be atomic with a business transaction,
+and do not add a generic jobs API to the foundation.
+
+See [Compose background jobs](background-jobs.md) for Asynq and PostgreSQL
+recipes, idempotency, incident recovery, and the worker lifecycle.
+
+## Localization
+
+Languages are catalogs in `internal/i18n/locales`; adding one is a new file,
+see the README. A signed-in person's choice is stored on the account and
+carried as the member `locale` of App Covenant `0.1.0-draft.3`; the README
+describes the resolution order and how a control plane adopts a local choice.
+What is left open: dates and numbers. Format them through the request printer
+or a per-language layout key rather than `time.Format` with a fixed layout when
+a product page shows them to people.
+
+## Observability
+
+The foundation already provides `slog` logs, request IDs, and two health checks.
+Before adding a platform:
+
+1. define the operational questions it must answer;
+2. add a few RED metrics (rate, errors, duration) at useful boundaries;
+3. propagate trace and request IDs without personal data;
+4. instrument PostgreSQL and external calls before local functions;
+5. define cardinality budgets, sampling, and retention;
+6. connect alerts and service objectives to a clear human action.
+
+OpenTelemetry becomes useful when several processes or services must be
+correlated. It is not a requirement for the first feature.

@@ -1,0 +1,343 @@
+package httpadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/a-h/templ"
+	"golang.org/x/text/language"
+
+	"github.com/kvitrvn/go-saas/assets"
+	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/kvitrvn/go-saas/internal/i18n"
+)
+
+const maxRequestBody = 1 << 20
+
+type readinessChecker interface{ Ping(context.Context) error }
+
+type Options struct {
+	Ownership map[string]string
+	Logger    *slog.Logger
+	Readiness readinessChecker
+	Auth      authenticator
+	Tenancy   tenancyResolver
+	Teams     teamManager
+	Platform  platformManager
+
+	BaseURL                string
+	FormActionOrigins      []string
+	SessionTTL             time.Duration
+	AuthRequestTTL         time.Duration
+	AuthHandoffTTL         time.Duration
+	AuthRateLimitPerClient int
+	AuthRateLimitGlobal    int
+	// TrustedProxies lists the peers whose X-Forwarded-For entries identify
+	// the client for authentication rate limits. Empty means direct exposure.
+	TrustedProxies []netip.Prefix
+	TenantCacheTTL time.Duration
+	// TenantConsoleWrites supplies the fallback for resources absent from Ownership.
+	// The production composition root always supplies every built-in owner.
+	TenantConsoleWrites bool
+	Standalone          bool
+	Development         bool
+	// Locales defaults to the embedded catalogs. DefaultLocale is the
+	// canonical tag used when the request selects no supported language;
+	// empty means the source language.
+	Locales       *i18n.Bundle
+	DefaultLocale string
+}
+
+type handler struct {
+	ownership             map[string]string
+	logger                *slog.Logger
+	readiness             readinessChecker
+	auth                  authenticator
+	tenancy               tenancyResolver
+	teamConsole           teamManager
+	platform              platformManager
+	authOrigin            *url.URL
+	baseHostname          string
+	sessionTTL            time.Duration
+	authRequestTTL        time.Duration
+	authHandoffTTL        time.Duration
+	secureCookies         bool
+	consoleWrites         bool
+	standalone            bool
+	development           bool
+	sessionCookieName     string
+	authRequestCookieName string
+	authHandoffCookieName string
+	localeCookieName      string
+	locales               *i18n.Bundle
+	defaultLocale         language.Tag
+	globalMux             *http.ServeMux
+	baseMux               *http.ServeMux
+	tenantMux             *http.ServeMux
+}
+
+func NewHandler(options Options) http.Handler {
+	logger := options.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger = slog.New(requestIDHandler{Handler: logger.Handler()})
+	authOrigin, err := url.Parse(options.BaseURL)
+	if err != nil {
+		panic(fmt.Sprintf("parse configured base URL: %v", err))
+	}
+	baseHostname, err := normalizeRequestHostname(authOrigin.Host)
+	if err != nil {
+		panic(fmt.Sprintf("normalize configured base URL hostname: %v", err))
+	}
+	locales := options.Locales
+	if locales == nil {
+		if locales, err = i18n.Load(); err != nil {
+			panic(fmt.Sprintf("load embedded locales: %v", err))
+		}
+	}
+	defaultLocale := i18n.Source
+	if options.DefaultLocale != "" {
+		var ok bool
+		if defaultLocale, ok = locales.Lookup(options.DefaultLocale); !ok {
+			panic(fmt.Sprintf("default locale %q is not supported", options.DefaultLocale))
+		}
+	}
+	tenancy := options.Tenancy
+	if tenancy != nil && options.TenantCacheTTL > 0 {
+		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
+	}
+	h := &handler{
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform,
+		authOrigin: authOrigin, baseHostname: baseHostname,
+		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
+		secureCookies:         !options.Development,
+		consoleWrites:         options.TenantConsoleWrites,
+		standalone:            options.Standalone,
+		development:           options.Development,
+		sessionCookieName:     sessionCookieName(options.Development),
+		authRequestCookieName: authRequestCookieName(options.Development),
+		authHandoffCookieName: authHandoffCookieName(options.Development),
+		localeCookieName:      localeCookieName(options.Development),
+		locales:               locales,
+		defaultLocale:         defaultLocale,
+	}
+	perClientLimit, globalLimit := options.AuthRateLimitPerClient, options.AuthRateLimitGlobal
+	if perClientLimit <= 0 {
+		perClientLimit = 30
+	}
+	if globalLimit < perClientLimit {
+		globalLimit = 6000
+	}
+	authLimiter := newAuthRateLimiter(perClientLimit, globalLimit, options.TrustedProxies)
+
+	h.globalMux = http.NewServeMux()
+	h.globalMux.HandleFunc("GET /health/live", h.live)
+	h.globalMux.HandleFunc("GET /health/ready", h.ready)
+	h.globalMux.Handle("GET /assets/", assetHandler(options.Development))
+
+	h.baseMux = http.NewServeMux()
+	h.registerApplicationRoutes(h.baseMux, authLimiter)
+	h.baseMux.HandleFunc("GET /tenants", h.requireAuth(h.tenants))
+	h.baseMux.HandleFunc("POST /tenants/{tenantID}/select", h.requireAuth(h.selectTenant))
+	if options.Standalone && options.Platform != nil {
+		h.baseMux.HandleFunc("GET /platform", h.requirePlatform(h.platformOverview))
+		h.baseMux.HandleFunc("POST /platform/tenants", h.requirePlatform(h.requireLocalBootstrap(h.platformCreateTenant)))
+		h.baseMux.HandleFunc("POST /platform/tenants/{tenantID}/status", h.requirePlatform(h.requireConsoleWrites("tenant", h.platformSetTenantStatus)))
+		h.baseMux.HandleFunc("POST /platform/tenants/{tenantID}/domains/{hostname}/status", h.requirePlatform(h.requireConsoleWrites("tenant_domain", h.platformSetDomainStatus)))
+	}
+	continueSignIn := authLimiter.middleware(h.continueSignIn)
+	h.baseMux.HandleFunc("GET /oidc/continue", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		continueSignIn(w, r)
+	})
+	h.baseMux.HandleFunc("/oidc/continue", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	})
+	h.baseMux.HandleFunc("GET /oidc/callback", h.providerCallback("oidc"))
+	h.baseMux.HandleFunc("POST /oidc/backchannel-logout", authLimiter.middleware(h.backChannelLogout("oidc")))
+	if options.Development {
+		h.baseMux.HandleFunc("POST /oidc/google/backchannel-logout", authLimiter.middleware(h.backChannelLogout("google")))
+		h.baseMux.HandleFunc("GET /oidc/google/callback", h.providerCallback("google"))
+		h.baseMux.HandleFunc("GET /oauth/github/callback", h.providerCallback("github"))
+	}
+	h.baseMux.HandleFunc("/", h.notFound)
+
+	h.tenantMux = http.NewServeMux()
+	h.registerApplicationRoutes(h.tenantMux, authLimiter)
+	h.tenantMux.HandleFunc("/", h.notFound)
+
+	var result http.Handler = http.HandlerFunc(h.dispatch)
+	result = http.NewCrossOriginProtection().Handler(result)
+	result = maxBody(result, maxRequestBody)
+	result = requestLogging(logger, result)
+	result = localize(locales, defaultLocale, h.localeCookieName, result)
+	result = recoverPanic(logger, result)
+	result = requestID(result)
+	formActionOrigins := make([]string, 0, len(options.FormActionOrigins)+1)
+	formActionOrigins = append(formActionOrigins, authOrigin.Scheme+"://"+authOrigin.Host)
+	formActionOrigins = append(formActionOrigins, options.FormActionOrigins...)
+	result = securityHeaders(formActionOrigins, result)
+	return result
+}
+
+func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *authRateLimiter) {
+	mux.HandleFunc("GET /{$}", h.requireAuth(h.home))
+	mux.HandleFunc("GET /sign-in", h.signInForm)
+	mux.HandleFunc("POST /sign-in/{provider}", authLimiter.middleware(h.signIn))
+	mux.HandleFunc("GET /auth/complete", h.sessionHandoff)
+	mux.HandleFunc("POST /locale", h.setLocale)
+	mux.HandleFunc("POST /sign-out", h.requireAuth(h.signOut))
+	mux.HandleFunc("GET /organizations", h.requireAuth(h.organizations))
+	mux.HandleFunc("GET /o/{organizationSlug}/{$}", h.requireAuth(h.organization))
+	mux.HandleFunc("GET /o/{organizationSlug}/members", h.requireOrganizationPermission(tenantdomain.PermissionManageOrganizationMembers, h.organizationMembers))
+	mux.HandleFunc("POST /o/{organizationSlug}/members", h.requireConsoleWrites("organization_membership", h.requireOrganizationPermission(tenantdomain.PermissionManageOrganizationMembers, h.setOrganizationMembership)))
+	if h.teamConsole != nil {
+		h.registerTeamRoutes(mux)
+	}
+
+	// The tenant console. Reads stay available in every console mode because
+	// they are the tenant role's reason to exist; only the writes follow
+	// GO_SAAS_DEPLOYMENT_MODE.
+	mux.HandleFunc("GET /admin", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminOverview))
+	mux.HandleFunc("GET /admin/organizations/{organizationSlug}/members", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminOrganizationMembers))
+	mux.HandleFunc("GET /admin/accounts", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminAccounts))
+	mux.HandleFunc("POST /admin/accounts", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminCreateAccount)))
+	mux.HandleFunc("GET /admin/audit", h.requirePermission(tenantdomain.PermissionViewAuditLog, h.adminAudit))
+	mux.HandleFunc("POST /admin/organizations", h.requireConsoleWrites("organization", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminCreateOrganization)))
+	mux.HandleFunc("POST /admin/organizations/{organizationSlug}/status", h.requireConsoleWrites("organization", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminSetOrganizationStatus)))
+	mux.HandleFunc("POST /admin/organizations/{organizationSlug}/members", h.requireConsoleWrites("organization_membership", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminSetOrganizationMembership)))
+	mux.HandleFunc("POST /admin/accounts/{userID}/status", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountStatus)))
+	mux.HandleFunc("POST /admin/accounts/{userID}/role", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountRole)))
+}
+
+func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/assets/") || strings.HasPrefix(r.URL.Path, "/health/") {
+		h.globalMux.ServeHTTP(w, r)
+		return
+	}
+	hostname, err := normalizeRequestHostname(r.Host)
+	if err != nil {
+		h.notFound(w, r)
+		return
+	}
+	if hostname == h.baseHostname {
+		h.baseMux.ServeHTTP(w, r)
+		return
+	}
+	if h.tenancy == nil {
+		h.notFound(w, r)
+		return
+	}
+	tenant, err := h.tenancy.ResolveActiveTenantByHostname(r.Context(), hostname)
+	if err != nil {
+		if errors.Is(err, tenantdomain.ErrNotFound) {
+			h.notFound(w, r)
+		} else {
+			h.logger.ErrorContext(r.Context(), "resolve tenant hostname", "error", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+		return
+	}
+	ctx := context.WithValue(r.Context(), tenantKey, tenant)
+	h.tenantMux.ServeHTTP(w, r.WithContext(ctx))
+}
+
+func normalizeRequestHostname(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("empty hostname")
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		raw = host
+	} else if strings.Contains(raw, ":") {
+		return "", fmt.Errorf("invalid host and port")
+	}
+	raw = strings.TrimSuffix(raw, ".")
+	return tenantdomain.NormalizeHostname(raw)
+}
+
+func (h *handler) trustedTenantURL(hostname, path string) string {
+	host := hostname
+	if port := h.authOrigin.Port(); port != "" {
+		host = net.JoinHostPort(hostname, port)
+	}
+	return (&url.URL{Scheme: h.authOrigin.Scheme, Host: host, Path: path}).String()
+}
+
+func (h *handler) sharedURL(path string, query url.Values) string {
+	result := *h.authOrigin
+	result.Path, result.RawQuery, result.Fragment = path, query.Encode(), ""
+	return result.String()
+}
+
+func assetHandler(development bool) http.Handler {
+	var fileSystem http.Handler
+	if development {
+		fileSystem = http.FileServer(http.Dir("assets"))
+	} else {
+		sub, err := fs.Sub(assets.Files, ".")
+		if err != nil {
+			panic(fmt.Sprintf("create embedded asset filesystem: %v", err))
+		}
+		fileSystem = http.FileServerFS(sub)
+	}
+	return http.StripPrefix("/assets/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if development {
+			w.Header().Set("Cache-Control", "no-store")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		}
+		fileSystem.ServeHTTP(w, r)
+	}))
+}
+
+func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {
+	h.renderPageOrFragment(w, r, http.StatusNotFound, notFoundPage(), notFoundMain())
+}
+func (h *handler) live(w http.ResponseWriter, _ *http.Request) { writeHealth(w, http.StatusOK, "live") }
+func (h *handler) ready(w http.ResponseWriter, r *http.Request) {
+	if h.readiness == nil {
+		writeHealth(w, http.StatusServiceUnavailable, "not ready")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := h.readiness.Ping(ctx); err != nil {
+		h.logger.WarnContext(r.Context(), "readiness check failed", "error", err)
+		writeHealth(w, http.StatusServiceUnavailable, "not ready")
+		return
+	}
+	writeHealth(w, http.StatusOK, "ready")
+}
+func writeHealth(w http.ResponseWriter, status int, state string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `{"status":%q}`+"\n", state)
+}
+func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := component.Render(r.Context(), w); err != nil {
+		h.logger.ErrorContext(r.Context(), "render response", "error", err)
+	}
+}
+func (h *handler) renderPageOrFragment(w http.ResponseWriter, r *http.Request, status int, page, fragment templ.Component) {
+	if isHTMX(r) {
+		h.render(w, r, status, fragment)
+		return
+	}
+	h.render(w, r, status, page)
+}
+func isHTMX(r *http.Request) bool { return strings.EqualFold(r.Header.Get("HX-Request"), "true") }
