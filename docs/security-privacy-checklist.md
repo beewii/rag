@@ -139,9 +139,12 @@ Corpus processes documents it does not own. See
       than inherited from a library default.
 - [ ] A deletion in the source propagates to the catalog, chunks, embeddings,
       and search indexes.
-- [ ] An external extraction, OCR, or embedding provider that receives document
-      content appears in the processor inventory, including any transfer
-      outside the EEA.
+- [ ] Embedding calls send document text to Xolo, and passages returned to
+      Chat reach Xolo and its model providers. Xolo, those providers, and any
+      external extraction or OCR provider appear in the processor inventory,
+      including any transfer outside the EEA.
+- [ ] Access tokens received from Chat are verified, never stored, and never
+      logged.
 - [ ] Search queries and retrieved passages stay out of logs.
 - [ ] Source credentials are secrets with a documented owner and rotation, and
       never appear in logs or responses.

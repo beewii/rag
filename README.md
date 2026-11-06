@@ -1,11 +1,14 @@
 # Corpus
 
-Corpus is a multi-tenant SaaS application for retrieval-augmented document
-search. Organizations connect external document sources, keep a document
-catalog in sync, index content for semantic and full-text search, group
-documents into collections that carry access, and query that knowledge
-through an authenticated API and an MCP server. Source files stay where they
-are: Corpus keeps only metadata and derived indexes. See
+Corpus is the document knowledge service of the BeeWii ecosystem.
+Organizations connect external document sources, keep a document catalog in
+sync, index content, and group documents into collections that carry access.
+People find documents with a catalog and keyword search. Chat performs
+retrieval-augmented generation: when a prompt is linked to a collection, it
+asks Corpus, through its API or MCP server and with the member's delegated
+token, for the passages that member may read. Embeddings come from the Xolo
+model gateway, and Console provisions tenants, members, and teams. Source
+files stay where they are: Corpus keeps only metadata and derived indexes. See
 [Product vision](docs/product-vision.md) for the goal, invariants, and MVP
 boundaries.
 

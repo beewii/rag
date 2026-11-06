@@ -2,22 +2,43 @@
 
 ## Purpose
 
-Corpus is a multi-tenant SaaS application for retrieval-augmented document
-search. It works on documents that stay in external storage systems and
-document applications. It is not a document management system and never
-becomes a new file repository.
+Corpus is the document knowledge service of the BeeWii ecosystem. It works on
+documents that stay in external storage systems and document applications. It
+is not a document management system and never becomes a new file repository.
 
 An organization connects its sources, keeps a document catalog up to date,
-indexes the content that semantic search needs, organizes documents into
-collections, and queries that knowledge securely through an authenticated API
-and an MCP server.
+indexes the content that retrieval needs, and organizes documents into
+collections that carry access. Corpus finds and returns passages; it never
+generates an answer. Retrieval-augmented generation happens in Chat: when a
+prompt is linked to a collection, Chat asks Corpus for the passages that
+member may read, then sends the augmented prompt to a model.
 
 ## Guiding principles
 
 - External sources remain the reference for files.
-- Corpus keeps only the metadata and derived indexes that retrieval needs.
+- Corpus keeps only the metadata and derived indexes that search and retrieval
+  need.
 - Every result is controlled within the tenant, the organization, and the
-  access actually granted.
+  access actually granted to the person asking.
+
+## Place in the ecosystem
+
+Corpus runs beside the other BeeWii applications:
+
+- **Console** is the out-of-band control plane. Over App Covenant and mutual
+  TLS, it provisions tenants, domains, organizations, members, memberships, and
+  teams in Corpus, and writes the service bindings that tell each application
+  where a tenant reaches another one. It never sees a document or a passage.
+  Corpus keeps serving the state already provisioned while Console is down.
+- **Chat** holds conversations. It reaches Corpus through a chat-to-corpus
+  service binding and calls it with the signed-in member's delegated access
+  token, issued by the shared identity provider for the `corpus` audience.
+  Corpus applies that member's tenant, organization, and collection access.
+- **Xolo** is the model gateway. Corpus obtains embeddings from Xolo's
+  embedding models through a corpus-to-xolo service binding.
+
+A binding is a link, never a credential. Corpus still enforces its own tenant,
+domain, member, and collection rules on every call.
 
 ## Capabilities targeted by the MVP
 
@@ -38,17 +59,26 @@ and an MCP server.
   own capabilities: inventories, version information, incremental change
   feeds, or cursors when available.
 
-### Indexing and search
+### Indexing
 
 - Extract usable content, including through OCR when needed, then produce and
-  store embeddings and search indexes inside Corpus.
-- Provide semantic document search, ideally combined with full-text search,
-  with references to the relevant documents and passages.
+  store embeddings and search indexes inside Corpus. Embeddings come from
+  Xolo, behind a port that keeps the domain independent of the gateway.
 - Reindex independently of any source change when the extraction pipeline, the
   chunking, or the embedding model changes.
-- Support one or more interchangeable embedding providers without coupling the
-  domain to a technology or model. Identify and version indexing profiles, and
-  let indexes coexist when needed.
+- Identify and version indexing profiles, and let indexes coexist when needed.
+
+### Search in Corpus
+
+- People search the catalog by name, path, type, source, collection, and
+  dates, and by keywords in the extracted text, with snippets.
+- This search is lexical. It is neither semantic nor generative.
+
+### Retrieval for Chat
+
+- Semantic retrieval, ideally combined with full-text matching, returns the
+  relevant passages with references to their documents and sources.
+- It only ever searches the collections the requesting member may read.
 
 ### Collections and access
 
@@ -64,11 +94,13 @@ and an MCP server.
 
 ### Exposure
 
-- An authenticated API queries indexed knowledge and returns results traceable
-  to their source documents.
-- An MCP server exposes the same retrieval capabilities.
-- Both go through the same core services and authorization checks. No access
-  protocol can bypass collection access lists.
+- An authenticated API returns retrieval results traceable to their source
+  documents, and an MCP server exposes the same capabilities.
+- Both authenticate the member with the delegated access token for the
+  `corpus` audience. In the MVP, Chat is their only consumer and Corpus issues
+  no API key of its own; tokens for external agents are a later extension.
+- Both go through the same core services and authorization checks as the web
+  interface. No access protocol can bypass collection access lists.
 
 ## Document handling constraint
 
@@ -81,12 +113,6 @@ architecture favors streamed reads and transient processing, without
 persisting originals. Any temporary file, and any persistence of extracted text
 or chunks, is an explicit decision reviewed against this constraint, never a
 default inherited from a library.
-
-Open decision: "never download" can mean "never keep a file on disk" or "never
-transfer its bytes to the server". The second reading requires moving
-extraction and indexing next to the sources. The MVP targets no durable storage
-of originals; any stricter guarantee must be confirmed before it becomes a
-contractual commitment.
 
 ## Architecture orientations
 
@@ -112,11 +138,15 @@ contractual commitment.
 - Tenant and organization isolation covers metadata, tasks, indexes, and
   results, including tables created or used by third-party libraries. The
   existing row-level security does not protect new tables automatically.
-- Source credentials and API credentials follow the existing secret practices
-  and never appear in logs or responses.
+- Source credentials follow the existing secret practices and never appear in
+  logs or responses. Access tokens received from Chat are verified, never
+  stored, and never logged.
 
 ## Fit with the existing foundation
 
+- Members, memberships, and teams come from Console; in managed mode they are
+  read-only in Corpus. Sources, collections, and their access grants are local
+  to Corpus.
 - Sources, catalog entries, indexes, and collections are organization data:
   they carry `tenant_id` and `organization_id` and run under forced RLS. A
   tenant role never opens them, as for any organization content.
@@ -131,26 +161,38 @@ contractual commitment.
 
 Included: S3 and SMB sources, inventory and periodic incremental
 synchronization, extraction and OCR for the retained formats, persisted
-embeddings, collections, member and team access, retrieval search, a secured
-API, and MCP.
+embeddings obtained through Xolo, collections, member and team access, catalog
+and keyword search, retrieval for Chat, and the API and MCP authenticated by
+the member's delegated token.
+
+Not Corpus's role: generating answers, the conversation interface, and storing
+conversations. Chat owns them.
 
 Planned extensions, not required to validate the MVP: further connectors, full
-synchronization of each provider's native permissions, several search
-infrastructures, an advanced chat interface, and complex distributed
-orchestration.
-
-The supported document formats, model providers, and retention policies for
-derived text are established from the actual capabilities of the chosen
-components and real constraints, without assuming that one dependency covers
-every case.
+synchronization of each provider's native permissions, tokens for external
+agents, several search infrastructures, and complex distributed orchestration.
 
 ## MVP outcome
 
 The MVP is reached when an organization can connect an S3 or SMB source, see
-its document catalog stay up to date, find information in indexed documents
-through secure search, administer access through collections, members, and
-teams, and use that capability through the authenticated API or MCP, without
-durable retention of original files.
+its document catalog stay up to date, find documents through Corpus search,
+administer access through collections, members, and teams, and get answers in
+Chat to a prompt linked to a collection, built from the passages Corpus returns
+for that member, without durable retention of original files.
+
+## Open decisions
+
+- "Never download" can mean "never keep a file on disk" or "never transfer its
+  bytes to the server". The second reading requires moving extraction and
+  indexing next to the sources. The MVP targets no durable storage of
+  originals; any stricter guarantee must be confirmed before it becomes a
+  contractual commitment.
+- Background indexing calls Xolo without a member's token. The service
+  identity Corpus uses for those calls, and how Xolo accounts for them, is not
+  decided yet.
+- The supported document formats and the retention policy for derived text are
+  established from the actual capabilities of the chosen components and real
+  constraints, without assuming that one dependency covers every case.
 
 ## Current state
 

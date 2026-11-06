@@ -17,7 +17,9 @@ idempotent, and observable. Each task carries its tenant and organization and
 runs under the same isolation as the data it touches. An unreachable source
 records a failed or unavailable state and never deletes its catalog. A
 reindex runs from an indexing profile change alone, without waiting for a
-source change. See [Product vision](product-vision.md).
+source change. Indexing obtains embeddings from Xolo without a member's token;
+the service identity it uses for those calls is still an open decision. See
+[Product vision](product-vision.md).
 
 ## Keep the business boundary explicit
 
