@@ -9,6 +9,16 @@ This guide targets durable effects such as sending an invitation or producing
 an export. A goroutine started by the HTTP server is not suitable: a process
 shutdown can lose the work with no recovery path.
 
+## Corpus deferred work
+
+Source synchronization and content indexing are the first deferred work
+Corpus expects. Whatever engine is chosen for them, they must be resumable,
+idempotent, and observable. Each task carries its tenant and organization and
+runs under the same isolation as the data it touches. An unreachable source
+records a failed or unavailable state and never deletes its catalog. A
+reindex runs from an indexing profile change alone, without waiting for a
+source change. See [Product vision](product-vision.md).
+
 ## Keep the business boundary explicit
 
 The reference flow is:

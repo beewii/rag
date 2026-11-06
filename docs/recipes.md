@@ -1,7 +1,8 @@
 # Extension recipes
 
-These recipes describe decisions to make, not premature code. Each product must
-choose according to its users, risk, and operating model.
+These recipes describe decisions to make, not premature code. Corpus chooses
+each one according to its users, risk, and operating model when a slice needs
+it. [Product vision](product-vision.md) records the decisions already made.
 
 ## Authentication
 

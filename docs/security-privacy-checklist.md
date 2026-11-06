@@ -1,7 +1,7 @@
 # Security and GDPR checklist
 
-This checklist helps design a feature. It does not make a future product
-automatically compliant, and it replaces neither legal analysis nor security
+This checklist helps design a feature. It does not make Corpus automatically
+compliant, and it replaces neither legal analysis nor security
 and accessibility testing appropriate to the context.
 
 Official sources checked on September 10, 2026:
@@ -123,6 +123,30 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] Provisioning mTLS identities, certificate authorities, control-plane
       operators, and privileged database roles have documented owners and
       auditable access paths.
+
+## Document-derived data
+
+Corpus processes documents it does not own. See
+[Product vision](product-vision.md) for the document handling constraint.
+
+- [ ] Source documents are assumed to contain personal data of any category,
+      including special categories.
+- [ ] File names, paths, extracted text, chunks, embeddings, and search index
+      entries appear in the inventory as derived personal data.
+- [ ] Original files are never stored durably; any temporary file has a
+      bounded lifetime and a cleanup path that also runs after a failure.
+- [ ] Retention of extracted text and chunks is decided per purpose rather
+      than inherited from a library default.
+- [ ] A deletion in the source propagates to the catalog, chunks, embeddings,
+      and search indexes.
+- [ ] An external extraction, OCR, or embedding provider that receives document
+      content appears in the processor inventory, including any transfer
+      outside the EEA.
+- [ ] Search queries and retrieved passages stay out of logs.
+- [ ] Source credentials are secrets with a documented owner and rotation, and
+      never appear in logs or responses.
+- [ ] Cross-tenant and cross-collection leakage through search results, the
+      API, and MCP has explicit tests.
 
 ## Retention and deletion
 

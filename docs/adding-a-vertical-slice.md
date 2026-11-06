@@ -14,6 +14,9 @@ Describe these points first:
 - the expected errors;
 - the strictly necessary data.
 
+Check the behavior against the product invariants in
+[Product vision](product-vision.md).
+
 If the behavior introduces personal data, complete the
 [security and GDPR checklist](security-privacy-checklist.md) before fixing the
 schema.
@@ -21,11 +24,11 @@ schema.
 ## 2. Model the minimum core
 
 Create a bounded context below `internal/core` only when the feature introduces
-actual product behavior. For a `projects` context, add only the packages the
+actual product behavior. For a `collections` context, add only the packages the
 slice needs:
 
 ```text
-internal/core/projects/
+internal/core/collections/
   domain/          invariants, entities, and value objects, when they exist
   service/         use-case orchestration
   port/driven/     dependencies required by the service
@@ -47,8 +50,8 @@ Add a versioned pair under
 `internal/adapter/driven/persistence/migrations`:
 
 ```text
-000002_create_projects.up.sql
-000002_create_projects.down.sql
+000020_create_collections.up.sql
+000020_create_collections.down.sql
 ```
 
 Review the down migration deliberately for data-loss risk. Test both migration

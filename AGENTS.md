@@ -2,11 +2,22 @@
 
 ## Project and source routing
 
-This repository is a minimal, product-neutral, server-first Corpus foundation. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
+Corpus is a multi-tenant document retrieval application built on a server-first foundation. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
 
+- Read `docs/product-vision.md` before adding product behavior; it defines the goal, the product invariants, and the MVP boundaries.
 - Read `README.md` for setup, commands, structure, and runtime behavior.
 - Before changing a package, read its `doc.go`; package documentation is normative.
 - Use `docs/adding-a-vertical-slice.md` for product slices, `docs/authentication.md` before touching authentication or an identity provider, `docs/security-privacy-checklist.md` before introducing personal data, and `docs/background-jobs.md` before adding deferred work. `docs/recipes.md` records other extension decisions.
+
+## Product invariants
+
+- Never persist source files durably; stream and process them transiently. A temporary file or persisted extracted text is an explicit, documented decision.
+- Store only metadata and derived indexes; the external source stays the reference.
+- Collections are the unit of access, distinct from sources and indexes. Every search, retrieval, and API or MCP response enforces tenant isolation and collection grants through the same core services.
+- Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables.
+- Keep connector, embedding, and search contracts in the consuming core context; never mix vectors from different model profiles.
+- Make synchronization and indexing resumable, idempotent, and observable; an unreachable source never deletes its catalog.
+- Keep source and API credentials out of logs and responses.
 
 ## Change rules
 
@@ -17,7 +28,7 @@ This repository is a minimal, product-neutral, server-first Corpus foundation. I
 - Treat the member `locale` as the only member field the application writes itself while the control plane owns `member` (App Covenant `0.1.0-draft.3`): `POST /locale` writes only that column, its audit fact, and one `member.updated.v1` with an application request ID in one transaction, and a repeated value is a no-op. Keep every other member field refused locally, and resolve the interface language from the account locale, then the cookie, `Accept-Language`, and `CORPUS_DEFAULT_LOCALE`.
 - Read configuration only from `CORPUS_*` variables. Give each field a default and an explicit validation rule.
 - Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`.
-- Keep HTTP server-rendered and keep every existing middleware protection active for every route.
+- Keep the web interface server-rendered. The query API and the MCP server are separate driving adapters that reuse the same core services and authorization checks. Keep every existing middleware protection active for every route.
 - Write idiomatic Go: define narrow interfaces at the consumer, propagate `context.Context`, wrap errors with `%w`, add focused tests, and comment only non-obvious logic.
 - Keep code, comments, documentation, logs, and validation messages in English. Use plain ASCII punctuation.
 - Never write UI copy in templates or handlers: add a key to `internal/i18n/locales/en.json`, translate it in every other catalog, and render it with `t(ctx, key)`. Translated catalogs may use the accented letters their language requires.
@@ -49,4 +60,4 @@ Keep detailed formatting policy in the repository tooling and CI rather than dup
 
 ## Review checklist
 
-Review changes for bypassed HTTP protections, drift from the `CORPUS_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, and accidental product-domain scaffolding. Confirm tests cover the behavior and relevant failure boundaries.
+Review changes for bypassed HTTP protections, drift from the `CORPUS_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, product scaffolding beyond the current slice, and any breach of the product invariants. Confirm tests cover the behavior and relevant failure boundaries.

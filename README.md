@@ -1,9 +1,19 @@
-# Minimal Corpus
+# Corpus
 
-A server-first Go foundation for tenant-aware SaaS products. It provides a
-Cobra CLI, PostgreSQL row-level security, tenant and organization provisioning,
-direct OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS,
-HTTP safety middleware, and one explicit CI pipeline.
+Corpus is a multi-tenant SaaS application for retrieval-augmented document
+search. Organizations connect external document sources, keep a document
+catalog in sync, index content for semantic and full-text search, group
+documents into collections that carry access, and query that knowledge
+through an authenticated API and an MCP server. Source files stay where they
+are: Corpus keeps only metadata and derived indexes. See
+[Product vision](docs/product-vision.md) for the goal, invariants, and MVP
+boundaries.
+
+The current code is the foundation those capabilities build on: a Cobra CLI,
+PostgreSQL row-level security, tenant and organization provisioning, direct
+OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS, HTTP
+safety middleware, and one explicit CI pipeline. No document capability is
+implemented yet.
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and
@@ -16,14 +26,6 @@ Every tenancy change is recorded in an append-only audit trail. No billing,
 tenant-specific identity provider or background-job abstraction is included.
 Scheduled resource deletion requires retention and an explicit export receipt
 before the worker purges data; see [Resource lifecycle](docs/resource-lifecycle.md).
-
-## Use this repository as a template
-
-Run `make rename` from a clean worktree. The command previews and rewrites the
-display name, Go module, binary and command slug, `CORPUS_` prefix, PostgreSQL
-database and role names, local URLs, and documentation. It does not rename the
-repository root or generated/dependency files. Review the resulting diff and
-run `make setup && make verify`.
 
 ## Local development
 
@@ -155,7 +157,9 @@ docs/                                         extension and operational guidance
 Core contexts do not import each other. HTTP, CLI, and persistence compose them
 through narrow consumer-owned contracts. `make architecture` enforces that
 core code imports only the standard library and packages from its own bounded
-context.
+context. Product contexts for source connections, the document catalog,
+indexing, collections, and retrieval join `internal/core` one slice at a time
+under the same rules.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -769,10 +773,11 @@ Rolling back 000006 discards new sessions, platform audit, and outbox history
 and expands global identity links back onto tenant accounts. Treat rollback as
 a maintenance operation and prefer a forward fix after production writes.
 
-See [Security maintenance](docs/security-maintenance.md), the
+See [Product vision](docs/product-vision.md),
+[Security maintenance](docs/security-maintenance.md), the
 [security and GDPR checklist](docs/security-privacy-checklist.md), and
-[Add a vertical slice](docs/adding-a-vertical-slice.md) before extending the
-foundation.
+[Add a vertical slice](docs/adding-a-vertical-slice.md) before adding product
+behavior.
 
 
 ## Managed webhooks
