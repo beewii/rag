@@ -1,0 +1,375 @@
+package amoxtli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/bornholm/amoxtli/index"
+	"github.com/bornholm/amoxtli/index/postgres"
+	"github.com/bornholm/amoxtli/model"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/beewii/rag/internal/core/indexing/domain"
+	"github.com/beewii/rag/internal/core/indexing/port/driven"
+)
+
+var errClosed = errors.New("index adapter is closed")
+
+// Adapter serves the indexing port from one amoxtli index per tenant.
+type Adapter struct {
+	base *pgxpool.Config
+	app  *pgxpool.Pool
+
+	mu      sync.Mutex
+	closed  bool
+	tenants map[string]*tenantIndex
+	// retirements counts the retirements of each tenant. An index opened
+	// across a retirement of its tenant is closed instead of published.
+	retirements map[string]uint64
+}
+
+type tenantIndex struct {
+	pool  *pgxpool.Pool
+	index *postgres.Index
+	// use is held shared by every operation and exclusively to retire, so a
+	// pool is closed only once nothing uses it.
+	use     sync.RWMutex
+	retired bool
+}
+
+var _ driven.Index = (*Adapter)(nil)
+
+// New builds an adapter whose tenant pools copy base, which must connect as
+// the application role. Writes hold a transaction of app, the application
+// pool, for their duration. The adapter never dials before a valid scope asks.
+func New(base *pgxpool.Config, app *pgxpool.Pool) (*Adapter, error) {
+	if base == nil || app == nil {
+		return nil, errors.New("index adapter needs a pool configuration and the application pool")
+	}
+	return &Adapter{
+		base:        base,
+		app:         app,
+		tenants:     make(map[string]*tenantIndex),
+		retirements: make(map[string]uint64),
+	}, nil
+}
+
+// SchemaName is the index schema of a tenant: idx_ followed by the 32
+// hexadecimal digits of its UUID. The provisioning migration and the purge
+// hook apply the same rule.
+func SchemaName(tenantID string) (string, error) {
+	if err := domain.ValidateTenantID(tenantID); err != nil {
+		return "", err
+	}
+	return "idx_" + strings.ReplaceAll(tenantID, "-", ""), nil
+}
+
+func (a *Adapter) Replace(ctx context.Context, scope domain.Scope, item domain.Document) error {
+	if err := scope.Validate(); err != nil {
+		return err
+	}
+	if err := item.Validate(); err != nil {
+		return err
+	}
+	return a.write(ctx, scope, item.ID, "replace document", func(tenant *postgres.Index) error {
+		return tenant.Index(ctx, newDocument(scope, item))
+	})
+}
+
+func (a *Adapter) Delete(ctx context.Context, scope domain.Scope, id string) error {
+	if err := scope.Validate(); err != nil {
+		return err
+	}
+	if err := domain.ValidateDocumentID(id); err != nil {
+		return err
+	}
+	return a.write(ctx, scope, id, "delete document", func(tenant *postgres.Index) error {
+		return tenant.DeleteBySource(ctx, source(scope.OrganizationID(), id))
+	})
+}
+
+func (a *Adapter) Search(ctx context.Context, scope domain.Scope, query string, limit int) ([]domain.SearchResult, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	if err := domain.ValidateSearch(query, limit); err != nil {
+		return nil, err
+	}
+	tenant, err := a.acquire(ctx, scope.TenantID())
+	if err != nil {
+		return nil, err
+	}
+	found, err := tenant.index.Search(ctx, query, index.SearchOptions{
+		MaxResults:  limit,
+		Collections: []model.CollectionID{model.CollectionID(scope.OrganizationID())},
+	})
+	tenant.use.RUnlock()
+	if err != nil {
+		return nil, a.failed(scope.TenantID(), tenant, "search", err)
+	}
+	return results(scope.OrganizationID(), found), nil
+}
+
+// results maps amoxtli results, already ordered by score, to the core type.
+// The collection filter already restricts them to the organization; a source
+// of another organization is still dropped here.
+func results(organizationID string, found []*index.SearchResult) []domain.SearchResult {
+	mapped := make([]domain.SearchResult, 0, len(found))
+	for _, item := range found {
+		id, ok := documentID(organizationID, item.Source)
+		if !ok {
+			continue
+		}
+		result := domain.SearchResult{DocumentID: id, Score: item.Score}
+		seen := make(map[model.SectionID]struct{}, len(item.Sections))
+		for _, passage := range item.Sections {
+			if _, duplicate := seen[passage]; duplicate {
+				continue
+			}
+			seen[passage] = struct{}{}
+			result.PassageIDs = append(result.PassageIDs, string(passage))
+		}
+		mapped = append(mapped, result)
+	}
+	return mapped
+}
+
+// write runs one amoxtli write while holding a lock on the document. amoxtli
+// replaces a document by deleting then inserting its rows without locking it,
+// so two concurrent writes of one document would otherwise both insert.
+func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action string, operation func(*postgres.Index) error) error {
+	schema, err := SchemaName(scope.TenantID())
+	if err != nil {
+		return err
+	}
+	tenant, err := a.acquire(ctx, scope.TenantID())
+	if err != nil {
+		return err
+	}
+	err = a.withLock(ctx, documentLockKey(schema, scope.OrganizationID(), id), func() error {
+		if err := operation(tenant.index); err != nil {
+			return a.failed(scope.TenantID(), nil, action, err)
+		}
+		return nil
+	})
+	tenant.use.RUnlock()
+	if errors.Is(err, domain.ErrStorageUnavailable) {
+		a.discard(scope.TenantID(), tenant)
+	}
+	return err
+}
+
+func documentLockKey(schema, organizationID, id string) string {
+	return schema + " " + source(organizationID, id).String()
+}
+
+// withLock holds a transaction-level advisory lock, on the application pool,
+// until operation returns. The lock is shared by every process, and it
+// outlives a canceled request because the transaction ends only after the
+// operation.
+func (a *Adapter) withLock(ctx context.Context, key string, operation func() error) error {
+	tx, err := a.app.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin index lock: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+		return fmt.Errorf("take index lock: %w", err)
+	}
+	return operation()
+}
+
+// failed wraps an amoxtli error. A missing table or schema means the tenant
+// storage was dropped after its pool was opened: the error becomes
+// ErrStorageUnavailable and, when tenant is given, the tenant is discarded.
+func (a *Adapter) failed(tenantID string, tenant *tenantIndex, action string, err error) error {
+	var postgresError *pgconn.PgError
+	if errors.As(err, &postgresError) && (postgresError.Code == "42P01" || postgresError.Code == "3F000") {
+		if tenant != nil {
+			a.discard(tenantID, tenant)
+		}
+		return fmt.Errorf("%w: %s in the index: %w", domain.ErrStorageUnavailable, action, err)
+	}
+	return fmt.Errorf("%s in the index: %w", action, err)
+}
+
+// acquire returns the tenant with its use lock held shared. The caller
+// releases it with tenant.use.RUnlock.
+func (a *Adapter) acquire(ctx context.Context, tenantID string) (*tenantIndex, error) {
+	for {
+		tenant, err := a.tenant(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		tenant.use.RLock()
+		if !tenant.retired {
+			return tenant, nil
+		}
+		tenant.use.RUnlock()
+	}
+}
+
+// tenant returns the published index of a tenant, opening it first if needed.
+// The adapter lock guards the map only: opening happens outside it, so one
+// slow tenant never stalls the others.
+func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, error) {
+	schema, err := SchemaName(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		// A tenant retired again and again restarts the open; the request
+		// ends it.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return nil, errClosed
+		}
+		if tenant, ok := a.tenants[tenantID]; ok {
+			a.mu.Unlock()
+			return tenant, nil
+		}
+		retirements := a.retirements[tenantID]
+		a.mu.Unlock()
+
+		opened, err := a.open(ctx, schema)
+		if err != nil {
+			return nil, err
+		}
+		tenant, err := a.publish(tenantID, opened, retirements)
+		if err != nil {
+			return nil, err
+		}
+		if tenant != nil {
+			return tenant, nil
+		}
+	}
+}
+
+// publish makes an opened index the index of its tenant. It returns nil when
+// the tenant was retired while the index was opening: the index may belong
+// to storage that was dropped since, so it is closed and the caller opens
+// again.
+func (a *Adapter) publish(tenantID string, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
+	a.mu.Lock()
+	switch existing, published := a.tenants[tenantID]; {
+	case a.closed:
+		a.mu.Unlock()
+		opened.pool.Close()
+		return nil, errClosed
+	case published:
+		a.mu.Unlock()
+		opened.pool.Close()
+		return existing, nil
+	case a.retirements[tenantID] != retirements:
+		a.mu.Unlock()
+		opened.pool.Close()
+		return nil, nil
+	}
+	a.tenants[tenantID] = opened
+	a.mu.Unlock()
+	return opened, nil
+}
+
+// open builds the pool and the index of a tenant and makes amoxtli create its
+// tables. amoxtli does that on its first call and remembers a failure for the
+// life of the index value, so an index is published only once that call
+// succeeded. Two first calls on one schema can collide on CREATE TABLE IF NOT
+// EXISTS, so the call holds a lock on the schema, shared by every process.
+func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error) {
+	config := a.base.Copy()
+	// A connection of this pool resolves amoxtli's unqualified names in the
+	// tenant schema for its whole life.
+	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, fmt.Errorf("open tenant index pool: %w", err)
+	}
+	// PostgreSQL skips a missing schema in search_path, which would send
+	// amoxtli to public. Refuse the tenant instead.
+	if err := requireSchema(ctx, pool, schema); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	tenant := &tenantIndex{pool: pool, index: postgres.NewIndex(pool, nil)}
+	err = a.withLock(ctx, schema, func() error {
+		// No organization is named "-", so this search reads no passage.
+		_, err := tenant.index.Search(ctx, "-", index.SearchOptions{MaxResults: 1, Collections: []model.CollectionID{"-"}})
+		return err
+	})
+	if err != nil {
+		// The schema can be dropped between the check above and the call.
+		if missing := requireSchema(ctx, pool, schema); errors.Is(missing, domain.ErrStorageUnavailable) {
+			err = fmt.Errorf("%w: %w", missing, err)
+		}
+		pool.Close()
+		return nil, fmt.Errorf("prepare tenant index: %w", err)
+	}
+	return tenant, nil
+}
+
+func requireSchema(ctx context.Context, pool *pgxpool.Pool, schema string) error {
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)`, schema).Scan(&exists); err != nil {
+		return fmt.Errorf("check tenant index schema: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("%w: tenant has no index schema", domain.ErrStorageUnavailable)
+	}
+	return nil
+}
+
+func (a *Adapter) discard(tenantID string, tenant *tenantIndex) {
+	a.mu.Lock()
+	if a.tenants[tenantID] == tenant {
+		delete(a.tenants, tenantID)
+		a.retirements[tenantID]++
+	}
+	a.mu.Unlock()
+	tenant.retire()
+}
+
+// retire waits for the operations that hold the tenant, then closes its pool.
+func (t *tenantIndex) retire() {
+	t.use.Lock()
+	already := t.retired
+	t.retired = true
+	t.use.Unlock()
+	if !already {
+		t.pool.Close()
+	}
+}
+
+// RetireTenant closes the pool and the index of a tenant once its operations
+// in flight have returned. An index still opening is not waited for: it is
+// closed instead of published. The next operation for that tenant starts
+// from a fresh pool and index. Retiring an unknown tenant closes nothing.
+func (a *Adapter) RetireTenant(tenantID string) {
+	a.mu.Lock()
+	a.retirements[tenantID]++
+	tenant, ok := a.tenants[tenantID]
+	delete(a.tenants, tenantID)
+	a.mu.Unlock()
+	if ok {
+		tenant.retire()
+	}
+}
+
+// Close retires every tenant and refuses further operations.
+func (a *Adapter) Close() {
+	a.mu.Lock()
+	tenants := a.tenants
+	a.tenants = make(map[string]*tenantIndex)
+	a.closed = true
+	a.mu.Unlock()
+	for _, tenant := range tenants {
+		tenant.retire()
+	}
+}
