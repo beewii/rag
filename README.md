@@ -322,9 +322,13 @@ CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
-initialized. Init scripts run only on an empty data directory, and the image
-base moved from Alpine to Debian: recreate a development volume created before
-this change with `docker compose down --volumes`, then run `make dev`.
+initialized. Init scripts run only on an empty data directory, so on a
+development volume created before this change `make dev` stops at migration
+`000020` with `extension ... must be installed in schema public`. Recreate that
+volume with `docker compose down --volumes`, then run `make dev`. Creating the
+extensions by hand is not enough there: the image base moved from Alpine to
+Debian, and a data directory initialized under another C library can order
+text differently than its indexes expect.
 
 Important variables:
 

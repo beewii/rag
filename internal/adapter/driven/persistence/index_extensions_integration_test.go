@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -36,8 +37,8 @@ func TestIndexExtensionsAreInstalledInPublic(t *testing.T) {
 	}
 }
 
-// This test owns and clears the configured database. It drops and restores an
-// extension, so it needs the bootstrap superuser of the main test cluster.
+// This test owns and clears the configured database. It drops and restores
+// extensions, so it needs the bootstrap superuser of the main test cluster.
 func TestIndexExtensionMigrationRequiresExtensionsInPublic(t *testing.T) {
 	databaseURL := os.Getenv("RAG_TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -52,7 +53,9 @@ func TestIndexExtensionMigrationRequiresExtensionsInPublic(t *testing.T) {
 		t.Fatalf("clear database: %v", err)
 	}
 	t.Cleanup(func() {
-		restoreVectorExtension(t, owner)
+		if err := restoreIndexExtensions(owner); err != nil {
+			t.Errorf("restore extensions: %v", err)
+		}
 		if err := engine.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) && !errors.Is(err, migrate.ErrNilVersion) {
 			t.Errorf("cleanup migrations: %v", err)
 		}
@@ -67,21 +70,32 @@ func TestIndexExtensionMigrationRequiresExtensionsInPublic(t *testing.T) {
 		t.Fatalf("migrate to 19: %v", err)
 	}
 
-	const want = "extension vector must be installed in schema public before migration 000020"
-	for name, statements := range map[string][]string{
-		"missing":        {`DROP EXTENSION vector`},
-		"another schema": {`DROP EXTENSION vector`, `CREATE SCHEMA index_extension_probe`, `CREATE EXTENSION vector WITH SCHEMA index_extension_probe`},
+	for _, tc := range []struct {
+		name       string
+		statements []string
+		missing    string
+	}{
+		{name: "vector missing", statements: []string{`DROP EXTENSION vector`}, missing: "vector"},
+		{name: "unaccent missing", statements: []string{`DROP EXTENSION unaccent`}, missing: "unaccent"},
+		{name: "both missing", statements: []string{`DROP EXTENSION vector`, `DROP EXTENSION unaccent`}, missing: "unaccent and vector"},
+		{
+			name:       "vector in another schema",
+			statements: []string{`DROP EXTENSION vector`, `CREATE SCHEMA index_extension_probe`, `CREATE EXTENSION vector WITH SCHEMA index_extension_probe`},
+			missing:    "vector",
+		},
 	} {
-		for _, statement := range statements {
+		for _, statement := range tc.statements {
 			if _, err := owner.ExecContext(ctx, statement); err != nil {
-				t.Fatalf("%s: %v", name, err)
+				t.Fatalf("%s: %v", tc.name, err)
 			}
 		}
-		err := engine.Steps(1)
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%s: migration error = %v, want %q", name, err, want)
+		want := "extension " + tc.missing + " must be installed in schema public before migration 000020"
+		if err := engine.Steps(1); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: migration error = %v, want %q", tc.name, err, want)
 		}
-		restoreVectorExtension(t, owner)
+		if err := restoreIndexExtensions(owner); err != nil {
+			t.Fatalf("%s: restore extensions: %v", tc.name, err)
+		}
 	}
 
 	if err := engine.Steps(1); err != nil {
@@ -89,18 +103,20 @@ func TestIndexExtensionMigrationRequiresExtensionsInPublic(t *testing.T) {
 	}
 }
 
-// restoreVectorExtension puts vector back in public and clears the dirty flag a
-// refused migration 000020 leaves behind.
-func restoreVectorExtension(t *testing.T, owner *sql.DB) {
-	t.Helper()
+// restoreIndexExtensions puts both extensions back in public and clears the
+// dirty flag a refused migration 000020 leaves behind.
+func restoreIndexExtensions(owner *sql.DB) error {
 	for _, statement := range []string{
 		`DROP EXTENSION IF EXISTS vector`,
+		`DROP EXTENSION IF EXISTS unaccent`,
 		`DROP SCHEMA IF EXISTS index_extension_probe`,
 		`CREATE EXTENSION vector WITH SCHEMA public`,
+		`CREATE EXTENSION unaccent WITH SCHEMA public`,
 		`UPDATE schema_migrations SET version=19, dirty=false WHERE dirty AND version=20`,
 	} {
 		if _, err := owner.ExecContext(context.Background(), statement); err != nil {
-			t.Fatalf("restore vector extension: %v", err)
+			return fmt.Errorf("%s: %w", statement, err)
 		}
 	}
+	return nil
 }
