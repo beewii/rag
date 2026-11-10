@@ -131,7 +131,7 @@ of its tenant or organization.
 | Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Epic 5 review |
 | Export coverage of index content, before real content is indexed. | Epic 5 review, with epic 9 |
 | Connection budget: one small pool per active tenant, plus one application connection held during each index write. | Sub-issue that provisions index storage (#8) |
-| Suspension. This epic adds no rule: the index data of a suspended tenant or organization is kept, and the write barrier refuses deleted owners only. Whether background synchronization and indexing continue for a suspended owner, and whether its index stays searchable. | Epic 3 review, with epic 6 for search |
+| Suspension. This epic adds no rule: the index data of a suspended tenant or organization is kept, and the write barrier refuses deleted owners only. Whether background synchronization and indexing continue for a suspended owner, and whether its index stays searchable. | Epic 3 review, with epic 5 for indexing and epic 7 for search |
 
 ## Exit criteria
 
