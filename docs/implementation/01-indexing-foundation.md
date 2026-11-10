@@ -1,0 +1,114 @@
+# Epic 1: indexing foundation
+
+## Scope
+
+Epic 1 integrates amoxtli and vector-capable PostgreSQL into the multi-tenant
+foundation: where index data lives, who owns its tables, how it is isolated,
+and how it follows the resource lifecycle.
+
+It adds no source, no extraction, no embedding provider, and no screen. Those
+belong to epics 2 to 9.
+
+## Choices
+
+### Index isolation
+
+- Each tenant has one PostgreSQL schema for its index, named from the tenant
+  UUID only. The name is derived, never read from a request.
+- A numbered migration creates the schema with its tenant, in the same
+  transaction, and backfills the tenants that already exist.
+- amoxtli reaches a tenant through a connection pool whose `search_path` is
+  that schema followed by `public`. A pool serves one tenant, so a connection
+  never carries the scope of another request.
+- Inside a tenant schema, the organizations of the tenant share the tables.
+  The index adapter is the organization boundary: it prefixes every document
+  source with the organization, attaches every passage to the organization
+  through an amoxtli collection identifier, and filters every search by it.
+  amoxtli applies no collection filter when none is given, so the port offers
+  no search without an organization.
+- The tables carry no `tenant_id` or `organization_id` and no row-level
+  security. Isolation of the index is enforced by the adapter and proven by
+  integration tests on both test clusters, not by PostgreSQL policies.
+
+amoxtli isolates instances through `search_path` only and takes a connection
+pool, not a caller transaction. One schema per organization and shared tables
+under row-level security were considered. The first multiplies schemas and
+pools; the second needs changes in amoxtli.
+
+### Schema ownership
+
+- amoxtli creates its own tables at first use, in the tenant schema. The
+  application role owns them and holds `CREATE` on index schemas only, never
+  on `public` or on the database.
+- This is the single exception to the rule that the database changes only
+  through numbered migrations. Migrations still own the schema, its grants,
+  the provisioning trigger, and the purge hook.
+- The exception exists because amoxtli v0.19.0 always runs its DDL and cannot
+  skip it. On PostgreSQL 18, a role limited to DML fails on that DDL even when
+  the tables exist: `CREATE TABLE IF NOT EXISTS` needs `CREATE` on the schema,
+  and `CREATE INDEX IF NOT EXISTS` and `ALTER TABLE ... ADD COLUMN IF NOT
+  EXISTS` need ownership of the table.
+- An amoxtli upgrade can change these tables at first use. Each upgrade is a
+  dedicated change: read its schema changes, run the integration tests, and
+  record the new version here.
+
+### amoxtli surface
+
+- Only `github.com/bornholm/amoxtli/index/postgres` is imported, pinned at
+  v0.19.0. The facade, the GORM document store, the task runner, the
+  converters, and every feature that calls a model are left out.
+- That import compiles amoxtli, `bornholm/genai` (the model client interface),
+  `whatlanggo`, `json-repair`, `pkg/errors`, and `rs/xid`. GORM, bleve, the
+  SQLite build, tree-sitter, OpenTelemetry, and the MCP SDK stay out of the
+  binary. pgx stays at v5.12.
+- amoxtli is in its 0.x series: a minor version may break the API.
+- This epic runs in full-text mode, without a model client. amoxtli still
+  creates a `VECTOR(768)` column; it is a placeholder, not an indexing profile.
+
+### Persisted text
+
+The index stores the text of each indexed passage. This is the explicit
+decision the document handling constraint asks for: full-text search and
+snippets need it. That text never appears in logs and is removed by the purge
+of its tenant or organization.
+
+### Database platform
+
+- Development, tests, and CI run `pgvector/pgvector:pg18`, pinned by digest.
+- `vector` and `unaccent` are installed in `public` by an administrator before
+  migrations run. `vector` is not a trusted extension, and the migration owner
+  may not be a superuser. The migration checks for both and fails with a clear
+  message when one is missing.
+- In production, the operator installs pgvector and creates both extensions.
+
+### Resource lifecycle
+
+- A tenant purge drops the tenant index schema inside the purge transaction.
+- An organization purge deletes the passages of that organization from the
+  tenant schema, inside the purge transaction. The purge runs as the migration
+  owner while the tables belong to the application role; the sub-issue that
+  provisions index storage settles how the owner is granted those rights.
+- A member purge removes nothing from the index.
+- amoxtli writes on its own connections, so an index write cannot share the
+  transaction of the lifecycle write barrier. The adapter checks that the
+  tenant and the organization are live before each write. A write that races a
+  deletion remains possible, and the purge removes what it wrote.
+
+## Deferred
+
+| Topic | Decided in |
+| --- | --- |
+| Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Epic 5 review |
+| Export coverage of index content, before real content is indexed. | Epic 5 review, with epic 9 |
+| Connection budget: one small pool per active tenant. | Sub-issue that provisions index storage |
+
+## Exit criteria
+
+- The development stack, the test clusters, and CI run a PostgreSQL that
+  provides pgvector and unaccent.
+- A synthetic document indexed for one organization is found by that
+  organization, and by no other organization or tenant, in an integration test
+  that also runs on the restricted-owner cluster.
+- Purging a tenant or an organization removes its index data, and a failure
+  rolls the purge back.
+- `make verify` and `make docker-build` pass.
