@@ -84,7 +84,9 @@ of its tenant or organization.
 
 ### Database platform
 
-- Development, tests, and CI run `pgvector/pgvector:pg18`, pinned by digest.
+- Development, tests, and CI move to `pgvector/pgvector:pg18`, pinned by
+  digest, with the sub-issue that changes the stack. Until then they run plain
+  PostgreSQL 18.
 - `vector` and `unaccent` are installed in `public` by an administrator before
   migrations run. `vector` is not a trusted extension, and the migration owner
   may not be a superuser. The migration checks that both are installed in
@@ -109,6 +111,8 @@ of its tenant or organization.
   how the owner is granted those rights. The grant must also cover the tables
   amoxtli creates later, and it gives runtime roles nothing on foundation
   tables.
+- The purge hook runs with `search_path` set to `pg_catalog`, so it qualifies
+  the tenant schema and every amoxtli table it touches.
 - A member purge removes nothing from the index.
 - amoxtli writes on its own connections, so an index write cannot run inside
   the transaction of the lifecycle write barrier. The adapter therefore holds

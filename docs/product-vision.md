@@ -142,7 +142,9 @@ which full-text search and snippets need. See the
   reliable discovery.
 - Tenant and organization isolation covers metadata, tasks, indexes, and
   results, including tables created or used by third-party libraries. The
-  existing row-level security does not protect new tables automatically.
+  existing row-level security does not protect new tables automatically. The
+  index has none: its isolation comes from one schema per tenant and from the
+  index adapter.
 - Source credentials follow the existing secret practices and never appear in
   logs or responses. Access tokens received from Chat are verified, never
   stored, and never logged.
