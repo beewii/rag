@@ -153,8 +153,20 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 		return err != nil && strings.Contains(err.Error(), "closed pool")
 	}
 
+	// Retiring another tenant leaves this one alone.
+	unrelated := newIndex()
+	before := adapter.retirements[testTenant]
+	adapter.RetireTenant(otherOrganization)
+	if published, err := adapter.publish(testTenant, unrelated, before); err != nil || published != unrelated {
+		t.Fatalf("publish across the retirement of another tenant = %v, %v", published, err)
+	}
+	adapter.RetireTenant(testTenant)
+	if !closed(unrelated) {
+		t.Fatal("a retired index must be closed")
+	}
+
 	stale := newIndex()
-	before := adapter.retirements
+	before = adapter.retirements[testTenant]
 	adapter.RetireTenant(testTenant)
 	published, err := adapter.publish(testTenant, stale, before)
 	if err != nil || published != nil {
@@ -165,12 +177,12 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	}
 
 	fresh := newIndex()
-	published, err = adapter.publish(testTenant, fresh, adapter.retirements)
+	published, err = adapter.publish(testTenant, fresh, adapter.retirements[testTenant])
 	if err != nil || published != fresh {
 		t.Fatalf("publish = %v, %v, want the opened index", published, err)
 	}
 	duplicate := newIndex()
-	published, err = adapter.publish(testTenant, duplicate, adapter.retirements)
+	published, err = adapter.publish(testTenant, duplicate, adapter.retirements[testTenant])
 	if err != nil || published != fresh || !closed(duplicate) {
 		t.Fatalf("a second open must yield to the published index: %v, %v", published, err)
 	}

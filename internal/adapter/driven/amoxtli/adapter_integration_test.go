@@ -601,14 +601,78 @@ func TestIndexFirstUseSurvivesARetirement(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 
-		before := fixture.adapter.retirements
+		before := fixture.adapter.retirements[tenantID]
 		fixture.adapter.RetireTenant(tenantID)
 		unlock()
 		if err := <-searched; err != nil {
 			t.Fatalf("first use across a retirement: %v", err)
 		}
-		if fixture.adapter.retirements == before || fixture.adapter.tenants[tenantID] == nil {
+		if fixture.adapter.retirements[tenantID] == before || fixture.adapter.tenants[tenantID] == nil {
 			t.Fatal("the tenant must end with an index opened after its retirement")
+		}
+	})
+}
+
+// A purge can drop a schema while its index is still opening. The caller must
+// learn that the storage is gone, not get an opaque engine error.
+func TestIndexReportsStorageDroppedDuringFirstUse(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, randomUUID(t))
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, schema); err != nil {
+			t.Fatal(err)
+		}
+		unlocked := false
+		unlock := func() {
+			if unlocked {
+				return
+			}
+			unlocked = true
+			if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, schema); err != nil {
+				t.Errorf("unlock: %v", err)
+			}
+		}
+		t.Cleanup(unlock)
+
+		searched := make(chan error, 1)
+		go func() {
+			_, err := fixture.adapter.Search(ctx, scope, "anything", 10)
+			searched <- err
+		}()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting int
+			if err := fixture.owner.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the first use never waited for the schema lock")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		fixture.dropSchema(t, tenantID)
+		unlock()
+		if err := <-searched; !errors.Is(err, domain.ErrStorageUnavailable) {
+			t.Fatalf("first use on a dropped schema: %v, want ErrStorageUnavailable", err)
+		}
+		if len(fixture.adapter.tenants) != 0 {
+			t.Fatal("a tenant without storage must not keep a pool")
+		}
+		var inPublic int
+		if err := fixture.owner.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'amoxtli\_%'`).Scan(&inPublic); err != nil {
+			t.Fatal(err)
+		}
+		if inPublic != 0 {
+			t.Fatalf("amoxtli created %d tables in public", inPublic)
 		}
 	})
 }

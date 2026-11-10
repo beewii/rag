@@ -27,9 +27,9 @@ type Adapter struct {
 	mu      sync.Mutex
 	closed  bool
 	tenants map[string]*tenantIndex
-	// retirements counts the tenants retired so far. An index opened across
-	// a retirement is closed instead of published.
-	retirements uint64
+	// retirements counts the retirements of each tenant. An index opened
+	// across a retirement of its tenant is closed instead of published.
+	retirements map[string]uint64
 }
 
 type tenantIndex struct {
@@ -50,7 +50,12 @@ func New(base *pgxpool.Config, app *pgxpool.Pool) (*Adapter, error) {
 	if base == nil || app == nil {
 		return nil, errors.New("index adapter needs a pool configuration and the application pool")
 	}
-	return &Adapter{base: base, app: app, tenants: make(map[string]*tenantIndex)}, nil
+	return &Adapter{
+		base:        base,
+		app:         app,
+		tenants:     make(map[string]*tenantIndex),
+		retirements: make(map[string]uint64),
+	}, nil
 }
 
 // SchemaName is the index schema of a tenant: idx_ followed by the 32
@@ -226,7 +231,7 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 			a.mu.Unlock()
 			return tenant, nil
 		}
-		retirements := a.retirements
+		retirements := a.retirements[tenantID]
 		a.mu.Unlock()
 
 		opened, err := a.open(ctx, schema)
@@ -244,8 +249,9 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 }
 
 // publish makes an opened index the index of its tenant. It returns nil when
-// a tenant was retired while the index was opening: the index may belong to
-// storage that was dropped since, so it is closed and the caller opens again.
+// the tenant was retired while the index was opening: the index may belong
+// to storage that was dropped since, so it is closed and the caller opens
+// again.
 func (a *Adapter) publish(tenantID string, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
 	a.mu.Lock()
 	switch existing, published := a.tenants[tenantID]; {
@@ -257,7 +263,7 @@ func (a *Adapter) publish(tenantID string, opened *tenantIndex, retirements uint
 		a.mu.Unlock()
 		opened.pool.Close()
 		return existing, nil
-	case a.retirements != retirements:
+	case a.retirements[tenantID] != retirements:
 		a.mu.Unlock()
 		opened.pool.Close()
 		return nil, nil
@@ -283,14 +289,9 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 	}
 	// PostgreSQL skips a missing schema in search_path, which would send
 	// amoxtli to public. Refuse the tenant instead.
-	var exists bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)`, schema).Scan(&exists); err != nil {
+	if err := requireSchema(ctx, pool, schema); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("check tenant index schema: %w", err)
-	}
-	if !exists {
-		pool.Close()
-		return nil, fmt.Errorf("%w: tenant has no index schema", domain.ErrStorageUnavailable)
+		return nil, err
 	}
 	tenant := &tenantIndex{pool: pool, index: postgres.NewIndex(pool, nil)}
 	err = a.withLock(ctx, schema, func() error {
@@ -299,17 +300,32 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 		return err
 	})
 	if err != nil {
+		// The schema can be dropped between the check above and the call.
+		if missing := requireSchema(ctx, pool, schema); errors.Is(missing, domain.ErrStorageUnavailable) {
+			err = fmt.Errorf("%w: %w", missing, err)
+		}
 		pool.Close()
 		return nil, fmt.Errorf("prepare tenant index: %w", err)
 	}
 	return tenant, nil
 }
 
+func requireSchema(ctx context.Context, pool *pgxpool.Pool, schema string) error {
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)`, schema).Scan(&exists); err != nil {
+		return fmt.Errorf("check tenant index schema: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("%w: tenant has no index schema", domain.ErrStorageUnavailable)
+	}
+	return nil
+}
+
 func (a *Adapter) discard(tenantID string, tenant *tenantIndex) {
 	a.mu.Lock()
-	a.retirements++
 	if a.tenants[tenantID] == tenant {
 		delete(a.tenants, tenantID)
+		a.retirements[tenantID]++
 	}
 	a.mu.Unlock()
 	tenant.retire()
@@ -332,7 +348,7 @@ func (t *tenantIndex) retire() {
 // from a fresh pool and index. Retiring an unknown tenant closes nothing.
 func (a *Adapter) RetireTenant(tenantID string) {
 	a.mu.Lock()
-	a.retirements++
+	a.retirements[tenantID]++
 	tenant, ok := a.tenants[tenantID]
 	delete(a.tenants, tenantID)
 	a.mu.Unlock()

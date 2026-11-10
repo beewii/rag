@@ -20,5 +20,7 @@ type Index interface {
 	// grouped by document, best document first. The limit bounds passages,
 	// not documents: several passages of one document count separately, and
 	// so do the pieces of a passage long enough for the engine to split.
+	// Those pieces come back as one passage, so a search may return fewer
+	// passages than limit even when more match.
 	Search(ctx context.Context, scope domain.Scope, query string, limit int) ([]domain.SearchResult, error)
 }
