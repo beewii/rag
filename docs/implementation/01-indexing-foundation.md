@@ -64,8 +64,9 @@ pools; the second needs changes in amoxtli.
 
 ### amoxtli surface
 
-- Only `github.com/bornholm/amoxtli/index/postgres` is imported, pinned at
-  v0.19.0. The facade, the GORM document store, the task runner, the
+- Only `github.com/bornholm/amoxtli/index/postgres` is imported, with the
+  `index` and `model` packages that carry its contract, pinned at v0.19.0.
+  The facade, the GORM document store, the task runner, the
   converters, and every feature that calls a model are left out.
 - That import compiles amoxtli, `bornholm/genai` (the model client interface),
   `whatlanggo`, `json-repair`, `pkg/errors`, and `rs/xid`. GORM, bleve, the

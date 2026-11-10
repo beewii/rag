@@ -105,7 +105,8 @@ shadcn-templ-latest:
 test:
 	$(GO) test ./...
 
-# -count=1 because the result depends on a database the Go test cache cannot see.
+# -count=1 because the result depends on a database the Go test cache cannot see,
+# -p 1 because both packages use the same two clusters.
 test-integration:
 	@set -euo pipefail; \
 	trap 'docker compose --profile test stop postgres-test postgres-restricted-test; docker compose --profile test rm -f -v postgres-test postgres-restricted-test' EXIT; \
@@ -115,7 +116,7 @@ test-integration:
 	restricted_port="$${restricted_port##*:}"; \
 	RAG_TEST_DATABASE_URL="postgres://rag:rag@localhost:$${test_port}/rag?sslmode=disable" \
 	RAG_TEST_RESTRICTED_DATABASE_URL="postgres://rag:rag@localhost:$${restricted_port}/rag?sslmode=disable" \
-		$(GO) test -count=1 -tags=integration ./internal/adapter/driven/persistence
+		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli
 
 COVENANT_DIR ?= ../app-covenant
 

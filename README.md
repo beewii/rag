@@ -143,10 +143,12 @@ internal/core/auth/                           tenant accounts, provider flows, h
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
+internal/core/indexing/                       search index port, scoped by tenant and organization
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
+internal/adapter/driven/amoxtli/              full-text index on amoxtli, one schema and pool per tenant
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -161,7 +163,11 @@ through narrow consumer-owned contracts. `make architecture` enforces that
 core code imports only the standard library and packages from its own bounded
 context. Product contexts for source connections, the document catalog,
 indexing, collections, and retrieval join `internal/core` one slice at a time
-under the same rules.
+under the same rules. The first one is `internal/core/indexing`: its port
+indexes, deletes, and searches passages within a tenant and an organization,
+and `internal/adapter/driven/amoxtli` implements it. Nothing calls it yet, so
+it has no command-line wiring; see
+[the epic 1 review](docs/implementation/01-indexing-foundation.md).
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
