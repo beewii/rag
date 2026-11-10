@@ -24,11 +24,14 @@ belong to epics 2 to 9.
   opened and never changed afterwards, and a pool is never shared between
   tenants, so a connection never carries the scope of another request.
 - Inside a tenant schema, the organizations of the tenant share the tables.
-  The index adapter is the organization boundary: it prefixes every document
-  source with the organization, attaches every passage to the organization
-  through an amoxtli collection identifier, and filters every search by it.
-  amoxtli applies no collection filter when none is given, so the port offers
-  no search without an organization.
+  The index adapter is the organization boundary. Every document source is
+  `rag://<organization UUID>/<document identifier>`, and every passage belongs
+  to the amoxtli collection whose identifier is the organization UUID, both in
+  canonical lower case. Every search is filtered by that collection. amoxtli
+  applies no collection filter when none is given, so the port offers no
+  search without an organization. The purge hook selects the rows of an
+  organization by the same source prefix, under the same integration test as
+  the schema name.
 - The tables carry no `tenant_id` or `organization_id` and no row-level
   security. Isolation of the index is enforced by the adapter and proven by
   integration tests on both test clusters, not by PostgreSQL policies.
@@ -83,22 +86,27 @@ of its tenant or organization.
   may not be a superuser. The migration checks that both are installed in
   `public` and fails with a clear message otherwise.
 - In production, the operator installs pgvector and creates both extensions.
+  `README.md` gains this prerequisite with the sub-issue that changes the
+  stack.
 
 ### Resource lifecycle
 
 - A tenant purge drops the tenant index schema inside the purge transaction.
-- An organization purge deletes the passages of that organization from the
-  tenant schema, inside the purge transaction. The purge runs as the migration
-  owner while the tables belong to the application role; the sub-issue that
-  provisions index storage settles how the owner is granted those rights. The
-  grant must also cover the tables amoxtli creates later, and it gives runtime
-  roles nothing on foundation tables.
+- An organization purge deletes the rows of that organization from the tenant
+  schema, inside the purge transaction: its chunks, which cascade to their
+  collection links, and its document metadata, which no foreign key ties to
+  the chunks. The purge runs as the migration owner while the tables belong
+  to the application role; the sub-issue that provisions index storage settles
+  how the owner is granted those rights. The grant must also cover the tables
+  amoxtli creates later, and it gives runtime roles nothing on foundation
+  tables.
 - A member purge removes nothing from the index.
 - amoxtli writes on its own connections, so an index write cannot run inside
   the transaction of the lifecycle write barrier. The adapter therefore holds
   the barrier around it: it opens a transaction on the application pool, takes
   the shared lifecycle lock, checks that the tenant and the organization are
-  live, and keeps that transaction open until the amoxtli write has returned.
+  live, and keeps that transaction open until the amoxtli write has returned,
+  including when the request is canceled.
   Scheduling a deletion takes the exclusive lock, so it waits for index writes
   in flight, and no write starts once the owner is deleted. A purge therefore
   never runs beside a write for the scope it removes.
