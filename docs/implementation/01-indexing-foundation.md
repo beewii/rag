@@ -84,18 +84,16 @@ of its tenant or organization.
 
 ### Database platform
 
-- Development, tests, and CI move to `pgvector/pgvector:pg18`, pinned by
-  digest, with the sub-issue that changes the stack. Until then they run plain
-  PostgreSQL 18.
+- Development, tests, and CI run `pgvector/pgvector:0.8.7-pg18`, pinned by
+  digest.
 - `vector` and `unaccent` are installed in `public` by an administrator before
   migrations run. `vector` is not a trusted extension, and the migration owner
   may not be a superuser. The migration checks that both are installed in
   `public` and fails with a clear message otherwise. amoxtli also runs
   `CREATE EXTENSION IF NOT EXISTS` for both at first use, as the application
   role: it does nothing when they exist and fails when they do not.
-- In production, the operator installs pgvector and creates both extensions.
-  `README.md` gains this prerequisite with the sub-issue that changes the
-  stack.
+- In production, the operator installs pgvector and creates both extensions,
+  as the deployment section of `README.md` describes.
 
 ### Resource lifecycle
 
