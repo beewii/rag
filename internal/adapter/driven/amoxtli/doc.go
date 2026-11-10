@@ -7,7 +7,9 @@
 // path is set when a connection opens and never changed, and a pool is never
 // shared between tenants. amoxtli creates its tables there at first use, as
 // the role of the pool. The adapter creates no schema: it refuses a tenant
-// whose schema does not exist.
+// whose schema does not exist. A schema dropped right after that check would
+// send amoxtli to public, so the adapter relies on the pool role holding no
+// CREATE on public.
 //
 // Inside a tenant schema the organizations share the tables, so the adapter
 // is the organization boundary. Every document source is

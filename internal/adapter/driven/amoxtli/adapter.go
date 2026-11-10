@@ -222,6 +222,11 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 		return nil, err
 	}
 	for {
+		// A tenant retired again and again restarts the open; the request
+		// ends it.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
