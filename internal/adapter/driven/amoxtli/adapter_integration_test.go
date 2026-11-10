@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +25,7 @@ import (
 // provisioning migration exists, the tests create the schemas themselves.
 type indexFixture struct {
 	owner   *pgx.Conn
+	app     *pgxpool.Pool
 	adapter *Adapter
 }
 
@@ -49,9 +53,14 @@ func eachCluster(t *testing.T, test func(t *testing.T, fixture *indexFixture)) {
 				t.Fatal(err)
 			}
 			base.MaxConns = 4
-			adapter := New(base)
+			app, err := pgxpool.NewWithConfig(ctx, base.Copy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(app.Close)
+			adapter := New(base, app)
 			t.Cleanup(adapter.Close)
-			test(t, &indexFixture{owner: owner, adapter: adapter})
+			test(t, &indexFixture{owner: owner, app: app, adapter: adapter})
 		})
 	}
 }
@@ -333,6 +342,202 @@ func TestIndexRecoversAfterAFailedFirstUse(t *testing.T) {
 		}
 		if ids := searchDocuments(t, fixture.adapter, scope, "indigo"); len(ids) != 1 {
 			t.Fatalf("results = %v", ids)
+		}
+	})
+}
+
+func TestIndexConcurrentReplaceKeepsOneVersion(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		organizationID := randomUUID(t)
+		scope := mustScope(t, tenantID, organizationID)
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := fmt.Sprintf(`SELECT array_agg(section_id ORDER BY section_id) FROM %s.amoxtli_chunks WHERE source = $1`, schema)
+
+		// Without the document lock, writes that overlap leave the passages
+		// of both versions. Each round releases its writers together so that
+		// the last write of a document overlaps the others.
+		for round := range 10 {
+			id := fmt.Sprintf("contract-%d", round)
+			versions := []domain.Document{
+				{ID: id, Passages: []domain.Passage{{ID: "a1", Text: "The tangerine clause."}, {ID: "a2", Text: "The tangerine annex."}}},
+				{ID: id, Passages: []domain.Passage{{ID: "b1", Text: "The ultramarine clause."}, {ID: "b2", Text: "The ultramarine annex."}}},
+			}
+			release := make(chan struct{})
+			failures := make(chan error, 8)
+			var writers sync.WaitGroup
+			for writer := range 8 {
+				writers.Add(1)
+				go func() {
+					defer writers.Done()
+					<-release
+					if err := fixture.adapter.Replace(ctx, scope, versions[writer%2]); err != nil {
+						failures <- err
+					}
+				}()
+			}
+			close(release)
+			writers.Wait()
+			close(failures)
+			for err := range failures {
+				t.Fatalf("concurrent replace: %v", err)
+			}
+
+			var passages []string
+			// The application role owns the tables; the restricted owner cannot read them.
+			if err := fixture.app.QueryRow(ctx, query, source(organizationID, id).String()).Scan(&passages); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(passages, []string{"a1", "a2"}) && !slices.Equal(passages, []string{"b1", "b2"}) {
+				t.Fatalf("round %d: indexed passages = %v, want exactly one version", round, passages)
+			}
+		}
+	})
+}
+
+func TestIndexSearchLimitCountsDocuments(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		scope := mustScope(t, fixture.newTenant(t), randomUUID(t))
+		large := domain.Document{ID: "large"}
+		for position := range 6 {
+			large.Passages = append(large.Passages, domain.Passage{
+				ID:   fmt.Sprintf("p%d", position),
+				Text: fmt.Sprintf("The quasar survey, chapter %d, repeats quasar quasar.", position),
+			})
+		}
+		small := domain.Document{ID: "small", Passages: []domain.Passage{{ID: "p0", Text: "One note on a quasar."}}}
+		for _, document := range []domain.Document{large, small} {
+			if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		found, err := fixture.adapter.Search(ctx, scope, "quasar", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(found) != 2 {
+			t.Fatalf("results = %+v, want both documents within a limit of 2", found)
+		}
+		found, err = fixture.adapter.Search(ctx, scope, "quasar", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(found) != 1 {
+			t.Fatalf("results = %+v, want one document within a limit of 1", found)
+		}
+	})
+}
+
+func TestIndexReportsStorageDroppedUnderAnOpenPool(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, randomUUID(t))
+		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A malachite seal."}}}
+		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+			t.Fatal(err)
+		}
+
+		fixture.dropSchema(t, tenantID)
+		if _, err := fixture.adapter.Search(ctx, scope, "malachite", 10); !errors.Is(err, domain.ErrStorageUnavailable) {
+			t.Fatalf("search after the schema was dropped: %v, want ErrStorageUnavailable", err)
+		}
+		if err := fixture.adapter.Replace(ctx, scope, document); !errors.Is(err, domain.ErrStorageUnavailable) {
+			t.Fatalf("replace after the schema was dropped: %v, want ErrStorageUnavailable", err)
+		}
+		if len(fixture.adapter.tenants) != 0 {
+			t.Fatal("a tenant without storage must not keep a pool")
+		}
+
+		fixture.createSchema(t, tenantID)
+		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+			t.Fatalf("replace after the schema was recreated: %v", err)
+		}
+		if ids := searchDocuments(t, fixture.adapter, scope, "malachite"); len(ids) != 1 {
+			t.Fatalf("results = %v", ids)
+		}
+	})
+}
+
+func TestIndexRetireWaitsForAWriteInFlight(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		organizationID := randomUUID(t)
+		scope := mustScope(t, tenantID, organizationID)
+		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A cerulean ribbon."}}}
+		// Open the tenant first, so the write below is in flight on a
+		// published pool.
+		if ids := searchDocuments(t, fixture.adapter, scope, "cerulean"); len(ids) != 0 {
+			t.Fatalf("results = %v", ids)
+		}
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := documentLockKey(schema, organizationID, document.ID)
+		if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, key); err != nil {
+			t.Fatal(err)
+		}
+		unlocked := false
+		unlock := func() {
+			if unlocked {
+				return
+			}
+			unlocked = true
+			if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key); err != nil {
+				t.Errorf("unlock: %v", err)
+			}
+		}
+		t.Cleanup(unlock)
+
+		written := make(chan error, 1)
+		go func() { written <- fixture.adapter.Replace(ctx, scope, document) }()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting int
+			if err := fixture.owner.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the write never waited for the document lock")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		retired := make(chan struct{})
+		go func() {
+			fixture.adapter.RetireTenant(tenantID)
+			close(retired)
+		}()
+		select {
+		case <-retired:
+			t.Fatal("the tenant was retired while a write was in flight")
+		case err := <-written:
+			t.Fatalf("the write returned before the document lock was released: %v", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+
+		unlock()
+		if err := <-written; err != nil {
+			t.Fatalf("write in flight during retirement: %v", err)
+		}
+		select {
+		case <-retired:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the tenant was not retired after its write returned")
+		}
+		if ids := searchDocuments(t, fixture.adapter, scope, "cerulean"); len(ids) != 1 {
+			t.Fatalf("results after retirement = %v", ids)
 		}
 	})
 }

@@ -92,12 +92,17 @@ func TestResultsDropAnotherOrganization(t *testing.T) {
 		{Source: nil, Sections: []model.SectionID{"p1"}, Score: 0.2},
 	}
 
-	got := results(testOrganization, found)
+	got := results(testOrganization, found, 10)
 	if len(got) != 1 {
 		t.Fatalf("results = %+v, want only the document of the organization", got)
 	}
 	if got[0].DocumentID != "doc-1" || got[0].Score != 0.5 || strings.Join(got[0].PassageIDs, ",") != "p1,p2" {
 		t.Fatalf("result = %+v", got[0])
+	}
+
+	twice := []*index.SearchResult{found[0], {Source: parse("rag://" + testOrganization + "/doc-2"), Sections: []model.SectionID{"p1"}, Score: 0.1}}
+	if got := results(testOrganization, twice, 1); len(got) != 1 || got[0].DocumentID != "doc-1" {
+		t.Fatalf("results within a limit of 1 = %+v, want the best document only", got)
 	}
 }
 
@@ -109,7 +114,7 @@ func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter := New(base)
+	adapter := New(base, nil)
 	t.Cleanup(adapter.Close)
 	ctx := context.Background()
 	scope, err := domain.NewScope(testTenant, testOrganization)
@@ -148,7 +153,7 @@ func TestClosedAdapterRefusesOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter := New(base)
+	adapter := New(base, nil)
 	adapter.RetireTenant(testTenant)
 	adapter.Close()
 	scope, err := domain.NewScope(testTenant, testOrganization)

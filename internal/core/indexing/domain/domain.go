@@ -17,7 +17,7 @@ var (
 	ErrInvalidDocument = errors.New("invalid index document")
 	ErrInvalidSearch   = errors.New("invalid index search")
 	// ErrStorageUnavailable reports a tenant whose index storage does not
-	// exist, or no longer exists.
+	// exist, or was removed.
 	ErrStorageUnavailable = errors.New("index storage unavailable")
 )
 
@@ -38,13 +38,21 @@ type Scope struct {
 // NewScope accepts canonical lower-case UUIDs only, so that a scope maps to
 // exactly one index schema and one organization prefix.
 func NewScope(tenantID, organizationID string) (Scope, error) {
-	if !canonicalUUID.MatchString(tenantID) {
-		return Scope{}, fmt.Errorf("%w: tenant is not a canonical UUID", ErrInvalidScope)
+	if err := ValidateTenantID(tenantID); err != nil {
+		return Scope{}, err
 	}
 	if !canonicalUUID.MatchString(organizationID) {
 		return Scope{}, fmt.Errorf("%w: organization is not a canonical UUID", ErrInvalidScope)
 	}
 	return Scope{tenantID: tenantID, organizationID: organizationID}, nil
+}
+
+// ValidateTenantID accepts a canonical lower-case UUID only.
+func ValidateTenantID(tenantID string) error {
+	if !canonicalUUID.MatchString(tenantID) {
+		return fmt.Errorf("%w: tenant is not a canonical UUID", ErrInvalidScope)
+	}
+	return nil
 }
 
 func (s Scope) TenantID() string       { return s.tenantID }
