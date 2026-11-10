@@ -58,7 +58,10 @@ func eachCluster(t *testing.T, test func(t *testing.T, fixture *indexFixture)) {
 				t.Fatal(err)
 			}
 			t.Cleanup(app.Close)
-			adapter := New(base, app)
+			adapter, err := New(base, app)
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Cleanup(adapter.Close)
 			test(t, &indexFixture{owner: owner, app: app, adapter: adapter})
 		})
@@ -399,7 +402,7 @@ func TestIndexConcurrentReplaceKeepsOneVersion(t *testing.T) {
 	})
 }
 
-func TestIndexSearchLimitCountsDocuments(t *testing.T) {
+func TestIndexSearchLimitBoundsPassages(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		ctx := context.Background()
 		scope := mustScope(t, fixture.newTenant(t), randomUUID(t))
@@ -407,7 +410,7 @@ func TestIndexSearchLimitCountsDocuments(t *testing.T) {
 		for position := range 6 {
 			large.Passages = append(large.Passages, domain.Passage{
 				ID:   fmt.Sprintf("p%d", position),
-				Text: fmt.Sprintf("The quasar survey, chapter %d, repeats quasar quasar.", position),
+				Text: fmt.Sprintf("The quasar survey, chapter %d.", position),
 			})
 		}
 		small := domain.Document{ID: "small", Passages: []domain.Passage{{ID: "p0", Text: "One note on a quasar."}}}
@@ -416,20 +419,29 @@ func TestIndexSearchLimitCountsDocuments(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		passages := func(found []domain.SearchResult) int {
+			total := 0
+			for _, result := range found {
+				total += len(result.PassageIDs)
+			}
+			return total
+		}
 
-		found, err := fixture.adapter.Search(ctx, scope, "quasar", 2)
+		for _, limit := range []int{1, 3} {
+			found, err := fixture.adapter.Search(ctx, scope, "quasar", limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := passages(found); got != limit {
+				t.Fatalf("limit %d returned %d passages in %+v", limit, got, found)
+			}
+		}
+		found, err := fixture.adapter.Search(ctx, scope, "quasar", 20)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(found) != 2 {
-			t.Fatalf("results = %+v, want both documents within a limit of 2", found)
-		}
-		found, err = fixture.adapter.Search(ctx, scope, "quasar", 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(found) != 1 {
-			t.Fatalf("results = %+v, want one document within a limit of 1", found)
+		if len(found) != 2 || passages(found) != 7 {
+			t.Fatalf("results = %+v, want the 7 matching passages of both documents", found)
 		}
 	})
 }
@@ -538,6 +550,65 @@ func TestIndexRetireWaitsForAWriteInFlight(t *testing.T) {
 		}
 		if ids := searchDocuments(t, fixture.adapter, scope, "cerulean"); len(ids) != 1 {
 			t.Fatalf("results after retirement = %v", ids)
+		}
+	})
+}
+
+// A purge can retire a tenant while a first use is still opening its index.
+// That first use must end on an index opened after the retirement.
+func TestIndexFirstUseSurvivesARetirement(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, randomUUID(t))
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The first use of a schema waits for this lock.
+		if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, schema); err != nil {
+			t.Fatal(err)
+		}
+		unlocked := false
+		unlock := func() {
+			if unlocked {
+				return
+			}
+			unlocked = true
+			if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, schema); err != nil {
+				t.Errorf("unlock: %v", err)
+			}
+		}
+		t.Cleanup(unlock)
+
+		searched := make(chan error, 1)
+		go func() {
+			_, err := fixture.adapter.Search(ctx, scope, "anything", 10)
+			searched <- err
+		}()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var waiting int
+			if err := fixture.owner.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the first use never waited for the schema lock")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		before := fixture.adapter.retirements
+		fixture.adapter.RetireTenant(tenantID)
+		unlock()
+		if err := <-searched; err != nil {
+			t.Fatalf("first use across a retirement: %v", err)
+		}
+		if fixture.adapter.retirements == before || fixture.adapter.tenants[tenantID] == nil {
+			t.Fatal("the tenant must end with an index opened after its retirement")
 		}
 	})
 }

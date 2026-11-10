@@ -26,9 +26,12 @@
 // amoxtli creates its tables on the first call of an index value and
 // remembers a failure for good, so an index is published only after that
 // call succeeded. That call holds an advisory lock on the schema, because
-// two of them can collide on CREATE TABLE IF NOT EXISTS. RetireTenant closes the pool and the index of a tenant
-// whose schema is dropped, once its operations in flight have returned; a
-// retired tenant always gets a fresh index. A tenant whose tables disappear
-// under an open pool is reported as storage unavailable and retired. See
+// two of them can collide on CREATE TABLE IF NOT EXISTS.
+//
+// RetireTenant closes the pool and the index of a tenant whose schema is
+// dropped, once its operations in flight have returned. An index still
+// opening at that moment is closed instead of published, so a retired tenant
+// always gets a fresh index. A tenant whose tables disappear under an open
+// pool is reported as storage unavailable and retired. See
 // docs/implementation/01-indexing-foundation.md.
 package amoxtli

@@ -17,12 +17,6 @@ import (
 	"github.com/beewii/rag/internal/core/indexing/port/driven"
 )
 
-// passageOversampling is how many passages are asked of amoxtli per document
-// wanted. amoxtli limits passages before it groups them by document, so asking
-// for exactly the limit would let one document with many matching passages
-// hide the others.
-const passageOversampling = 8
-
 var errClosed = errors.New("index adapter is closed")
 
 // Adapter serves the indexing port from one amoxtli index per tenant.
@@ -33,6 +27,9 @@ type Adapter struct {
 	mu      sync.Mutex
 	closed  bool
 	tenants map[string]*tenantIndex
+	// retirements counts the tenants retired so far. An index opened across
+	// a retirement is closed instead of published.
+	retirements uint64
 }
 
 type tenantIndex struct {
@@ -49,8 +46,11 @@ var _ driven.Index = (*Adapter)(nil)
 // New builds an adapter whose tenant pools copy base, which must connect as
 // the application role. Writes hold a transaction of app, the application
 // pool, for their duration. The adapter never dials before a valid scope asks.
-func New(base *pgxpool.Config, app *pgxpool.Pool) *Adapter {
-	return &Adapter{base: base, app: app, tenants: make(map[string]*tenantIndex)}
+func New(base *pgxpool.Config, app *pgxpool.Pool) (*Adapter, error) {
+	if base == nil || app == nil {
+		return nil, errors.New("index adapter needs a pool configuration and the application pool")
+	}
+	return &Adapter{base: base, app: app, tenants: make(map[string]*tenantIndex)}, nil
 }
 
 // SchemaName is the index schema of a tenant: idx_ followed by the 32
@@ -99,25 +99,22 @@ func (a *Adapter) Search(ctx context.Context, scope domain.Scope, query string, 
 		return nil, err
 	}
 	found, err := tenant.index.Search(ctx, query, index.SearchOptions{
-		MaxResults:  limit * passageOversampling,
+		MaxResults:  limit,
 		Collections: []model.CollectionID{model.CollectionID(scope.OrganizationID())},
 	})
 	tenant.use.RUnlock()
 	if err != nil {
 		return nil, a.failed(scope.TenantID(), tenant, "search", err)
 	}
-	return results(scope.OrganizationID(), found, limit), nil
+	return results(scope.OrganizationID(), found), nil
 }
 
-// results maps amoxtli results, already ordered by score, to at most limit
-// documents. The collection filter already restricts them to the
-// organization; a source of another organization is still dropped here.
-func results(organizationID string, found []*index.SearchResult, limit int) []domain.SearchResult {
-	mapped := make([]domain.SearchResult, 0, min(len(found), limit))
+// results maps amoxtli results, already ordered by score, to the core type.
+// The collection filter already restricts them to the organization; a source
+// of another organization is still dropped here.
+func results(organizationID string, found []*index.SearchResult) []domain.SearchResult {
+	mapped := make([]domain.SearchResult, 0, len(found))
 	for _, item := range found {
-		if len(mapped) == limit {
-			break
-		}
 		id, ok := documentID(organizationID, item.Source)
 		if !ok {
 			continue
@@ -190,7 +187,7 @@ func (a *Adapter) failed(tenantID string, tenant *tenantIndex, action string, er
 		if tenant != nil {
 			a.discard(tenantID, tenant)
 		}
-		return fmt.Errorf("%w: %s in the index: %s", domain.ErrStorageUnavailable, action, postgresError.Code)
+		return fmt.Errorf("%w: %s in the index: %w", domain.ErrStorageUnavailable, action, err)
 	}
 	return fmt.Errorf("%s in the index: %w", action, err)
 }
@@ -219,32 +216,51 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 	if err != nil {
 		return nil, err
 	}
-	a.mu.Lock()
-	if a.closed {
+	for {
+		a.mu.Lock()
+		if a.closed {
+			a.mu.Unlock()
+			return nil, errClosed
+		}
+		if tenant, ok := a.tenants[tenantID]; ok {
+			a.mu.Unlock()
+			return tenant, nil
+		}
+		retirements := a.retirements
 		a.mu.Unlock()
-		return nil, errClosed
-	}
-	if tenant, ok := a.tenants[tenantID]; ok {
-		a.mu.Unlock()
-		return tenant, nil
-	}
-	a.mu.Unlock()
 
-	opened, err := a.open(ctx, schema)
-	if err != nil {
-		return nil, err
+		opened, err := a.open(ctx, schema)
+		if err != nil {
+			return nil, err
+		}
+		tenant, err := a.publish(tenantID, opened, retirements)
+		if err != nil {
+			return nil, err
+		}
+		if tenant != nil {
+			return tenant, nil
+		}
 	}
+}
 
+// publish makes an opened index the index of its tenant. It returns nil when
+// a tenant was retired while the index was opening: the index may belong to
+// storage that was dropped since, so it is closed and the caller opens again.
+func (a *Adapter) publish(tenantID string, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
 	a.mu.Lock()
-	if a.closed {
+	switch existing, published := a.tenants[tenantID]; {
+	case a.closed:
 		a.mu.Unlock()
 		opened.pool.Close()
 		return nil, errClosed
-	}
-	if tenant, ok := a.tenants[tenantID]; ok {
+	case published:
 		a.mu.Unlock()
 		opened.pool.Close()
-		return tenant, nil
+		return existing, nil
+	case a.retirements != retirements:
+		a.mu.Unlock()
+		opened.pool.Close()
+		return nil, nil
 	}
 	a.tenants[tenantID] = opened
 	a.mu.Unlock()
@@ -291,6 +307,7 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 
 func (a *Adapter) discard(tenantID string, tenant *tenantIndex) {
 	a.mu.Lock()
+	a.retirements++
 	if a.tenants[tenantID] == tenant {
 		delete(a.tenants, tenantID)
 	}
@@ -310,10 +327,12 @@ func (t *tenantIndex) retire() {
 }
 
 // RetireTenant closes the pool and the index of a tenant once its operations
-// in flight have returned. The next operation for that tenant starts from a
-// fresh pool and index. Retiring an unknown tenant does nothing.
+// in flight have returned. An index still opening is not waited for: it is
+// closed instead of published. The next operation for that tenant starts
+// from a fresh pool and index. Retiring an unknown tenant closes nothing.
 func (a *Adapter) RetireTenant(tenantID string) {
 	a.mu.Lock()
+	a.retirements++
 	tenant, ok := a.tenants[tenantID]
 	delete(a.tenants, tenantID)
 	a.mu.Unlock()

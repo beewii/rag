@@ -92,30 +92,92 @@ func TestResultsDropAnotherOrganization(t *testing.T) {
 		{Source: nil, Sections: []model.SectionID{"p1"}, Score: 0.2},
 	}
 
-	got := results(testOrganization, found, 10)
+	got := results(testOrganization, found)
 	if len(got) != 1 {
 		t.Fatalf("results = %+v, want only the document of the organization", got)
 	}
 	if got[0].DocumentID != "doc-1" || got[0].Score != 0.5 || strings.Join(got[0].PassageIDs, ",") != "p1,p2" {
 		t.Fatalf("result = %+v", got[0])
 	}
-
-	twice := []*index.SearchResult{found[0], {Source: parse("rag://" + testOrganization + "/doc-2"), Sections: []model.SectionID{"p1"}, Score: 0.1}}
-	if got := results(testOrganization, twice, 1); len(got) != 1 || got[0].DocumentID != "doc-1" {
-		t.Fatalf("results within a limit of 1 = %+v, want the best document only", got)
-	}
 }
 
-// The base configuration points at a port nothing listens on: an operation
-// that dialed would fail with a connection error instead of the validation
-// error asserted here.
-func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
+// unreachableAdapter points at a port nothing listens on. pgx pools dial
+// lazily, so the adapter exists without a database: an operation that dialed
+// would fail with a connection error instead of the errors asserted here.
+func unreachableAdapter(t *testing.T) *Adapter {
+	t.Helper()
 	base, err := pgxpool.ParseConfig("postgres://rag_app:rag_app@127.0.0.1:1/rag?sslmode=disable&connect_timeout=1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter := New(base, nil)
+	app, err := pgxpool.NewWithConfig(context.Background(), base.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	adapter, err := New(base, app)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(adapter.Close)
+	return adapter
+}
+
+func TestNewRequiresBothPools(t *testing.T) {
+	base, err := pgxpool.ParseConfig("postgres://rag_app:rag_app@127.0.0.1:1/rag?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(base, nil); err == nil {
+		t.Fatal("a nil application pool must be refused")
+	}
+	if _, err := New(nil, nil); err == nil {
+		t.Fatal("a nil pool configuration must be refused")
+	}
+}
+
+// A purge retires a tenant and drops its schema. An index that was still
+// opening at that moment must not become the index of the tenant.
+func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
+	adapter := unreachableAdapter(t)
+	ctx := context.Background()
+	newIndex := func() *tenantIndex {
+		pool, err := pgxpool.NewWithConfig(ctx, adapter.base.Copy())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &tenantIndex{pool: pool}
+	}
+	closed := func(tenant *tenantIndex) bool {
+		_, err := tenant.pool.Acquire(ctx)
+		return err != nil && strings.Contains(err.Error(), "closed pool")
+	}
+
+	stale := newIndex()
+	before := adapter.retirements
+	adapter.RetireTenant(testTenant)
+	published, err := adapter.publish(testTenant, stale, before)
+	if err != nil || published != nil {
+		t.Fatalf("publish across a retirement = %v, %v, want nothing published", published, err)
+	}
+	if len(adapter.tenants) != 0 || !closed(stale) {
+		t.Fatal("an index opened across a retirement must be closed, not kept")
+	}
+
+	fresh := newIndex()
+	published, err = adapter.publish(testTenant, fresh, adapter.retirements)
+	if err != nil || published != fresh {
+		t.Fatalf("publish = %v, %v, want the opened index", published, err)
+	}
+	duplicate := newIndex()
+	published, err = adapter.publish(testTenant, duplicate, adapter.retirements)
+	if err != nil || published != fresh || !closed(duplicate) {
+		t.Fatalf("a second open must yield to the published index: %v, %v", published, err)
+	}
+}
+
+func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
+	adapter := unreachableAdapter(t)
 	ctx := context.Background()
 	scope, err := domain.NewScope(testTenant, testOrganization)
 	if err != nil {
@@ -149,11 +211,7 @@ func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
 }
 
 func TestClosedAdapterRefusesOperations(t *testing.T) {
-	base, err := pgxpool.ParseConfig("postgres://rag_app:rag_app@127.0.0.1:1/rag?sslmode=disable&connect_timeout=1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	adapter := New(base, nil)
+	adapter := unreachableAdapter(t)
 	adapter.RetireTenant(testTenant)
 	adapter.Close()
 	scope, err := domain.NewScope(testTenant, testOrganization)

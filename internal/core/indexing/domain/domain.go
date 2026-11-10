@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// MaxSearchLimit bounds the number of results one search may ask for.
+// MaxSearchLimit bounds the number of passages one search may ask for.
 const MaxSearchLimit = 100
 
 var (
