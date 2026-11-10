@@ -107,10 +107,10 @@ of its tenant or organization.
   schema, inside the purge transaction: its chunks, which cascade to their
   collection links, and its document metadata, which no foreign key ties to
   the chunks. The purge runs as the migration owner while the tables belong
-  to the application role; the sub-issue that provisions index storage settles
-  how the owner is granted those rights. The grant must also cover the tables
-  amoxtli creates later, and it gives runtime roles nothing on foundation
-  tables.
+  to the application role; the sub-issue that provisions index storage (#8)
+  settles how the owner is granted those rights. The grant must also cover
+  the tables amoxtli creates later, and it gives runtime roles nothing on
+  foundation tables.
 - The purge hook runs with `search_path` set to `pg_catalog`, so it qualifies
   the tenant schema and every amoxtli table it touches.
 - A member purge removes nothing from the index.
@@ -130,7 +130,8 @@ of its tenant or organization.
 | --- | --- |
 | Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Epic 5 review |
 | Export coverage of index content, before real content is indexed. | Epic 5 review, with epic 9 |
-| Connection budget: one small pool per active tenant, plus one application connection held during each index write. | Sub-issue that provisions index storage |
+| Connection budget: one small pool per active tenant, plus one application connection held during each index write. | Sub-issue that provisions index storage (#8) |
+| Suspension. This epic adds no rule: the index data of a suspended tenant or organization is kept, and the write barrier refuses deleted owners only. Whether background synchronization and indexing continue for a suspended owner, and whether its index stays searchable. | Epic 3 review, with epic 6 for search |
 
 ## Exit criteria
 
