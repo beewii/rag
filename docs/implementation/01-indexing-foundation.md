@@ -44,8 +44,12 @@ pools; the second needs changes in amoxtli.
 ### Schema ownership
 
 - amoxtli creates its own tables at first use, in the tenant schema. The
-  application role owns them and holds `CREATE` on index schemas only, never
-  on `public` or on the database.
+  application role owns them. It holds `USAGE` and `CREATE` on each tenant
+  index schema, and `CREATE` neither on `public` nor on the database.
+- Besides its chunk, collection link, and document metadata tables, amoxtli
+  always creates three BM25 statistics tables. With BM25 off, as in this epic,
+  they hold only a change counter. Enabling BM25 later first requires deciding
+  what an organization purge does with those tenant-wide statistics.
 - This is the single exception to the rule that the database changes only
   through numbered migrations. Migrations still own the schema, its grants,
   the provisioning trigger, and the purge hook.
@@ -84,7 +88,9 @@ of its tenant or organization.
 - `vector` and `unaccent` are installed in `public` by an administrator before
   migrations run. `vector` is not a trusted extension, and the migration owner
   may not be a superuser. The migration checks that both are installed in
-  `public` and fails with a clear message otherwise.
+  `public` and fails with a clear message otherwise. amoxtli also runs
+  `CREATE EXTENSION IF NOT EXISTS` for both at first use, as the application
+  role: it does nothing when they exist and fails when they do not.
 - In production, the operator installs pgvector and creates both extensions.
   `README.md` gains this prerequisite with the sub-issue that changes the
   stack.
@@ -92,6 +98,9 @@ of its tenant or organization.
 ### Resource lifecycle
 
 - A tenant purge drops the tenant index schema inside the purge transaction.
+  The pool and the amoxtli index of a purged tenant are closed and never
+  reused: amoxtli creates its tables once per index value, and a tenant UUID
+  can be provisioned again.
 - An organization purge deletes the rows of that organization from the tenant
   schema, inside the purge transaction: its chunks, which cascade to their
   collection links, and its document metadata, which no foreign key ties to
