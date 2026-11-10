@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
-	core "github.com/beewii/corpus/internal/core/webhook"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
+	core "github.com/beewii/rag/internal/core/webhook"
 )
 
 type webhookSubscriptions interface {

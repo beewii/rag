@@ -21,17 +21,17 @@ import (
 )
 
 func TestManagedContractReads(t *testing.T) {
-	base := os.Getenv("CORPUS_TEST_PROVISIONING_URL")
+	base := os.Getenv("RAG_TEST_PROVISIONING_URL")
 	if base == "" {
 		t.Skip("run make test-contract for the managed fixture")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	pair, err := tls.LoadX509KeyPair(os.Getenv("CORPUS_TEST_CLIENT_CERT"), os.Getenv("CORPUS_TEST_CLIENT_KEY"))
+	pair, err := tls.LoadX509KeyPair(os.Getenv("RAG_TEST_CLIENT_CERT"), os.Getenv("RAG_TEST_CLIENT_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := os.ReadFile(os.Getenv("CORPUS_PROVISIONING_CLIENT_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("RAG_PROVISIONING_CLIENT_CA_FILE"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestManagedContractReads(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: []tls.Certificate{pair}}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
-	db, err := sql.Open("pgx", os.Getenv("CORPUS_TEST_DATABASE_URL"))
+	db, err := sql.Open("pgx", os.Getenv("RAG_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}

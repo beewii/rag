@@ -20,8 +20,8 @@ CREATE TABLE resource_deletions (
     CHECK ((confirmed_at IS NULL) = (export_sha256 IS NULL))
 );
 CREATE INDEX resource_deletions_due ON resource_deletions(purge_after) WHERE confirmed_at IS NOT NULL;
-REVOKE ALL ON resource_deletions FROM PUBLIC, corpus_app, corpus_provisioner, corpus_webhook;
-GRANT SELECT ON resource_deletions TO corpus_provisioner;
+REVOKE ALL ON resource_deletions FROM PUBLIC, rag_app, rag_provisioner, rag_webhook;
+GRANT SELECT ON resource_deletions TO rag_provisioner;
 
 -- A global, infrequent exclusive lifecycle operation fences normal shared writers.
 -- Use this guard before row locks; product adapters participate through the same API.
@@ -35,14 +35,14 @@ BEGIN
     END IF;
 END $$;
 REVOKE ALL ON FUNCTION require_live_resource(text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION require_live_resource(text,uuid,uuid) TO corpus_app,corpus_provisioner;
+GRANT EXECUTE ON FUNCTION require_live_resource(text,uuid,uuid) TO rag_app,rag_provisioner;
 
 CREATE FUNCTION protect_deleted_resource() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE scope uuid; target uuid; kind text;
 BEGIN
     -- Only owner-run lifecycle functions may change or purge frozen state.
-    IF current_user = 'corpus' THEN
+    IF current_user = 'rag' THEN
         IF TG_OP='DELETE' THEN RETURN OLD; END IF;
         RETURN NEW;
     END IF;
@@ -125,7 +125,7 @@ BEGIN
         VALUES(scope,actor,request,subject||'.deleted',subject,target::text);
 END $$;
 REVOKE ALL ON FUNCTION schedule_resource_deletion(text,uuid,uuid,text,text,bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION schedule_resource_deletion(text,uuid,uuid,text,text,bigint) TO corpus_provisioner;
+GRANT EXECUTE ON FUNCTION schedule_resource_deletion(text,uuid,uuid,text,text,bigint) TO rag_provisioner;
 
 CREATE FUNCTION confirm_resource_export(kind text, scope uuid, target uuid, digest text, actor text, request text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -147,7 +147,7 @@ BEGIN
         VALUES(scope,actor,request,subject||'.export_confirmed',subject,target::text);
 END $$;
 REVOKE ALL ON FUNCTION confirm_resource_export(text,uuid,uuid,text,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION confirm_resource_export(text,uuid,uuid,text,text,text) TO corpus_provisioner;
+GRANT EXECUTE ON FUNCTION confirm_resource_export(text,uuid,uuid,text,text,text) TO rag_provisioner;
 
 -- Terminal facts live outside the tenant being removed. No contact data or actor
 -- account reference survives here; the digest refers to the acknowledged export.
@@ -158,7 +158,7 @@ CREATE TABLE resource_purge_events (
     request_id text NOT NULL DEFAULT replace(gen_random_uuid()::text,'-',''),
     occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-REVOKE ALL ON resource_purge_events FROM PUBLIC,corpus_app,corpus_provisioner,corpus_webhook;
+REVOKE ALL ON resource_purge_events FROM PUBLIC,rag_app,rag_provisioner,rag_webhook;
 CREATE TRIGGER sequence_purge_event BEFORE INSERT ON resource_purge_events FOR EACH ROW EXECUTE FUNCTION sequence_change_event();
 CREATE FUNCTION publish_purge_event() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
@@ -217,7 +217,7 @@ BEGIN
         DELETE FROM public.organization_memberships WHERE tenant_id=scope AND organization_id=target;
         DELETE FROM public.organizations WHERE tenant_id=scope AND id=target;
     ELSIF kind='member' THEN
-        UPDATE public.tenancy_events SET actor_user_id=NULL,actor_uri='urn:corpus:actor:erased' WHERE tenant_id=scope AND actor_user_id=target;
+        UPDATE public.tenancy_events SET actor_user_id=NULL,actor_uri='urn:rag:actor:erased' WHERE tenant_id=scope AND actor_user_id=target;
         DELETE FROM public.tenancy_events WHERE tenant_id=scope AND ((subject_type='account' AND subject_id=target::text)
             OR (subject_type='organization_membership' AND split_part(subject_id,':',2)=target::text) OR resource_key @> key);
         DELETE FROM public.organization_memberships WHERE tenant_id=scope AND user_id=target;
@@ -230,7 +230,7 @@ BEGIN
     RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION purge_resource(text,uuid,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION purge_resource(text,uuid,uuid) TO corpus_webhook;
+GRANT EXECUTE ON FUNCTION purge_resource(text,uuid,uuid) TO rag_webhook;
 
 CREATE FUNCTION pending_resource_purges() RETURNS TABLE(resource_type text,tenant_id uuid,resource_id uuid)
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -240,7 +240,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
     ORDER BY d.purge_after,d.tenant_id,d.resource_type,d.resource_id LIMIT 100
 $$;
 REVOKE ALL ON FUNCTION pending_resource_purges() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION pending_resource_purges() TO corpus_webhook;
+GRANT EXECUTE ON FUNCTION pending_resource_purges() TO rag_webhook;
 
 CREATE OR REPLACE FUNCTION prune_change_history(audit_before timestamptz, publication_before timestamptz) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$

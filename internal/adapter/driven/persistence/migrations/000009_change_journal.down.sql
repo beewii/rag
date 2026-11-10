@@ -17,12 +17,12 @@ BEGIN
         PERFORM set_config('app.tenant_id', scope::text, true);
         DELETE FROM tenancy_events WHERE tenant_id = scope AND actor_user_id IS NULL;
     END LOOP;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_provisioner') THEN
-        REVOKE INSERT (tenant_id, actor_uri, request_id, action, subject_type, subject_id) ON tenancy_events FROM corpus_provisioner;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_provisioner') THEN
+        REVOKE INSERT (tenant_id, actor_uri, request_id, action, subject_type, subject_id) ON tenancy_events FROM rag_provisioner;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_app') THEN
-        REVOKE INSERT (tenant_id, actor_user_id, action, subject_type, subject_id, request_id) ON tenancy_events FROM corpus_app;
-        GRANT INSERT ON tenancy_events TO corpus_app;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_app') THEN
+        REVOKE INSERT (tenant_id, actor_user_id, action, subject_type, subject_id, request_id) ON tenancy_events FROM rag_app;
+        GRANT INSERT ON tenancy_events TO rag_app;
     END IF;
 END $$;
 ALTER TABLE tenancy_events DROP CONSTRAINT tenancy_events_actor_check,

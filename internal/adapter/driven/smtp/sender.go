@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/text/message"
 
-	"github.com/beewii/corpus/internal/core/accessmail/domain"
-	"github.com/beewii/corpus/internal/core/accessmail/port/driven"
+	"github.com/beewii/rag/internal/core/accessmail/domain"
+	"github.com/beewii/rag/internal/core/accessmail/port/driven"
 )
 
 type Config struct {

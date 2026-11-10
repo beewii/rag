@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/beewii/corpus/internal/core/platform/domain"
-	"github.com/beewii/corpus/internal/core/platform/port/driven"
+	"github.com/beewii/rag/internal/core/platform/domain"
+	"github.com/beewii/rag/internal/core/platform/port/driven"
 )
 
 type Service struct {

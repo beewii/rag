@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	core "github.com/beewii/corpus/internal/core/webhook"
+	core "github.com/beewii/rag/internal/core/webhook"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

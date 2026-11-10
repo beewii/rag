@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/beewii/corpus/internal/cli"
+	"github.com/beewii/rag/internal/cli"
 )
 
 var (

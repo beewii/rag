@@ -35,14 +35,14 @@ DELETE FROM session_handoffs;
 -- not fail when an operator has already dropped them.
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_app') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_app') THEN
         REVOKE ALL ON tenants, tenant_domains, organizations, organization_memberships,
-            users, external_identities, sessions, auth_requests, session_handoffs FROM corpus_app;
-        REVOKE EXECUTE ON FUNCTION resolve_active_tenant_by_hostname(text) FROM corpus_app;
+            users, external_identities, sessions, auth_requests, session_handoffs FROM rag_app;
+        REVOKE EXECUTE ON FUNCTION resolve_active_tenant_by_hostname(text) FROM rag_app;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_provisioner') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_provisioner') THEN
         REVOKE ALL ON tenants, tenant_domains, organizations, organization_memberships,
-            users, external_identities, sessions, auth_requests, session_handoffs FROM corpus_provisioner;
+            users, external_identities, sessions, auth_requests, session_handoffs FROM rag_provisioner;
     END IF;
 END $$;
 

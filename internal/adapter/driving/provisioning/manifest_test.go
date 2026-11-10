@@ -5,7 +5,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 	"io"
 	"log/slog"
 	"mime"
@@ -30,7 +30,7 @@ func TestManifestReturnsBuildAndContractVersionsWithoutStores(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			want := map[string]string{"name": "corpus", "version": tt.want, "contract_version": "0.1.0-draft.3"}
+			want := map[string]string{"name": "rag", "version": tt.want, "contract_version": "0.1.0-draft.3"}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("manifest=%v want=%v", got, want)
 			}
@@ -109,7 +109,7 @@ func TestFullManifestDescribesMountedResourcesAndActualPermissions(t *testing.T)
 			}
 		}
 	}
-	for _, query := range []string{"profile=unknown", "profile=", "profile=corpus-v1&profile=corpus-v1", "other=x", "profile=corpus-v1&other=x", "profile=%ZZ"} {
+	for _, query := range []string{"profile=unknown", "profile=", "profile=rag-v1&profile=rag-v1", "other=x", "profile=rag-v1&other=x", "profile=%ZZ"} {
 		if res := authorizedRequest(t, h, "GET", "/v1/manifest?"+query, "", "", allowedURI); res.Code != 400 {
 			t.Fatalf("query %s: %d", query, res.Code)
 		}

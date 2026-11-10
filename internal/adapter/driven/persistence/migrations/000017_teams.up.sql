@@ -45,7 +45,7 @@ CREATE POLICY team_memberships_tenant_policy ON team_memberships
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 REVOKE ALL ON teams, team_memberships FROM PUBLIC;
-GRANT SELECT, INSERT, UPDATE, DELETE ON teams, team_memberships TO corpus_app, corpus_provisioner;
+GRANT SELECT, INSERT, UPDATE, DELETE ON teams, team_memberships TO rag_app, rag_provisioner;
 
 -- Pending deletion of the tenant, organization or member freezes team rows.
 -- Owner-run lifecycle functions and cascades bypass this guard.
@@ -54,7 +54,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE item record;
 BEGIN
     IF TG_OP='DELETE' THEN item:=OLD; ELSE item:=NEW; END IF;
-    IF current_user <> 'corpus' THEN
+    IF current_user <> 'rag' THEN
         PERFORM public.require_live_resource('organization',item.tenant_id,item.organization_id);
         IF TG_TABLE_NAME='team_memberships' THEN
             PERFORM public.require_live_resource('member',item.tenant_id,item.user_id);

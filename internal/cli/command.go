@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence"
-	"github.com/beewii/corpus/internal/config"
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/config"
 )
 
 type BuildInfo struct {
@@ -65,8 +65,8 @@ func New(options Options) *cobra.Command {
 	options.Worker = wrapWithAutoMigrate(options.Migrate, options.Worker)
 
 	root := &cobra.Command{
-		Use:           "corpus",
-		Short:         "Minimal server-first Corpus foundation",
+		Use:           "rag",
+		Short:         "Document knowledge service of the BeeWii ecosystem",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}

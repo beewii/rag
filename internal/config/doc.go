@@ -1,6 +1,6 @@
 // Package config loads and validates the application configuration.
 //
-// The process reads only environment variables carrying the CORPUS_ prefix;
+// The process reads only environment variables carrying the RAG_ prefix;
 // it never reads .env files itself. Every new field gets a sensible default
 // in its env tag and an explicit rule in Validate. Configuration stays a
 // plain value type with no behavior beyond validation, except for values that

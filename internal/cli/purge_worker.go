@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence"
-	"github.com/beewii/corpus/internal/config"
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/config"
 )
 
 func purgeWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

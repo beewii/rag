@@ -11,12 +11,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence"
-	"github.com/beewii/corpus/internal/config"
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
-	tenantservice "github.com/beewii/corpus/internal/core/tenancy/service"
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/config"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	tenantservice "github.com/beewii/rag/internal/core/tenancy/service"
 )
 
 type ProvisionRequest struct {

@@ -6,12 +6,12 @@
 -- not fail when an operator has already dropped them.
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_app') THEN
-        REVOKE INSERT, UPDATE ON organizations, organization_memberships FROM corpus_app;
-        REVOKE ALL ON tenancy_events FROM corpus_app;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_app') THEN
+        REVOKE INSERT, UPDATE ON organizations, organization_memberships FROM rag_app;
+        REVOKE ALL ON tenancy_events FROM rag_app;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_provisioner') THEN
-        REVOKE ALL ON tenancy_events FROM corpus_provisioner;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_provisioner') THEN
+        REVOKE ALL ON tenancy_events FROM rag_provisioner;
     END IF;
 END $$;
 

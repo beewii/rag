@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 // ResourceDescriptor describes the transport exposed by one registration.

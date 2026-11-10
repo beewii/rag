@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
-	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 const (

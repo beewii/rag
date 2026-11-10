@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
+	"github.com/beewii/rag/internal/core/auth/domain"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
 )
 
 type logoutAuth struct {

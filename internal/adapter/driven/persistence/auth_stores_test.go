@@ -8,15 +8,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 const testTenantID = "00000000-0000-0000-0000-000000000101"
 
 func unreachablePool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(context.Background(), "postgres://corpus:corpus@127.0.0.1:1/corpus?sslmode=disable")
+	pool, err := pgxpool.New(context.Background(), "postgres://rag:rag@127.0.0.1:1/rag?sslmode=disable")
 	if err != nil {
 		t.Fatalf("create pool: %v", err)
 	}

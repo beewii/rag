@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	core "github.com/beewii/corpus/internal/core/webhook"
+	core "github.com/beewii/rag/internal/core/webhook"
 )
 
 type Sender struct {

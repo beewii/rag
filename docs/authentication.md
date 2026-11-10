@@ -4,7 +4,7 @@ The application is always an OpenID Connect client. Provider identities are
 global and tenant accounts stay tenant-scoped: one principal may be linked to
 several pre-provisioned accounts without weakening row-level security.
 
-`CORPUS_BASE_URL` is the shared public application origin, for example
+`RAG_BASE_URL` is the shared public application origin, for example
 `https://monapp.fr`. It serves ordinary application pages and the provider
 callbacks; no separate `auth.` hostname exists.
 
@@ -24,13 +24,13 @@ http://localhost:8080/oidc/google/callback
 ```
 
 Generic OIDC scopes default to `openid profile email`. The claim named by
-`CORPUS_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` must be an array of strings.
+`RAG_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` must be an array of strings.
 Only the exact value `admin:platform` is interpreted; its absence clears the
 local platform role on the next successful login. Every session reads the
 current principal row, so that revocation also affects existing sessions.
 
 In development only, a verified provider email equal to
-`CORPUS_DEV_PLATFORM_ADMIN_EMAIL` receives `admin:platform`. This bridge does
+`RAG_DEV_PLATFORM_ADMIN_EMAIL` receives `admin:platform`. This bridge does
 not create or join a tenant account.
 
 ## Browser flow
@@ -39,7 +39,7 @@ not create or join a tenant account.
    normalized hostname, an optional tenant ID, a provider ID, and a hash of a
    host-only browser binding.
 2. The browser reaches the invisible `GET /oidc/continue` bridge on
-   `CORPUS_BASE_URL`. It atomically consumes the start token, generates state,
+   `RAG_BASE_URL`. It atomically consumes the start token, generates state,
    nonce, PKCE, and a second host-only browser binding, then immediately
    redirects to the configured provider.
 3. The fixed callback verifies the provider response and resolves the global
@@ -105,14 +105,14 @@ accounts across tenants, never to insert or delete them.
 
 ## Deployment modes
 
-`CORPUS_DEPLOYMENT_MODE` defaults to `standalone` for local development:
+`RAG_DEPLOYMENT_MODE` defaults to `standalone` for local development:
 
 - `standalone` defaults all resources to local ownership and permits an optional
   mTLS provisioning listener for reads before adoption;
 - `managed` requires the mTLS listener and defaults resources to control-plane
   ownership.
 
-`CORPUS_RESOURCE_OWNERSHIP` overrides individual types. Local administration
+`RAG_RESOURCE_OWNERSHIP` overrides individual types. Local administration
 exposes `/platform` to `admin:platform` when any tenancy resource other than
 teams, team memberships and webhook subscriptions is local
 (or the mode is standalone). Each mutation checks its resource ownership;
@@ -216,7 +216,7 @@ Back up the declarations before rollback.
 
 ## OIDC back-channel logout
 
-Register `CORPUS_BASE_URL` plus `/oidc/backchannel-logout` as the generic
+Register `RAG_BASE_URL` plus `/oidc/backchannel-logout` as the generic
 OIDC client's `backchannel_logout_uri`, with
 `backchannel_logout_session_required=false`. The provider must send `sub`;
 `sid` alone is unsupported. Development Google uses

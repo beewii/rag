@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 const testTeam = "00000000-0000-0000-0000-000000000104"

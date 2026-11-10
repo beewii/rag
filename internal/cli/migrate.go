@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
 )
 
 func newMigrateCommand(options Options) *cobra.Command {

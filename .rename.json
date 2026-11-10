@@ -1,7 +1,0 @@
-{
-  "display_name": "Corpus",
-  "module_path": "github.com/beewii/corpus",
-  "binary_slug": "corpus",
-  "env_prefix": "CORPUS_",
-  "postgres_identifier": "corpus"
-}

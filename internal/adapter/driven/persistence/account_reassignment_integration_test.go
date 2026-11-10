@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 func TestMemberEmailChangeRevokesOnlyReassignedAccount(t *testing.T) {
 	f := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	tenants, users := NewTenancyStore(pool), NewUserStore(pool)
 	sessions, handoffs := NewSessionStore(f.store.pool), NewHandoffStore(f.store.pool)
 	service, err := authservice.New(authservice.Dependencies{
@@ -181,7 +181,7 @@ func TestMemberEmailChangeConcurrentWithSignIn(t *testing.T) {
 	for _, status := range []authdomain.AccountStatus{authdomain.AccountActive, authdomain.AccountSuspended} {
 		t.Run(string(status), func(t *testing.T) {
 			f := newPlatformStoreFixture(t)
-			pool := journalPool(t, f, "corpus_provisioner")
+			pool := journalPool(t, f, "rag_provisioner")
 			users := NewUserStore(pool)
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
@@ -212,7 +212,7 @@ func TestMemberEmailChangeConcurrentWithSignIn(t *testing.T) {
 			// Observe contention instead of assuming goroutine scheduling order.
 			for {
 				var waiting bool
-				if err := f.owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename='corpus_provisioner' AND wait_event_type='Lock' AND query LIKE '%INSERT INTO users%')`).Scan(&waiting); err != nil {
+				if err := f.owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename='rag_provisioner' AND wait_event_type='Lock' AND query LIKE '%INSERT INTO users%')`).Scan(&waiting); err != nil {
 					t.Fatal(err)
 				}
 				if waiting {

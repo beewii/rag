@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
-	core "github.com/beewii/corpus/internal/core/webhook"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
+	core "github.com/beewii/rag/internal/core/webhook"
 )
 
 func TestWebhookQueueFencingRotationAndRecovery(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	provisionPool := journalPool(t, f, "corpus_provisioner")
-	workerPool := journalPool(t, f, "corpus_webhook")
+	provisionPool := journalPool(t, f, "rag_provisioner")
+	workerPool := journalPool(t, f, "rag_webhook")
 	subs := core.NewService(NewWebhookStore(provisionPool))
 	worker := NewWebhookStore(workerPool)
 	ctx := t.Context()
@@ -149,7 +149,7 @@ func TestWebhookQueueFencingRotationAndRecovery(t *testing.T) {
 		t.Fatalf("missing history was silent %+v %v", status, err)
 	}
 	// Runtime roles cannot turn delivery into a public data-plane signing oracle.
-	app := journalPool(t, f, "corpus_app")
+	app := journalPool(t, f, "rag_app")
 	for _, query := range []string{`SELECT secrets FROM webhook_subscriptions`, `SELECT body FROM webhook_deliveries`, `SELECT maintain_webhook_history(now(),now(),now(),now())`} {
 		if _, err := app.Exec(ctx, query); err == nil {
 			t.Fatalf("public role allowed %s", query)
@@ -165,8 +165,8 @@ func TestWebhookQueueFencingRotationAndRecovery(t *testing.T) {
 
 func TestWebhookConcurrentClaimsAndExhaustion(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
-	worker := NewWebhookStore(journalPool(t, f, "corpus_webhook"))
+	pool := journalPool(t, f, "rag_provisioner")
+	worker := NewWebhookStore(journalPool(t, f, "rag_webhook"))
 	subs := core.NewService(NewWebhookStore(pool))
 	ctx := t.Context()
 	_, err := subs.Ensure(ctx, core.Subscription{ID: "a0000000-0000-0000-0000-000000000001", URL: "https://receiver.example/hook", Status: "active"}, []string{"whsec_" + base64.StdEncoding.EncodeToString(make([]byte, 32))}, nil)

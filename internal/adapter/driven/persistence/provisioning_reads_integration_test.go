@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 func TestProvisioningReadTimestampsAndCursorKey(t *testing.T) {
 	fixture := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	pool, err := Open(ctx, roleDatabaseURL(t, fixture.databaseURL, "corpus_provisioner", "corpus_provisioner"), 2)
+	pool, err := Open(ctx, roleDatabaseURL(t, fixture.databaseURL, "rag_provisioner", "rag_provisioner"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

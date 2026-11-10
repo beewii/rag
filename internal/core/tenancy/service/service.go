@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/port/driven"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/port/driven"
 )
 
 type Service struct{ store driven.Store }

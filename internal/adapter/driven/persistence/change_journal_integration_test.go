@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 var journalActor = domain.ProvisioningActor{URI: "spiffe://control.example/provisioner", RequestID: "0123456789abcdef0123456789abcdef"}
@@ -30,7 +30,7 @@ func journalPool(t *testing.T, fixture platformStoreFixture, role string) *pgxpo
 
 func TestProvisioningJournalAtomicityAndIdempotence(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	tenants, users := NewTenancyStore(pool), NewUserStore(pool)
 	ctx := t.Context()
 	const tenantID = "90000000-0000-0000-0000-000000000001"
@@ -157,7 +157,7 @@ func TestProvisioningJournalAtomicityAndIdempotence(t *testing.T) {
 
 func TestChangeHorizonWaitsForLowerSequences(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	store := NewTenancyStore(pool)
@@ -250,8 +250,8 @@ func TestChangeHorizonWaitsForLowerSequences(t *testing.T) {
 
 func TestJournalLocalFactsPermissionsRetentionAndRollback(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	provision := journalPool(t, f, "corpus_provisioner")
-	app := journalPool(t, f, "corpus_app")
+	provision := journalPool(t, f, "rag_provisioner")
+	app := journalPool(t, f, "rag_app")
 	ctx := t.Context()
 	created, err := f.store.CreateTenant(ctx, platformdomain.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform", RequestID: journalActor.RequestID}, platformdomain.CreateTenant{Slug: "local", Name: "Local", Domain: "local.example.test", OwnerEmail: "local@example.test"})
 	if err != nil {

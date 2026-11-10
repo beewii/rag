@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
-	webhookcore "github.com/beewii/corpus/internal/core/webhook"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	webhookcore "github.com/beewii/rag/internal/core/webhook"
 )
 
 const maxRequestBody = 1 << 20
@@ -151,7 +151,7 @@ func allowedURISet(values []string) map[string]struct{} {
 	allowed := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		value = strings.TrimSpace(value)
-		if !strings.HasPrefix(strings.ToLower(value), "urn:corpus:") {
+		if !strings.HasPrefix(strings.ToLower(value), "urn:rag:") {
 			allowed[value] = struct{}{}
 		}
 	}

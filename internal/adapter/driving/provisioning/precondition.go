@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 var errInvalidPrecondition = errors.New("invalid If-Match")

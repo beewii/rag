@@ -1,6 +1,6 @@
 # Extension recipes
 
-These recipes describe decisions to make, not premature code. Corpus chooses
+These recipes describe decisions to make, not premature code. RAG chooses
 each one according to its users, risk, and operating model when a slice needs
 it. [Product vision](product-vision.md) records the decisions already made.
 

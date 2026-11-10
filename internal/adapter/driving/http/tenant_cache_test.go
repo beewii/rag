@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 type accountCreatingResolver struct {

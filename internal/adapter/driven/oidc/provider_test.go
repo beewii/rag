@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	testClientID = "corpus-test"
+	testClientID = "rag-test"
 	testSubject  = "subject-1"
 	testKeyID    = "test-key"
 )

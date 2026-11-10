@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/beewii/corpus/internal/core/accessmail/domain"
-	"github.com/beewii/corpus/internal/core/accessmail/port/driven"
+	"github.com/beewii/rag/internal/core/accessmail/domain"
+	"github.com/beewii/rag/internal/core/accessmail/port/driven"
 )
 
 type AccessEmailStore struct{ pool *pgxpool.Pool }

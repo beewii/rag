@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
-	tenancyservice "github.com/beewii/corpus/internal/core/tenancy/service"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	tenancyservice "github.com/beewii/rag/internal/core/tenancy/service"
 )
 
 const (

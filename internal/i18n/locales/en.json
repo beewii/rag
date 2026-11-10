@@ -37,8 +37,6 @@
   "organization.manage_members": "Manage members",
   "organization.manage_teams": "Manage teams",
   "setup.label": "Application setup",
-  "setup.rename.title": "Rename the repository",
-  "setup.rename.description": "Prompts for the application identity and updates the module, configuration, binary, and command directory.",
   "setup.install.title": "Install dependencies",
   "setup.install.description": "Creates the local environment file and installs the pinned Go and Node dependencies.",
   "setup.verify.title": "Verify the baseline",

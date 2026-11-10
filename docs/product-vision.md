@@ -2,42 +2,42 @@
 
 ## Purpose
 
-Corpus is the document knowledge service of the BeeWii ecosystem. It works on
+RAG is the document knowledge service of the BeeWii ecosystem. It works on
 documents that stay in external storage systems and document applications. It
 is not a document management system and never becomes a new file repository.
 
 An organization connects its sources, keeps a document catalog up to date,
 indexes the content that retrieval needs, and organizes documents into
-collections that carry access. Corpus finds and returns passages; it never
+collections that carry access. RAG finds and returns passages; it never
 generates an answer. Retrieval-augmented generation happens in Chat: when a
-prompt is linked to a collection, Chat asks Corpus for the passages that
+prompt is linked to a collection, Chat asks RAG for the passages that
 member may read, then sends the augmented prompt to a model.
 
 ## Guiding principles
 
 - External sources remain the reference for files.
-- Corpus keeps only the metadata and derived indexes that search and retrieval
+- RAG keeps only the metadata and derived indexes that search and retrieval
   need.
 - Every result is controlled within the tenant, the organization, and the
   access actually granted to the person asking.
 
 ## Place in the ecosystem
 
-Corpus runs beside the other BeeWii applications:
+RAG runs beside the other BeeWii applications:
 
 - **Console** is the out-of-band control plane. Over App Covenant and mutual
   TLS, it provisions tenants, domains, organizations, members, memberships, and
-  teams in Corpus, and writes the service bindings that tell each application
+  teams in RAG, and writes the service bindings that tell each application
   where a tenant reaches another one. It never sees a document or a passage.
-  Corpus keeps serving the state already provisioned while Console is down.
-- **Chat** holds conversations. It reaches Corpus through a chat-to-corpus
+  RAG keeps serving the state already provisioned while Console is down.
+- **Chat** holds conversations. It reaches RAG through a chat-to-rag
   service binding and calls it with the signed-in member's delegated access
-  token, issued by the shared identity provider for the `corpus` audience.
-  Corpus applies that member's tenant, organization, and collection access.
-- **Xolo** is the model gateway. Corpus obtains embeddings from Xolo's
-  embedding models through a corpus-to-xolo service binding.
+  token, issued by the shared identity provider for the `rag` audience.
+  RAG applies that member's tenant, organization, and collection access.
+- **Xolo** is the model gateway. RAG obtains embeddings from Xolo's
+  embedding models through a rag-to-xolo service binding.
 
-A binding is a link, never a credential. Corpus still enforces its own tenant,
+A binding is a link, never a credential. RAG still enforces its own tenant,
 domain, member, and collection rules on every call.
 
 ## Capabilities targeted by the MVP
@@ -62,13 +62,13 @@ domain, member, and collection rules on every call.
 ### Indexing
 
 - Extract usable content, including through OCR when needed, then produce and
-  store embeddings and search indexes inside Corpus. Embeddings come from
+  store embeddings and search indexes inside RAG. Embeddings come from
   Xolo, behind a port that keeps the domain independent of the gateway.
 - Reindex independently of any source change when the extraction pipeline, the
   chunking, or the embedding model changes.
 - Identify and version indexing profiles, and let indexes coexist when needed.
 
-### Search in Corpus
+### Search in RAG
 
 - People search the catalog by name, path, type, source, collection, and
   dates, and by keywords in the extracted text, with snippets.
@@ -97,15 +97,15 @@ domain, member, and collection rules on every call.
 - An authenticated API returns retrieval results traceable to their source
   documents, and an MCP server exposes the same capabilities.
 - Both authenticate the member with the delegated access token for the
-  `corpus` audience. In the MVP, Chat is their only consumer and Corpus issues
+  `rag` audience. In the MVP, Chat is their only consumer and RAG issues
   no API key of its own; tokens for external agents are a later extension.
 - Both go through the same core services and authorization checks as the web
   interface. No access protocol can bypass collection access lists.
 
 ## Document handling constraint
 
-Corpus never keeps a durable local copy of source files. Documents stay in
-their original storage or application; Corpus never imports them into a file
+RAG never keeps a durable local copy of source files. Documents stay in
+their original storage or application; RAG never imports them into a file
 store of its own.
 
 Extraction, OCR, and embedding still need the bytes or text of a document. The
@@ -145,8 +145,8 @@ default inherited from a library.
 ## Fit with the existing foundation
 
 - Members, memberships, and teams come from Console; in managed mode they are
-  read-only in Corpus. Sources, collections, and their access grants are local
-  to Corpus.
+  read-only in RAG. Sources, collections, and their access grants are local
+  to RAG.
 - Sources, catalog entries, indexes, and collections are organization data:
   they carry `tenant_id` and `organization_id` and run under forced RLS. A
   tenant role never opens them, as for any organization content.
@@ -165,7 +165,7 @@ embeddings obtained through Xolo, collections, member and team access, catalog
 and keyword search, retrieval for Chat, and the API and MCP authenticated by
 the member's delegated token.
 
-Not Corpus's role: generating answers, the conversation interface, and storing
+Not RAG's role: generating answers, the conversation interface, and storing
 conversations. Chat owns them.
 
 Planned extensions, not required to validate the MVP: further connectors, full
@@ -175,9 +175,9 @@ agents, several search infrastructures, and complex distributed orchestration.
 ## MVP outcome
 
 The MVP is reached when an organization can connect an S3 or SMB source, see
-its document catalog stay up to date, find documents through Corpus search,
+its document catalog stay up to date, find documents through RAG search,
 administer access through collections, members, and teams, and get answers in
-Chat to a prompt linked to a collection, built from the passages Corpus returns
+Chat to a prompt linked to a collection, built from the passages RAG returns
 for that member, without durable retention of original files.
 
 ## Open decisions
@@ -188,7 +188,7 @@ for that member, without durable retention of original files.
   originals; any stricter guarantee must be confirmed before it becomes a
   contractual commitment.
 - Background indexing calls Xolo without a member's token. The service
-  identity Corpus uses for those calls, and how Xolo accounts for them, is not
+  identity RAG uses for those calls, and how Xolo accounts for them, is not
   decided yet.
 - The supported document formats and the retention policy for derived text are
   established from the actual capabilities of the chosen components and real

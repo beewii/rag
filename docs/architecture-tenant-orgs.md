@@ -32,7 +32,7 @@ does not use this bootstrap behavior.
 
 ## Host and session rules
 
-`CORPUS_BASE_URL`, such as `https://monapp.fr`, is both the shared application
+`RAG_BASE_URL`, such as `https://monapp.fr`, is both the shared application
 origin and the only production OIDC callback origin. Active rows in
 `tenant_domains` identify additional tenant hosts. Unknown, malformed,
 suspended-domain, and suspended-tenant hosts return the same 404.
@@ -81,8 +81,8 @@ under forced RLS; with a tenant context the owner stays scoped to it.
 
 ## Deployment ownership
 
-`CORPUS_DEPLOYMENT_MODE` supplies ownership defaults: standalone is local,
-managed is control-plane owned. `CORPUS_RESOURCE_OWNERSHIP` overrides each
+`RAG_DEPLOYMENT_MODE` supplies ownership defaults: standalone is local,
+managed is control-plane owned. `RAG_RESOURCE_OWNERSHIP` overrides each
 resource type. Standalone can open the mTLS listener for reads before adoption;
 managed and any explicit control-plane ownership require it. Public mutations
 accept only local ownership, provisioning mutations only control-plane ownership.
@@ -111,7 +111,7 @@ owner signs in with the verified invited email, creates organizations in
 Organization roles can be assigned before first login.
 
 The email is informational and contains only a link to
-`CORPUS_BASE_URL/sign-in`; there is no invitation token. `first_login_at`
+`RAG_BASE_URL/sign-in`; there is no invitation token. `first_login_at`
 distinguishes invited from accepted accounts.
 
 ## Migration boundary

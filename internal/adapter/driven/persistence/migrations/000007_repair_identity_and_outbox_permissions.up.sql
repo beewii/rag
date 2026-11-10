@@ -2,4 +2,4 @@
 -- identity table, and allow the data-plane worker to enforce outbox retention.
 ALTER TABLE external_identities ALTER COLUMN id SET DEFAULT gen_random_uuid();
 
-GRANT DELETE ON access_email_outbox TO corpus_app;
+GRANT DELETE ON access_email_outbox TO rag_app;

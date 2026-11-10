@@ -14,7 +14,7 @@ func newVersionCommand(options Options) *cobra.Command {
 		RunE: func(_ *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintf(
 				options.Out,
-				"corpus %s (commit %s, built %s)\n",
+				"rag %s (commit %s, built %s)\n",
 				valueOrUnknown(options.Build.Version),
 				valueOrUnknown(options.Build.Commit),
 				valueOrUnknown(options.Build.Date),

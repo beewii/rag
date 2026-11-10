@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence/migrations"
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/adapter/driven/persistence/migrations"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 func TestProvisionedIdentityBindingAndConflicts(t *testing.T) {
 	f := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	users, tenants, reads := NewUserStore(pool), NewTenancyStore(pool), NewProvisioningReadStore(pool)
 	const tenantID = "95000000-0000-0000-0000-000000000001"
 	const otherTenantID = "95000000-0000-0000-0000-000000000002"
@@ -158,7 +158,7 @@ func TestProvisionedIdentityMigrationBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	const tenantID = "98000000-0000-0000-0000-000000000001"
 	const memberID = "98000000-0000-0000-0000-000000000002"
 	if _, err := NewTenancyStore(pool).EnsureTenant(ctx, journalActor, domain.Tenant{ID: tenantID, Slug: "migration-identity", Name: "Migration", Status: domain.StatusActive}, nil); err != nil {
@@ -208,7 +208,7 @@ func TestProvisionedIdentityMigrationBoundaries(t *testing.T) {
 
 func TestVerifiedEmailChangeCannotAttachSecondAccountInTenant(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	ctx := t.Context()
 	const tenantID = "99000000-0000-0000-0000-000000000001"
 	if _, err := NewTenancyStore(pool).EnsureTenant(ctx, journalActor, domain.Tenant{ID: tenantID, Slug: "email-uniqueness", Name: "Email", Status: domain.StatusActive}, nil); err != nil {
@@ -234,7 +234,7 @@ func TestVerifiedEmailChangeCannotAttachSecondAccountInTenant(t *testing.T) {
 
 func TestConcurrentProvisioningOfOneIdentity(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	users := NewUserStore(pool)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

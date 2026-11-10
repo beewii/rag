@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const ProvisioningCLIActor = "urn:corpus:cli:provision"
+const ProvisioningCLIActor = "urn:rag:cli:provision"
 
 // ProvisioningActor identifies a control-plane writer independently of accounts.
 type ProvisioningActor struct {

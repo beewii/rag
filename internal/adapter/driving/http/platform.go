@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
 )
 
 type platformManager interface {

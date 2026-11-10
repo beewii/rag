@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 func TestOwnerGuardsSerializeProvisioningAndConsole(t *testing.T) {
@@ -28,12 +28,12 @@ func TestOwnerGuardsSerializeProvisioningAndConsole(t *testing.T) {
 		parsed.RawQuery = query.Encode()
 		return parsed.String()
 	}
-	provision, err := Open(t.Context(), connection("corpus_provisioner"), 2)
+	provision, err := Open(t.Context(), connection("rag_provisioner"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer provision.Close()
-	app, err := Open(t.Context(), connection("corpus_app"), 2)
+	app, err := Open(t.Context(), connection("rag_app"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

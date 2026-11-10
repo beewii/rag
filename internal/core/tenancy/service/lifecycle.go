@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 // Deletion describes an immutable removal request and its export acknowledgement.

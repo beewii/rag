@@ -13,8 +13,8 @@ import (
 	coreoidc "github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/auth/port/driven"
+	"github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/port/driven"
 )
 
 // Config carries everything the relying party needs. Endpoints are never

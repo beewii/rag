@@ -34,6 +34,6 @@ BEGIN
       AND t.disabled_at IS NULL;
 END
 $$;
-ALTER FUNCTION resolve_active_principal_account(uuid, uuid) OWNER TO corpus;
+ALTER FUNCTION resolve_active_principal_account(uuid, uuid) OWNER TO rag;
 REVOKE ALL ON FUNCTION resolve_active_principal_account(uuid, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION resolve_active_principal_account(uuid, uuid) TO corpus_app;
+GRANT EXECUTE ON FUNCTION resolve_active_principal_account(uuid, uuid) TO rag_app;

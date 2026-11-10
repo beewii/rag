@@ -6,7 +6,7 @@
 // version exposed by the provisioning manifest. The composition root also
 // loads the persistent provisioning cursor key and feed UUID, and injects both
 // resource and change read services into the managed listener.
-// provision ensure supplies the reserved urn:corpus:cli:provision actor and one
+// provision ensure supplies the reserved urn:rag:cli:provision actor and one
 // generated request ID for all of its resource writes.
 // The worker always drains access emails and performs their maintenance. When
 // subscriptions are control-plane owned it also runs HTTPS webhook delivery

@@ -9,10 +9,10 @@ This guide targets durable effects such as sending an invitation or producing
 an export. A goroutine started by the HTTP server is not suitable: a process
 shutdown can lose the work with no recovery path.
 
-## Corpus deferred work
+## RAG deferred work
 
 Source synchronization and content indexing are the first deferred work
-Corpus expects. Whatever engine is chosen for them, they must be resumable,
+RAG expects. Whatever engine is chosen for them, they must be resumable,
 idempotent, and observable. Each task carries its tenant and organization and
 runs under the same isolation as the data it touches. An unreachable source
 records a failed or unavailable state and never deletes its catalog. A
@@ -215,7 +215,7 @@ minimal, and the domain stays unchanged if the engine evolves.
 Standalone mode includes the first concrete PostgreSQL job,
 `access_email.send.v1`. Tenant creation and `POST /admin/accounts` insert an
 identifier-only outbox row in the same transaction as the account. The
-separate `corpus worker` process claims one ready row with `FOR UPDATE SKIP
+separate `rag worker` process claims one ready row with `FOR UPDATE SKIP
 LOCKED`, commits its lease before SMTP, retries with bounded exponential delay,
 and marks the row permanently failed at the configured attempt limit. A stable
 SMTP `Message-ID` makes redelivery recognizable; SMTP is still an at-least-once
@@ -230,13 +230,13 @@ messages because its control plane owns onboarding email.
 
 ## Included managed webhook worker
 
-In every mode `corpus worker` runs access-email delivery and retention through
+In every mode `rag worker` runs access-email delivery and retention through
 the data-plane connection. This drains mail queued before adoption and mail
 from locally owned member creation. Keep SMTP configured until that work has
 settled; provisioning writes do not enqueue mail.
 
 When `webhook_subscription` is owned by `control_plane`, the same process also
-runs the concrete webhook loop with `corpus_webhook`, a fourth database
+runs the concrete webhook loop with `rag_webhook`, a fourth database
 identity. The loops have separate connections and coordinated cancellation.
 When subscriptions are locally owned, startup refuses residual subscriptions;
 stop every server and worker and use `provision detach --discard-webhooks`
@@ -275,7 +275,7 @@ or webhook deliveries. An outage delays purge, not revocation or replay checks.
 In both modes, the worker also runs the concrete purge loop through the dedicated
 webhook database identity. It processes at most 100 due keys per poll, in separate
 transactions, and requires both expiry and a recorded export acknowledgement.
-It starts immediately and polls every `CORPUS_PURGE_POLL_INTERVAL` (1m). Errors
+It starts immediately and polls every `RAG_PURGE_POLL_INTERVAL` (1m). Errors
 leave that scope queued and do not roll back other successful scopes. The shared
 worker lifecycle cancels email, webhook and purge loops together. See
 [Resource lifecycle](resource-lifecycle.md) for permissions, retry, observability

@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/accessmail/domain"
+	"github.com/beewii/rag/internal/core/accessmail/domain"
 )
 
 type Store interface {

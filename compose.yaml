@@ -1,12 +1,12 @@
-name: corpus
+name: rag
 
 services:
   postgres:
     image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-corpus}
-      POSTGRES_USER: ${POSTGRES_USER:-corpus}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-corpus}
+      POSTGRES_DB: ${POSTGRES_DB:-rag}
+      POSTGRES_USER: ${POSTGRES_USER:-rag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -24,9 +24,9 @@ services:
     image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
     profiles: ["test"]
     environment:
-      POSTGRES_DB: corpus
-      POSTGRES_USER: corpus
-      POSTGRES_PASSWORD: corpus
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: rag
     ports:
       - "${POSTGRES_TEST_PORT:-55439}:5432"
     volumes:
@@ -34,7 +34,7 @@ services:
         target: /var/lib/postgresql
       - ./scripts/postgres/ensure-roles.dev.sql:/docker-entrypoint-initdb.d/010-ensure-roles.dev.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U corpus -d corpus"]
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
       interval: 1s
       timeout: 3s
       retries: 30
@@ -43,7 +43,7 @@ services:
     image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
     profiles: ["test"]
     environment:
-      POSTGRES_DB: corpus
+      POSTGRES_DB: rag
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
@@ -55,7 +55,7 @@ services:
       - ./scripts/postgres/ensure-roles.dev.sql:/docker-entrypoint-initdb.d/010-ensure-roles.dev.sql:ro
     healthcheck:
       # TCP only: the init server listens on the socket until the scripts ran.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U corpus -d corpus"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rag -d rag"]
       interval: 1s
       timeout: 3s
       retries: 30

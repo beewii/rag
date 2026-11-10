@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 // tenantCacheMaxEntries bounds the memory an unauthenticated caller can make

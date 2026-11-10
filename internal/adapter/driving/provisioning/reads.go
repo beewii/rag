@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 type provisioningReader interface {

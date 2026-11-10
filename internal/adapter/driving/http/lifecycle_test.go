@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/beewii/corpus/internal/core/platform/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	platform "github.com/beewii/rag/internal/core/platform/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 func TestDeletedResourcesHideMutationsInDocumentsAndFragments(t *testing.T) {

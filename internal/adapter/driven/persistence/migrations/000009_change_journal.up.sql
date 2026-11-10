@@ -14,11 +14,11 @@ ALTER TABLE platform_events
     ADD COLUMN request_id text NOT NULL DEFAULT replace(gen_random_uuid()::text, '-', ''),
     ADD COLUMN sequence bigint UNIQUE,
     ADD CONSTRAINT platform_events_request_id_check CHECK (request_id ~ '^[0-9a-f]{32}$');
-REVOKE INSERT ON tenancy_events FROM corpus_app;
+REVOKE INSERT ON tenancy_events FROM rag_app;
 GRANT INSERT (tenant_id, actor_user_id, action, subject_type, subject_id, request_id)
-    ON tenancy_events TO corpus_app;
+    ON tenancy_events TO rag_app;
 GRANT INSERT (tenant_id, actor_uri, request_id, action, subject_type, subject_id)
-    ON tenancy_events TO corpus_provisioner;
+    ON tenancy_events TO rag_provisioner;
 
 -- CACHE 1 is essential: a backend must never allocate a cached lower value
 -- after the publisher has advanced past it. Neither application role owns it.
@@ -41,8 +41,8 @@ CREATE TABLE change_publication_state (
 );
 INSERT INTO change_publication_state DEFAULT VALUES;
 REVOKE ALL ON change_publication, change_publication_state, change_event_sequence
-    FROM PUBLIC, corpus_app, corpus_provisioner;
-GRANT SELECT ON change_publication, change_publication_state TO corpus_provisioner;
+    FROM PUBLIC, rag_app, rag_provisioner;
+GRANT SELECT ON change_publication, change_publication_state TO rag_provisioner;
 
 CREATE FUNCTION sequence_change_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
@@ -138,7 +138,7 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION refresh_change_horizon() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION refresh_change_horizon() TO corpus_provisioner;
+GRANT EXECUTE ON FUNCTION refresh_change_horizon() TO rag_provisioner;
 
 -- Operator-only retention until the managed worker is introduced. Cutoffs are
 -- deployment policy, not hard-coded durations. Never prune through an in-flight
@@ -169,4 +169,4 @@ BEGIN
     DELETE FROM public.platform_events WHERE occurred_at < audit_before AND (sequence IS NULL OR sequence <= safe);
 END
 $$;
-REVOKE ALL ON FUNCTION prune_change_history(timestamptz, timestamptz) FROM PUBLIC, corpus_app, corpus_provisioner;
+REVOKE ALL ON FUNCTION prune_change_history(timestamptz, timestamptz) FROM PUBLIC, rag_app, rag_provisioner;

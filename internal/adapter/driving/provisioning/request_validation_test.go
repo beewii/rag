@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 )
 
 func TestProvisioningRequestIDSelectionAndLogCorrelation(t *testing.T) {

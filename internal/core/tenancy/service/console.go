@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 type accountCreator interface {

@@ -3,7 +3,7 @@ SHELL := /bin/bash
 GOCACHE ?= $(CURDIR)/.tmp/go-build
 STATICCHECK_CACHE ?= $(CURDIR)/.tmp/staticcheck
 GO := env GOCACHE=$(GOCACHE) go
-BINARY := bin/corpus
+BINARY := bin/rag
 TEMPL := tools/templ/bin/templ
 SHADCN_TEMPL := tools/shadcn-templ/bin/shadcn-templ
 MODD := tools/modd/bin/modd
@@ -18,11 +18,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools dev up down roles run-with-env generate assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify rename
-
-rename:
-	@test -z "$(strip $(MODULE))" || { echo "make rename no longer accepts MODULE; run it without arguments"; exit 1; }
-	./scripts/rename.sh
+.PHONY: setup tools dev up down roles run-with-env generate assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
 
 setup: .env
 	$(GO) mod download
@@ -59,7 +55,7 @@ dev: $(MODD)
 	$(MAKE) generate
 	$(MAKE) up
 	$(MAKE) roles
-	$(MAKE) run-with-env CMD="go run ./cmd/corpus migrate up"
+	$(MAKE) run-with-env CMD="go run ./cmd/rag migrate up"
 	$(MAKE) run-with-env CMD="$(CURDIR)/$(MODD)"
 
 up:
@@ -117,8 +113,8 @@ test-integration:
 	test_port="$${POSTGRES_TEST_PORT:-55439}"; \
 	restricted_port="$$(docker compose --profile test port postgres-restricted-test 5432)"; \
 	restricted_port="$${restricted_port##*:}"; \
-	CORPUS_TEST_DATABASE_URL="postgres://corpus:corpus@localhost:$${test_port}/corpus?sslmode=disable" \
-	CORPUS_TEST_RESTRICTED_DATABASE_URL="postgres://corpus:corpus@localhost:$${restricted_port}/corpus?sslmode=disable" \
+	RAG_TEST_DATABASE_URL="postgres://rag:rag@localhost:$${test_port}/rag?sslmode=disable" \
+	RAG_TEST_RESTRICTED_DATABASE_URL="postgres://rag:rag@localhost:$${restricted_port}/rag?sslmode=disable" \
 		$(GO) test -count=1 -tags=integration ./internal/adapter/driven/persistence
 
 COVENANT_DIR ?= ../app-covenant
@@ -131,14 +127,14 @@ build: assets generate
 
 build-server:
 	mkdir -p $(dir $(BINARY))
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/corpus
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/rag
 
 docker-build:
 	docker build \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT=$(COMMIT) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
-		-t corpus:local .
+		-t rag:local .
 
 verify: assets generate fmt vet lint architecture vuln test test-integration
 	$(MAKE) build-server

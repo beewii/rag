@@ -4,23 +4,23 @@
 -- applying migrations 000004 and 000011. See the deployment section of README.md.
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_app') THEN
-        CREATE ROLE corpus_app LOGIN PASSWORD 'corpus_app' NOBYPASSRLS;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_app') THEN
+        CREATE ROLE rag_app LOGIN PASSWORD 'rag_app' NOBYPASSRLS;
     ELSE
-        ALTER ROLE corpus_app LOGIN PASSWORD 'corpus_app' NOBYPASSRLS;
+        ALTER ROLE rag_app LOGIN PASSWORD 'rag_app' NOBYPASSRLS;
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_provisioner') THEN
-        CREATE ROLE corpus_provisioner LOGIN PASSWORD 'corpus_provisioner' NOBYPASSRLS;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_provisioner') THEN
+        CREATE ROLE rag_provisioner LOGIN PASSWORD 'rag_provisioner' NOBYPASSRLS;
     ELSE
-        ALTER ROLE corpus_provisioner LOGIN PASSWORD 'corpus_provisioner' NOBYPASSRLS;
+        ALTER ROLE rag_provisioner LOGIN PASSWORD 'rag_provisioner' NOBYPASSRLS;
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_webhook') THEN
-        CREATE ROLE corpus_webhook LOGIN PASSWORD 'corpus_webhook' NOBYPASSRLS;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_webhook') THEN
+        CREATE ROLE rag_webhook LOGIN PASSWORD 'rag_webhook' NOBYPASSRLS;
     ELSE
-        ALTER ROLE corpus_webhook LOGIN PASSWORD 'corpus_webhook' NOBYPASSRLS;
+        ALTER ROLE rag_webhook LOGIN PASSWORD 'rag_webhook' NOBYPASSRLS;
     END IF;
-    ALTER ROLE corpus NOBYPASSRLS;
+    ALTER ROLE rag NOBYPASSRLS;
 END $$;
 
-SELECT format('GRANT CONNECT ON DATABASE %I TO corpus_app, corpus_provisioner, corpus_webhook', current_database()) \gexec
-GRANT USAGE ON SCHEMA public TO corpus_app, corpus_provisioner, corpus_webhook;
+SELECT format('GRANT CONNECT ON DATABASE %I TO rag_app, rag_provisioner, rag_webhook', current_database()) \gexec
+GRANT USAGE ON SCHEMA public TO rag_app, rag_provisioner, rag_webhook;

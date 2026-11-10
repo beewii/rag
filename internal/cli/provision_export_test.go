@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/beewii/corpus/internal/config"
+	"github.com/beewii/rag/internal/config"
 )
 
 func TestPrivateExportCompletionAndFailure(t *testing.T) {

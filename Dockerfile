@@ -40,13 +40,13 @@ ARG BUILD_DATE=unknown
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -trimpath \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
-    -o /out/corpus \
-    ./cmd/corpus
+    -o /out/rag \
+    ./cmd/rag
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 
-COPY --from=build /out/corpus /corpus
+COPY --from=build /out/rag /rag
 EXPOSE 8080 8443
 USER nonroot:nonroot
-ENTRYPOINT ["/corpus"]
+ENTRYPOINT ["/rag"]
 CMD ["serve"]

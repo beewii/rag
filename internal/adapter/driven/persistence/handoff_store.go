@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/auth/port/driven"
+	"github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/port/driven"
 )
 
 type HandoffStore struct{ pool *pgxpool.Pool }

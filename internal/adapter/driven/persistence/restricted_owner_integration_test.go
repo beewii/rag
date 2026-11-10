@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	platformdomain "github.com/beewii/corpus/internal/core/platform/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
 )
 
 // The restricted cluster runs migrations as a NOSUPERUSER NOBYPASSRLS owner,
 // so forced RLS binds the owner-run principal functions as in production.
 func TestRestrictedOwnerResolvesPrincipalsAcrossTenants(t *testing.T) {
-	databaseURL := os.Getenv("CORPUS_TEST_RESTRICTED_DATABASE_URL")
+	databaseURL := os.Getenv("RAG_TEST_RESTRICTED_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("CORPUS_TEST_RESTRICTED_DATABASE_URL is not set")
+		t.Skip("RAG_TEST_RESTRICTED_DATABASE_URL is not set")
 	}
 	fixture := newPlatformStoreFixtureAt(t, databaseURL)
 	ctx := t.Context()
@@ -66,7 +66,7 @@ func TestRestrictedOwnerResolvesPrincipalsAcrossTenants(t *testing.T) {
 		t.Fatalf("member accesses=%+v, want accounts in %s and %s", accesses, tenantA, tenantB)
 	}
 
-	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_app", "corpus_app"), 2)
+	appPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "rag_app", "rag_app"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRestrictedOwnerResolvesPrincipalsAcrossTenants(t *testing.T) {
 		}
 	}
 
-	webhookPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "corpus_webhook", "corpus_webhook"), 2)
+	webhookPool, err := Open(ctx, roleDatabaseURL(t, databaseURL, "rag_webhook", "rag_webhook"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestRestrictedOwnerResolvesPrincipalsAcrossTenants(t *testing.T) {
 	}
 	assertOrphanPurgeKeptLinkedPrincipal(t, owner, member.ID, orphan, tenantA, tenantB)
 
-	for role, want := range map[string]string{"corpus_app": "", "corpus_provisioner": "", "corpus_webhook": "42501"} {
+	for role, want := range map[string]string{"rag_app": "", "rag_provisioner": "", "rag_webhook": "42501"} {
 		db := openRoleDB(t, databaseURL, role, role)
 		var visible int
 		err := db.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&visible)
@@ -132,8 +132,8 @@ func TestRestrictedOwnerResolvesPrincipalsAcrossTenants(t *testing.T) {
 		}
 		_ = db.Close()
 		var inherits bool
-		if err := owner.QueryRowContext(ctx, `SELECT pg_has_role($1, 'corpus', 'USAGE')`, role).Scan(&inherits); err != nil || inherits {
-			t.Errorf("%s has corpus privileges=%t err=%v", role, inherits, err)
+		if err := owner.QueryRowContext(ctx, `SELECT pg_has_role($1, 'rag', 'USAGE')`, role).Scan(&inherits); err != nil || inherits {
+			t.Errorf("%s has rag privileges=%t err=%v", role, inherits, err)
 		}
 	}
 
@@ -161,9 +161,9 @@ func TestRestrictedOwnerResolvesPrincipalsAcrossTenants(t *testing.T) {
 	}
 	_ = tx.Rollback()
 
-	provisioner := openRoleDB(t, databaseURL, "corpus_provisioner", "corpus_provisioner")
+	provisioner := openRoleDB(t, databaseURL, "rag_provisioner", "rag_provisioner")
 	defer provisioner.Close()
-	_, err = provisioner.ExecContext(ctx, `SELECT schedule_resource_deletion('member', $1, $2, 'urn:corpus:test', '0123456789abcdef0123456789abcdef', 3600)`,
+	_, err = provisioner.ExecContext(ctx, `SELECT schedule_resource_deletion('member', $1, $2, 'urn:rag:test', '0123456789abcdef0123456789abcdef', 3600)`,
 		tenantA, userByTenant[tenantB])
 	if !pgCode(err, "P7504") {
 		t.Fatalf("schedule foreign member deletion err=%v, want resource not found", err)

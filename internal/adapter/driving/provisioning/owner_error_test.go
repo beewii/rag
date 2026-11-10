@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 func TestProvisioningLastOwnerErrorsSurviveWrapping(t *testing.T) {

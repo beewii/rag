@@ -151,14 +151,14 @@ jobs:
         with:
           context: .
           load: true
-          tags: corpus:local
+          tags: rag:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan production image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: corpus:local
+          image-ref: rag:local
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -168,14 +168,14 @@ jobs:
       - name: Generate image SBOM
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: corpus:local
+          image-ref: rag:local
           format: cyclonedx
-          output: corpus.sbom.cdx.json
+          output: rag.sbom.cdx.json
           skip-setup-trivy: true
 
       - name: Upload image SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: corpus-sbom-${{ github.sha }}
-          path: corpus.sbom.cdx.json
+          name: rag-sbom-${{ github.sha }}
+          path: rag.sbom.cdx.json
           retention-days: 30

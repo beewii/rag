@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/domain"
 )
 
 func (s *Service) BackChannelLogout(ctx context.Context, providerID, raw string) error {

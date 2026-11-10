@@ -4,13 +4,13 @@
 
 `GET /v1/manifest` keeps the exact three-field App Covenant
 `0.1.0-draft.3` response. That draft disallows additional fields. A `Link` header
-points to `GET /v1/manifest?profile=corpus-v1`, the application's full discovery
+points to `GET /v1/manifest?profile=rag-v1`, the application's full discovery
 profile. Both use the same mTLS allowlist, URI rate budget, request IDs and
 `Cache-Control: no-store`. Unknown, duplicate or malformed query parameters
 return `400 invalid_parameter`; HEAD is not supported.
 
 The full profile is an application extension, not a new App Covenant version or
-certification. Consumers must explicitly support `corpus-v1` before selecting
+certification. Consumers must explicitly support `rag-v1` before selecting
 it. Incompatible discovery changes require another profile name. The minimal
 response remains suitable for the independent `provisioning` harness.
 
@@ -19,7 +19,7 @@ The full response contains:
 | Field | Meaning |
 | --- | --- |
 | `name`, `version`, `contract_version` | Same identity as the minimal response |
-| `profile` | `corpus-v1` |
+| `profile` | `rag-v1` |
 | `commit` | Injected build commit, or `unknown` |
 | `resources` | Registered resource descriptors, ordered by type |
 | `event_types` | Sorted, unique union of the resource event types |

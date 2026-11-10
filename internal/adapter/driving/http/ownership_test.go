@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 )
 
 func TestMixedOwnershipControlsRoutesAndBothViewShapes(t *testing.T) {

@@ -4,8 +4,8 @@ umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 covenant=$(cd "${1:-$root/../app-covenant}" && pwd)
 test -f "$covenant/go.mod"
-work=$(mktemp -d /tmp/corpus-contract.XXXXXX)
-project="corpus-contract-$(basename "$work" | tr '[:upper:].' '[:lower:]-')"
+work=$(mktemp -d /tmp/rag-contract.XXXXXX)
+project="rag-contract-$(basename "$work" | tr '[:upper:].' '[:lower:]-')"
 server_pid=
 test_pid=
 cleanup() {
@@ -35,27 +35,27 @@ for kind in server client; do
     if [[ "$kind" == server ]]; then
         printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$work/extensions"
     else
-        printf 'subjectAltName=URI:spiffe://corpus/contract-test\nextendedKeyUsage=clientAuth\n' > "$work/extensions"
+        printf 'subjectAltName=URI:spiffe://rag/contract-test\nextendedKeyUsage=clientAuth\n' > "$work/extensions"
     fi
     openssl x509 -req -in "$work/$kind.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -out "$work/$kind.pem" -days 1 -extfile "$work/extensions" >/dev/null 2>&1
 done
 (cd "$covenant" && GOCACHE="$root/.tmp/go-build" go build -o "$work/provisioning-conformance" ./cmd/provisioning-conformance)
 cd "$root"
-GOCACHE="$root/.tmp/go-build" go build -ldflags "-X main.version=contract-fixture" -o "$work/corpus" ./cmd/corpus
+GOCACHE="$root/.tmp/go-build" go build -ldflags "-X main.version=contract-fixture" -o "$work/rag" ./cmd/rag
 # Avoid inherited application credentials and provider settings in this fixture.
-while IFS='=' read -r name _; do [[ "$name" != CORPUS_* ]] || unset "$name"; done < <(env)
-export CORPUS_ENVIRONMENT=development CORPUS_DEPLOYMENT_MODE=managed
-export CORPUS_HTTP_ADDRESS=127.0.0.1:0 CORPUS_PROVISIONING_HTTP_ADDRESS=127.0.0.1:0
-export CORPUS_BASE_URL=http://reserved.localhost:8080
-export CORPUS_DATABASE_URL="postgres://corpus_app:corpus_app@127.0.0.1:$port/corpus?sslmode=disable"
-export CORPUS_DATABASE_MIGRATION_URL="postgres://corpus:corpus@127.0.0.1:$port/corpus?sslmode=disable"
-export CORPUS_WEBHOOK_DATABASE_URL="postgres://corpus_webhook:corpus_webhook@127.0.0.1:$port/corpus?sslmode=disable"
-export CORPUS_PROVISIONING_DATABASE_URL="postgres://corpus_provisioner:corpus_provisioner@127.0.0.1:$port/corpus?sslmode=disable"
-export CORPUS_PROVISIONING_TLS_CERT_FILE="$work/server.pem" CORPUS_PROVISIONING_TLS_KEY_FILE="$work/server.key"
-export CORPUS_PROVISIONING_CLIENT_CA_FILE="$work/ca.pem" CORPUS_PROVISIONING_ALLOWED_CLIENT_URI_SANS=spiffe://corpus/contract-test,spiffe://corpus/contract-rate
+while IFS='=' read -r name _; do [[ "$name" != RAG_* ]] || unset "$name"; done < <(env)
+export RAG_ENVIRONMENT=development RAG_DEPLOYMENT_MODE=managed
+export RAG_HTTP_ADDRESS=127.0.0.1:0 RAG_PROVISIONING_HTTP_ADDRESS=127.0.0.1:0
+export RAG_BASE_URL=http://reserved.localhost:8080
+export RAG_DATABASE_URL="postgres://rag_app:rag_app@127.0.0.1:$port/rag?sslmode=disable"
+export RAG_DATABASE_MIGRATION_URL="postgres://rag:rag@127.0.0.1:$port/rag?sslmode=disable"
+export RAG_WEBHOOK_DATABASE_URL="postgres://rag_webhook:rag_webhook@127.0.0.1:$port/rag?sslmode=disable"
+export RAG_PROVISIONING_DATABASE_URL="postgres://rag_provisioner:rag_provisioner@127.0.0.1:$port/rag?sslmode=disable"
+export RAG_PROVISIONING_TLS_CERT_FILE="$work/server.pem" RAG_PROVISIONING_TLS_KEY_FILE="$work/server.key"
+export RAG_PROVISIONING_CLIENT_CA_FILE="$work/ca.pem" RAG_PROVISIONING_ALLOWED_CLIENT_URI_SANS=spiffe://rag/contract-test,spiffe://rag/contract-rate
 # Keep the primary suite below its budget and exhaust the second URI in S-05.
-export CORPUS_PROVISIONING_RATE_LIMIT_PER_URI=500 CORPUS_PROVISIONING_RATE_LIMIT_WINDOW=15s
-"$work/corpus" serve >"$work/server.log" 2>&1 &
+export RAG_PROVISIONING_RATE_LIMIT_PER_URI=500 RAG_PROVISIONING_RATE_LIMIT_WINDOW=15s
+"$work/rag" serve >"$work/server.log" 2>&1 &
 server_pid=$!
 ready=false
 for _ in {1..100}; do
@@ -65,15 +65,15 @@ for _ in {1..100}; do
     sleep 0.1
 done
 [[ "$ready" == true ]] || { echo 'Managed fixture readiness timed out.' >&2; exit 1; }
-export CORPUS_TEST_PROVISIONING_URL="https://$address/v1"
-export CORPUS_TEST_DATABASE_URL="$CORPUS_DATABASE_MIGRATION_URL"
+export RAG_TEST_PROVISIONING_URL="https://$address/v1"
+export RAG_TEST_DATABASE_URL="$RAG_DATABASE_MIGRATION_URL"
 public_address=$(sed -n 's/.*listener=public address=\([^ ]*\).*/\1/p' "$work/server.log" | tail -1)
-export CORPUS_TEST_PUBLIC_URL="http://$public_address"
-export CORPUS_TEST_CA_KEY="$work/ca.key"
-export CORPUS_TEST_CLIENT_CERT="$work/client.pem" CORPUS_TEST_CLIENT_KEY="$work/client.key"
-export CORPUS_TEST_COVENANT_BINARY="$work/provisioning-conformance" CORPUS_TEST_COVENANT_DIR="$covenant"
-export CORPUS_TEST_APP_BINARY="$work/corpus"
-export CORPUS_TEST_CONTRACT_REPORT="$root/.tmp/contract-report.json"
+export RAG_TEST_PUBLIC_URL="http://$public_address"
+export RAG_TEST_CA_KEY="$work/ca.key"
+export RAG_TEST_CLIENT_CERT="$work/client.pem" RAG_TEST_CLIENT_KEY="$work/client.key"
+export RAG_TEST_COVENANT_BINARY="$work/provisioning-conformance" RAG_TEST_COVENANT_DIR="$covenant"
+export RAG_TEST_APP_BINARY="$work/rag"
+export RAG_TEST_CONTRACT_REPORT="$root/.tmp/contract-report.json"
 # A separate process group lets interruption terminate go test and its children.
 setsid env GOCACHE="$root/.tmp/go-build" go test -v -count=1 -race -tags=integration -timeout=7m ./internal/adapter/driving/provisioning -run 'TestManagedContract' &
 test_pid=$!

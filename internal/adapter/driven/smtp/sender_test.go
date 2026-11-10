@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/text/language"
 
-	"github.com/beewii/corpus/internal/core/accessmail/domain"
-	"github.com/beewii/corpus/internal/i18n"
+	"github.com/beewii/rag/internal/core/accessmail/domain"
+	"github.com/beewii/rag/internal/i18n"
 )
 
 func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {

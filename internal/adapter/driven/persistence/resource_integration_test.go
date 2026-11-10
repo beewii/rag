@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence/migrations"
-	provisioning "github.com/beewii/corpus/internal/adapter/driving/provisioning"
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/adapter/driven/persistence/migrations"
+	provisioning "github.com/beewii/rag/internal/adapter/driving/provisioning"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,7 +28,7 @@ import (
 // It registers a complete resource without changing the base adapter or core.
 func TestRegisteredResourceLifecycle(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	ctx := t.Context()
 	const tenantID = "90000000-0000-0000-0000-000000000041"
 	const itemID = "90000000-0000-0000-0000-000000000042"
@@ -46,7 +46,7 @@ func TestRegisteredResourceLifecycle(t *testing.T) {
  ALTER TABLE fixture_resources FORCE ROW LEVEL SECURITY;
  CREATE POLICY fixture_scope ON fixture_resources USING (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
- GRANT SELECT,INSERT,UPDATE ON fixture_resources TO corpus_provisioner;`); err != nil {
+ GRANT SELECT,INSERT,UPDATE ON fixture_resources TO rag_provisioner;`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -272,7 +272,7 @@ func TestRegisteredResourceLifecycle(t *testing.T) {
 
 func TestProductFactsShareHorizonAndEnforceJournalBoundaries(t *testing.T) {
 	f := newPlatformStoreFixture(t)
-	pool := journalPool(t, f, "corpus_provisioner")
+	pool := journalPool(t, f, "rag_provisioner")
 	ctx := t.Context()
 	const tenantID = "90000000-0000-0000-0000-000000000051"
 	const otherTenant = "90000000-0000-0000-0000-000000000052"
@@ -333,7 +333,7 @@ func TestProductFactsShareHorizonAndEnforceJournalBoundaries(t *testing.T) {
 			t.Fatalf("invalid key accepted: %s", key)
 		}
 	}
-	for _, role := range []string{"corpus_app", "corpus_webhook"} {
+	for _, role := range []string{"rag_app", "rag_webhook"} {
 		restricted := journalPool(t, f, role)
 		if err := withTenant(ctx, restricted, tenantID, func(tx pgx.Tx) error { return RecordResourceEvent(ctx, tx, event) }); err == nil {
 			t.Fatalf("%s impersonated URI actor", role)

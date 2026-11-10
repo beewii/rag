@@ -12,11 +12,11 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
-	"github.com/beewii/corpus/internal/i18n"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/i18n"
 )
 
-const Prefix = "CORPUS_"
+const Prefix = "RAG_"
 
 type Environment string
 
@@ -37,7 +37,7 @@ type Config struct {
 	PurgePollInterval time.Duration     `env:"PURGE_POLL_INTERVAL" envDefault:"1m"`
 	ResourceOwnership map[string]string `env:"RESOURCE_OWNERSHIP" envDefault:""`
 
-	WebhookDatabaseURL         string        `env:"WEBHOOK_DATABASE_URL" envDefault:"postgres://corpus_webhook:corpus_webhook@localhost:5432/corpus?sslmode=disable"`
+	WebhookDatabaseURL         string        `env:"WEBHOOK_DATABASE_URL" envDefault:"postgres://rag_webhook:rag_webhook@localhost:5432/rag?sslmode=disable"`
 	WebhookCAFile              string        `env:"WEBHOOK_CA_FILE" envDefault:""`
 	WebhookPollInterval        time.Duration `env:"WEBHOOK_POLL_INTERVAL" envDefault:"1s"`
 	WebhookTimeout             time.Duration `env:"WEBHOOK_TIMEOUT" envDefault:"10s"`
@@ -51,9 +51,9 @@ type Config struct {
 	Environment             Environment    `env:"ENVIRONMENT" envDefault:"development"`
 	DeploymentMode          DeploymentMode `env:"DEPLOYMENT_MODE" envDefault:"standalone"`
 	HTTPAddress             string         `env:"HTTP_ADDRESS" envDefault:":8080"`
-	DatabaseURL             string         `env:"DATABASE_URL" envDefault:"postgres://corpus_app:corpus_app@localhost:5432/corpus?sslmode=disable"`
-	DatabaseMigrationURL    string         `env:"DATABASE_MIGRATION_URL" envDefault:"postgres://corpus:corpus@localhost:5432/corpus?sslmode=disable"`
-	ProvisioningDatabaseURL string         `env:"PROVISIONING_DATABASE_URL" envDefault:"postgres://corpus_provisioner:corpus_provisioner@localhost:5432/corpus?sslmode=disable"`
+	DatabaseURL             string         `env:"DATABASE_URL" envDefault:"postgres://rag_app:rag_app@localhost:5432/rag?sslmode=disable"`
+	DatabaseMigrationURL    string         `env:"DATABASE_MIGRATION_URL" envDefault:"postgres://rag:rag@localhost:5432/rag?sslmode=disable"`
+	ProvisioningDatabaseURL string         `env:"PROVISIONING_DATABASE_URL" envDefault:"postgres://rag_provisioner:rag_provisioner@localhost:5432/rag?sslmode=disable"`
 	DatabaseMaxConns        int32          `env:"DATABASE_MAX_CONNS" envDefault:"0"`
 	Automigrate             bool           `env:"DATABASE_AUTO_MIGRATE" envDefault:"true"`
 	LogLevel                slog.Level     `env:"LOG_LEVEL" envDefault:"info"`

@@ -37,8 +37,6 @@
   "organization.manage_members": "Gestionar miembros",
   "organization.manage_teams": "Gestionar equipos",
   "setup.label": "Configuración de la aplicación",
-  "setup.rename.title": "Cambiar el nombre del repositorio",
-  "setup.rename.description": "Pide la identidad de la aplicación y actualiza el módulo, la configuración, el binario y el directorio de comandos.",
   "setup.install.title": "Instalar dependencias",
   "setup.install.description": "Crea el archivo de entorno local e instala las dependencias fijadas de Go y Node.",
   "setup.verify.title": "Verificar la base",

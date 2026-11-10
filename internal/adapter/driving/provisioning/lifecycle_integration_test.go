@@ -17,15 +17,15 @@ import (
 )
 
 func TestManagedContractLifecycle(t *testing.T) {
-	base := os.Getenv("CORPUS_TEST_PROVISIONING_URL")
+	base := os.Getenv("RAG_TEST_PROVISIONING_URL")
 	if base == "" {
 		t.Skip("run make test-contract")
 	}
-	pair, err := tls.LoadX509KeyPair(os.Getenv("CORPUS_TEST_CLIENT_CERT"), os.Getenv("CORPUS_TEST_CLIENT_KEY"))
+	pair, err := tls.LoadX509KeyPair(os.Getenv("RAG_TEST_CLIENT_CERT"), os.Getenv("RAG_TEST_CLIENT_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := os.ReadFile(os.Getenv("CORPUS_PROVISIONING_CLIENT_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("RAG_PROVISIONING_CLIENT_CA_FILE"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestManagedContractLifecycle(t *testing.T) {
 	if err := json.Unmarshal(raw, &representation); err != nil || representation["status"] != "deleted" {
 		t.Fatal("deleted representation", err)
 	}
-	db, err := sql.Open("pgx", os.Getenv("CORPUS_TEST_DATABASE_URL"))
+	db, err := sql.Open("pgx", os.Getenv("RAG_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +85,8 @@ func TestManagedContractLifecycle(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `UPDATE resource_deletions SET deleted_at=clock_timestamp()-interval '2 hours',purge_after=clock_timestamp()-interval '1 hour' WHERE tenant_id=$1`, tenant); err != nil {
 		t.Fatal(err)
 	}
-	worker := exec.Command(os.Getenv("CORPUS_TEST_APP_BINARY"), "worker")
-	worker.Env = append(os.Environ(), "CORPUS_PURGE_POLL_INTERVAL=1s")
+	worker := exec.Command(os.Getenv("RAG_TEST_APP_BINARY"), "worker")
+	worker.Env = append(os.Environ(), "RAG_PURGE_POLL_INTERVAL=1s")
 	worker.Stdout = io.Discard
 	worker.Stderr = io.Discard
 	if err := worker.Start(); err != nil {

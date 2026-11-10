@@ -10,9 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/auth/port/driven"
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/port/driven"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 type UserStore struct{ pool *pgxpool.Pool }

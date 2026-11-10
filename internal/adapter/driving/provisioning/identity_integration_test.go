@@ -16,15 +16,15 @@ import (
 )
 
 func TestManagedContractIdentities(t *testing.T) {
-	base := os.Getenv("CORPUS_TEST_PROVISIONING_URL")
+	base := os.Getenv("RAG_TEST_PROVISIONING_URL")
 	if base == "" {
 		t.Skip("run make test-contract for the managed fixture")
 	}
-	pair, err := tls.LoadX509KeyPair(os.Getenv("CORPUS_TEST_CLIENT_CERT"), os.Getenv("CORPUS_TEST_CLIENT_KEY"))
+	pair, err := tls.LoadX509KeyPair(os.Getenv("RAG_TEST_CLIENT_CERT"), os.Getenv("RAG_TEST_CLIENT_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := os.ReadFile(os.Getenv("CORPUS_PROVISIONING_CLIENT_CA_FILE"))
+	ca, err := os.ReadFile(os.Getenv("RAG_PROVISIONING_CLIENT_CA_FILE"))
 	if err != nil {
 		t.Fatal(err)
 	}

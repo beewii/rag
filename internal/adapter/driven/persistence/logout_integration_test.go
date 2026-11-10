@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence/migrations"
-	"github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/adapter/driven/persistence/migrations"
+	"github.com/beewii/rag/internal/core/auth/domain"
 )
 
 func TestPrincipalLogoutRevocationAndReplay(t *testing.T) {
@@ -77,11 +77,11 @@ func TestPrincipalLogoutRevocationAndReplay(t *testing.T) {
 		t.Fatalf("replay guards=%d %v", count, err)
 	}
 	// Runtime maintenance can delete expired guards only; it cannot read them.
-	worker := journalPool(t, f, "corpus_webhook")
+	worker := journalPool(t, f, "rag_webhook")
 	if _, err := worker.Exec(ctx, `SELECT * FROM logout_replays`); err == nil {
 		t.Fatal("worker can read guards")
 	}
-	provisioner := journalPool(t, f, "corpus_provisioner")
+	provisioner := journalPool(t, f, "rag_provisioner")
 	if _, err := provisioner.Exec(ctx, `SELECT purge_logout_replays()`); err == nil {
 		t.Fatal("provisioner can purge guards")
 	}

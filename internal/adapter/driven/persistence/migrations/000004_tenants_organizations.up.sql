@@ -1,9 +1,9 @@
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus') OR
-       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_app') OR
-       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'corpus_provisioner') THEN
-        RAISE EXCEPTION 'roles corpus, corpus_app, and corpus_provisioner must exist before migration 000004';
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag') OR
+       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_app') OR
+       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_provisioner') THEN
+        RAISE EXCEPTION 'roles rag, rag_app, and rag_provisioner must exist before migration 000004';
     END IF;
 END $$;
 
@@ -158,9 +158,9 @@ AS $$
       AND d.disabled_at IS NULL
       AND t.disabled_at IS NULL
 $$;
-ALTER FUNCTION resolve_active_tenant_by_hostname(text) OWNER TO corpus;
+ALTER FUNCTION resolve_active_tenant_by_hostname(text) OWNER TO rag;
 REVOKE ALL ON FUNCTION resolve_active_tenant_by_hostname(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION resolve_active_tenant_by_hostname(text) TO corpus_app;
+GRANT EXECUTE ON FUNCTION resolve_active_tenant_by_hostname(text) TO rag_app;
 
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
@@ -202,9 +202,9 @@ CREATE POLICY session_handoffs_tenant_policy ON session_handoffs
 REVOKE ALL ON tenants, tenant_domains, organizations, organization_memberships,
     users, external_identities, sessions, auth_requests, session_handoffs FROM PUBLIC;
 
-GRANT SELECT ON organizations, organization_memberships TO corpus_app;
-GRANT SELECT, INSERT, UPDATE ON users, external_identities TO corpus_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO corpus_app;
+GRANT SELECT ON organizations, organization_memberships TO rag_app;
+GRANT SELECT, INSERT, UPDATE ON users, external_identities TO rag_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO rag_app;
 
-GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO corpus_provisioner;
-GRANT SELECT, INSERT, UPDATE ON organizations, organization_memberships, users TO corpus_provisioner;
+GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO rag_provisioner;
+GRANT SELECT, INSERT, UPDATE ON organizations, organization_memberships, users TO rag_provisioner;

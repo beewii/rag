@@ -18,9 +18,9 @@ BEGIN
     RETURN attached;
 END
 $$;
-ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO corpus;
+ALTER FUNCTION attach_principal_accounts(uuid, text) OWNER TO rag;
 REVOKE ALL ON FUNCTION attach_principal_accounts(uuid, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO corpus_app;
+GRANT EXECUTE ON FUNCTION attach_principal_accounts(uuid, text) TO rag_app;
 
 -- Shared by replicas of this database; inaccessible to the public data-plane role.
 CREATE TABLE provisioning_cursor_key (
@@ -29,6 +29,6 @@ CREATE TABLE provisioning_cursor_key (
 );
 INSERT INTO provisioning_cursor_key (secret)
 VALUES (decode(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hex'));
-REVOKE ALL ON provisioning_cursor_key FROM PUBLIC, corpus_app, corpus_provisioner;
-GRANT SELECT ON provisioning_cursor_key TO corpus_provisioner;
+REVOKE ALL ON provisioning_cursor_key FROM PUBLIC, rag_app, rag_provisioner;
+GRANT SELECT ON provisioning_cursor_key TO rag_provisioner;
 CREATE INDEX tenant_domains_cursor_idx ON tenant_domains (tenant_id, hostname COLLATE "C");

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/service"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/service"
 )
 
 type lifecycleStub struct {

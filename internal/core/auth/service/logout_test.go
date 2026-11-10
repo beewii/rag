@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/domain"
 )
 
 type logoutProvider struct {

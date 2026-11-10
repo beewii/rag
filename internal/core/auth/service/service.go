@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/auth/port/driven"
+	"github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/port/driven"
 )
 
 var (

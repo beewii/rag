@@ -9,13 +9,13 @@ instance by its persistent feed source and keep resource keys scoped to it.
 
 ## Ownership
 
-`CORPUS_DEPLOYMENT_MODE=standalone` defaults every resource to `local`;
+`RAG_DEPLOYMENT_MODE=standalone` defaults every resource to `local`;
 `managed` defaults every resource to `control_plane`. The optional
-`CORPUS_RESOURCE_OWNERSHIP` value is a comma-separated map, for example:
+`RAG_RESOURCE_OWNERSHIP` value is a comma-separated map, for example:
 
 ```dotenv
-CORPUS_DEPLOYMENT_MODE=managed
-CORPUS_RESOURCE_OWNERSHIP=member:local,organization_membership:local
+RAG_DEPLOYMENT_MODE=managed
+RAG_RESOURCE_OWNERSHIP=member:local,organization_membership:local
 ```
 
 The eight supported keys are `tenant`, `tenant_domain`, `organization`,
@@ -72,10 +72,10 @@ endpoint or automatic coordination between independently configured processes.
 ## Private export
 
 ```sh
-corpus provision export --output /secure/adoption.ndjson
+rag provision export --output /secure/adoption.ndjson
 ```
 
-This operator command uses `CORPUS_PROVISIONING_DATABASE_URL` and requires the
+This operator command uses `RAG_PROVISIONING_DATABASE_URL` and requires the
 usual valid deployment configuration. It is an explicit exception to the CLI's
 identifier-only output rule: the file contains emails, optional display names
 and declared identities. Stdout only confirms completion. Use a protected
@@ -84,7 +84,7 @@ beyond its reconciliation purpose. The command creates a new file with mode
 0600, refuses overwrite and stdout (`--output -`), and removes its file on a
 reported failure. A killed process can leave incomplete output.
 
-The NDJSON format is `corpus-provisioning-export-v1`:
+The NDJSON format is `rag-provisioning-export-v1`:
 
 - First line: `type: "header"`, `format`, persistent `source`, event `cursor`
   and effective `ownership`. The safe cursor is captured before the snapshot.
@@ -119,10 +119,10 @@ an omitted identity must not be invented from a contact email.
 2. Stop every server, worker and operator writer, including old replicas.
    Reconcile desired state and preserve any delivery diagnostics needed for
    operations. An already transmitted webhook cannot be recalled.
-3. With `CORPUS_DATABASE_MIGRATION_URL` set to the owner connection, run:
+3. With `RAG_DATABASE_MIGRATION_URL` set to the owner connection, run:
 
    ```sh
-   corpus provision detach --discard-webhooks
+   rag provision detach --discard-webhooks
    ```
 
    This explicit operation atomically deletes all subscriptions, signing secrets
@@ -164,7 +164,7 @@ Effective deletion commits its audit and `tenant_domain.deleted.v1`,
 `team_membership.deleted.v1` fact atomically with removal. The fact's
 ETag describes the removed version. Consumers re-read and accept either 404 or
 the current recreated resource; facts are invalidations, not historical images.
-Domain dispatch can retain cached resolution until `CORPUS_TENANT_CACHE_TTL`.
+Domain dispatch can retain cached resolution until `RAG_TENANT_CACHE_TTL`.
 Hostname reuse and membership recreation are supported. Migration 000015's
 down step only revokes DELETE grants; it cannot restore physically deleted data.
 

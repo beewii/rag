@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/domain"
 	"github.com/jackc/pgx/v5"
 )
 

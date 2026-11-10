@@ -1,4 +1,4 @@
-module github.com/beewii/corpus
+module github.com/beewii/rag
 
 go 1.27.3
 

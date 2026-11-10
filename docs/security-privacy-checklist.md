@@ -1,6 +1,6 @@
 # Security and GDPR checklist
 
-This checklist helps design a feature. It does not make Corpus automatically
+This checklist helps design a feature. It does not make RAG automatically
 compliant, and it replaces neither legal analysis nor security
 and accessibility testing appropriate to the context.
 
@@ -46,12 +46,12 @@ The `access_email_outbox` is transient personal data even though it contains
 only `tenant_id` and `user_id`: those identifiers resolve to a recipient. The
 email address and body are loaded only during delivery, never copied into the
 outbox or logs, and the email carries no token. Delivery is retried at most
-`CORPUS_WORKER_MAX_ATTEMPTS` times. Sent and permanently failed rows are
-deleted after `CORPUS_ACCESS_EMAIL_RETENTION` (30 days by default).
+`RAG_WORKER_MAX_ATTEMPTS` times. Sent and permanently failed rows are
+deleted after `RAG_ACCESS_EMAIL_RETENTION` (30 days by default).
 
 Principals are retained while they are linked to a tenant account or hold the
 platform role. Once neither condition remains, the worker deletes them after
-`CORPUS_ORPHAN_PRINCIPAL_RETENTION` (30 days by default), cascading identity,
+`RAG_ORPHAN_PRINCIPAL_RETENTION` (30 days by default), cascading identity,
 session, and handoff data. Platform audit rows keep no email and make their
 actor nullable when that deletion occurs. The managed webhook worker runs the
 same `delete_orphan_principals` maintenance function at startup and hourly. The product owner must validate or
@@ -126,7 +126,7 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 
 ## Document-derived data
 
-Corpus processes documents it does not own. See
+RAG processes documents it does not own. See
 [Product vision](product-vision.md) for the document handling constraint.
 
 - [ ] Source documents are assumed to contain personal data of any category,
@@ -215,7 +215,7 @@ authenticated export receipt digest. Pending records remain until acknowledged
 and purged. Global terminal audit stores resource keys and that digest under the
 existing audit retention policy; publication contains identifier-only facts.
 Deleted accounts retain contact and declared identity data during the configured
-retention interval. Purged audit actors become `urn:corpus:actor:erased`; shared
+retention interval. Purged audit actors become `urn:rag:actor:erased`; shared
 principals follow existing orphan retention. Exports, logs and backups remain
 separate copies with separately configured expiry. These are implementation
 behaviors, not a claim of compliance. See [Resource lifecycle](resource-lifecycle.md).

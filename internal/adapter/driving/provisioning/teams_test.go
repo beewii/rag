@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
-	"github.com/beewii/corpus/internal/core/tenancy/service"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/service"
 )
 
 const provisionTeam = "00000000-0000-0000-0000-000000000104"
@@ -216,7 +216,7 @@ func TestTeamOwnershipRefusesProvisioningWrites(t *testing.T) {
 }
 
 func TestManifestAdvertisesTeamFamilies(t *testing.T) {
-	res := authorizedRequest(t, teamHandler(&fakeTeamStore{}, nil), "GET", "/v1/manifest?profile=corpus-v1", "", "", allowedURI)
+	res := authorizedRequest(t, teamHandler(&fakeTeamStore{}, nil), "GET", "/v1/manifest?profile=rag-v1", "", "", allowedURI)
 	var manifest fullManifest
 	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &manifest) != nil {
 		t.Fatalf("manifest: %d %s", res.Code, res.Body.String())

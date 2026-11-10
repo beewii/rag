@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/beewii/corpus/internal/core/tenancy/domain"
+	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 // TeamStore persists teams and team memberships. Writes take the lifecycle

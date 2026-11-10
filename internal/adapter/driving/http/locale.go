@@ -11,10 +11,10 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 
-	"github.com/beewii/corpus/internal/adapter/driving/http/components/localeswitch"
-	authdomain "github.com/beewii/corpus/internal/core/auth/domain"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
-	"github.com/beewii/corpus/internal/i18n"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/localeswitch"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
+	"github.com/beewii/rag/internal/i18n"
 )
 
 const (

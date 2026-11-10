@@ -13,8 +13,8 @@ import (
 	gothgithub "github.com/markbates/goth/providers/github"
 	"golang.org/x/oauth2"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
-	"github.com/beewii/corpus/internal/core/auth/port/driven"
+	"github.com/beewii/rag/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/port/driven"
 )
 
 const (

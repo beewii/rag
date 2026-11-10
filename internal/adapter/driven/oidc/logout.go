@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/beewii/corpus/internal/core/auth/domain"
+	"github.com/beewii/rag/internal/core/auth/domain"
 	coreoidc "github.com/coreos/go-oidc/v3/oidc"
 )
 

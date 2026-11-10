@@ -14,18 +14,18 @@ import (
 
 	"github.com/spf13/cobra"
 
-	githubadapter "github.com/beewii/corpus/internal/adapter/driven/github"
-	"github.com/beewii/corpus/internal/adapter/driven/oidc"
-	"github.com/beewii/corpus/internal/adapter/driven/persistence"
-	httpadapter "github.com/beewii/corpus/internal/adapter/driving/http"
-	provisioningadapter "github.com/beewii/corpus/internal/adapter/driving/provisioning"
-	"github.com/beewii/corpus/internal/config"
-	"github.com/beewii/corpus/internal/core/auth/port/driven"
-	authservice "github.com/beewii/corpus/internal/core/auth/service"
-	platformservice "github.com/beewii/corpus/internal/core/platform/service"
-	tenantservice "github.com/beewii/corpus/internal/core/tenancy/service"
-	webhookcore "github.com/beewii/corpus/internal/core/webhook"
-	"github.com/beewii/corpus/internal/i18n"
+	githubadapter "github.com/beewii/rag/internal/adapter/driven/github"
+	"github.com/beewii/rag/internal/adapter/driven/oidc"
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	httpadapter "github.com/beewii/rag/internal/adapter/driving/http"
+	provisioningadapter "github.com/beewii/rag/internal/adapter/driving/provisioning"
+	"github.com/beewii/rag/internal/config"
+	"github.com/beewii/rag/internal/core/auth/port/driven"
+	authservice "github.com/beewii/rag/internal/core/auth/service"
+	platformservice "github.com/beewii/rag/internal/core/platform/service"
+	tenantservice "github.com/beewii/rag/internal/core/tenancy/service"
+	webhookcore "github.com/beewii/rag/internal/core/webhook"
+	"github.com/beewii/rag/internal/i18n"
 )
 
 func newServeCommand(options Options) *cobra.Command {

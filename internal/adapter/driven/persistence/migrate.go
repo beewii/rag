@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/beewii/corpus/internal/adapter/driven/persistence/migrations"
+	"github.com/beewii/rag/internal/adapter/driven/persistence/migrations"
 )
 
 type MigrationAction string

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	tenantdomain "github.com/beewii/corpus/internal/core/tenancy/domain"
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 const httpTeamID = "00000000-0000-0000-0000-000000000104"

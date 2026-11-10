@@ -11,7 +11,7 @@ func TestProvisioningActorValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cli := valid
-	cli.URI = "urn:corpus:cli:provision"
+	cli.URI = "urn:rag:cli:provision"
 	if err := cli.Validate(); err != nil {
 		t.Fatal(err)
 	}
