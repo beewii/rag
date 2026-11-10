@@ -13,13 +13,16 @@ belong to epics 2 to 9.
 
 ### Index isolation
 
-- Each tenant has one PostgreSQL schema for its index, named from the tenant
-  UUID only. The name is derived, never read from a request.
+- Each tenant has one PostgreSQL schema for its index. Its name is `idx_`
+  followed by the 32 hexadecimal digits of the tenant UUID, in lower case. The
+  name is derived, never read from a request. The index adapter and the purge
+  hook apply the same rule, and one integration test covers both.
 - A numbered migration creates the schema with its tenant, in the same
   transaction, and backfills the tenants that already exist.
 - amoxtli reaches a tenant through a connection pool whose `search_path` is
-  that schema followed by `public`. A pool serves one tenant, so a connection
-  never carries the scope of another request.
+  that schema followed by `public`. The path is set when a connection is
+  opened and never changed afterwards, and a pool is never shared between
+  tenants, so a connection never carries the scope of another request.
 - Inside a tenant schema, the organizations of the tenant share the tables.
   The index adapter is the organization boundary: it prefixes every document
   source with the organization, attaches every passage to the organization
@@ -77,8 +80,8 @@ of its tenant or organization.
 - Development, tests, and CI run `pgvector/pgvector:pg18`, pinned by digest.
 - `vector` and `unaccent` are installed in `public` by an administrator before
   migrations run. `vector` is not a trusted extension, and the migration owner
-  may not be a superuser. The migration checks for both and fails with a clear
-  message when one is missing.
+  may not be a superuser. The migration checks that both are installed in
+  `public` and fails with a clear message otherwise.
 - In production, the operator installs pgvector and creates both extensions.
 
 ### Resource lifecycle
@@ -87,12 +90,18 @@ of its tenant or organization.
 - An organization purge deletes the passages of that organization from the
   tenant schema, inside the purge transaction. The purge runs as the migration
   owner while the tables belong to the application role; the sub-issue that
-  provisions index storage settles how the owner is granted those rights.
+  provisions index storage settles how the owner is granted those rights. The
+  grant must also cover the tables amoxtli creates later, and it gives runtime
+  roles nothing on foundation tables.
 - A member purge removes nothing from the index.
-- amoxtli writes on its own connections, so an index write cannot share the
-  transaction of the lifecycle write barrier. The adapter checks that the
-  tenant and the organization are live before each write. A write that races a
-  deletion remains possible, and the purge removes what it wrote.
+- amoxtli writes on its own connections, so an index write cannot run inside
+  the transaction of the lifecycle write barrier. The adapter therefore holds
+  the barrier around it: it opens a transaction on the application pool, takes
+  the shared lifecycle lock, checks that the tenant and the organization are
+  live, and keeps that transaction open until the amoxtli write has returned.
+  Scheduling a deletion takes the exclusive lock, so it waits for index writes
+  in flight, and no write starts once the owner is deleted. A purge therefore
+  never runs beside a write for the scope it removes.
 
 ## Deferred
 
@@ -100,7 +109,7 @@ of its tenant or organization.
 | --- | --- |
 | Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Epic 5 review |
 | Export coverage of index content, before real content is indexed. | Epic 5 review, with epic 9 |
-| Connection budget: one small pool per active tenant. | Sub-issue that provisions index storage |
+| Connection budget: one small pool per active tenant, plus one application connection held during each index write. | Sub-issue that provisions index storage |
 
 ## Exit criteria
 
@@ -109,6 +118,9 @@ of its tenant or organization.
 - A synthetic document indexed for one organization is found by that
   organization, and by no other organization or tenant, in an integration test
   that also runs on the restricted-owner cluster.
+- The port offers no search without an organization, and a test proves it.
+- A deletion waits for an index write in flight, and a write for a deleted
+  tenant or organization is refused, in an integration test.
 - Purging a tenant or an organization removes its index data, and a failure
   rolls the purge back.
 - `make verify` and `make docker-build` pass.
