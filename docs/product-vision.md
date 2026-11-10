@@ -114,6 +114,10 @@ persisting originals. Any temporary file, and any persistence of extracted text
 or chunks, is an explicit decision reviewed against this constraint, never a
 default inherited from a library.
 
+One such decision is taken: the index keeps the text of each indexed passage,
+which full-text search and snippets need. See the
+[epic 1 review](implementation/01-indexing-foundation.md).
+
 ## Architecture orientations
 
 - A modular monolith that keeps the core and adapter separation of this
@@ -131,13 +135,16 @@ default inherited from a library.
   simple operational stack for the MVP.
 - Third-party document or search engines are reused by composition. Their
   storage structures, temporary files, migrations, and filtering never dictate
-  the product's security or retention policy.
+  the product's security or retention policy. The one accepted exception is the
+  search engine creating its own tables inside a tenant index schema.
 - Synchronization and indexing are resumable, idempotent, and observable. An
   unreachable source never deletes its catalog; a deletion is confirmed by a
   reliable discovery.
 - Tenant and organization isolation covers metadata, tasks, indexes, and
   results, including tables created or used by third-party libraries. The
-  existing row-level security does not protect new tables automatically.
+  existing row-level security does not protect new tables automatically. The
+  index has none: its isolation comes from one schema per tenant and from the
+  index adapter.
 - Source credentials follow the existing secret practices and never appear in
   logs or responses. Access tokens received from Chat are verified, never
   stored, and never logged.
@@ -147,9 +154,13 @@ default inherited from a library.
 - Members, memberships, and teams come from Console; in managed mode they are
   read-only in RAG. Sources, collections, and their access grants are local
   to RAG.
-- Sources, catalog entries, indexes, and collections are organization data:
-  they carry `tenant_id` and `organization_id` and run under forced RLS. A
-  tenant role never opens them, as for any organization content.
+- Sources, catalog entries, and collections are organization data: they carry
+  `tenant_id` and `organization_id` and run under forced RLS. A tenant role
+  never opens them, as for any organization content.
+- Index storage is one PostgreSQL schema per tenant. Its tables belong to the
+  search engine and carry no scope column: the index adapter scopes every
+  passage and every search to an organization. See the
+  [epic 1 review](implementation/01-indexing-foundation.md).
 - Teams grant no access by themselves. A collection grant that names a team is
   what opens access to its members.
 - Product resources take part in the [resource lifecycle](resource-lifecycle.md):

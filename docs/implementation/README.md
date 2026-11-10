@@ -85,7 +85,7 @@ not decisions: each one is reviewed and confirmed in the review of its epic.
 
 | Epic | Topics | Orientation expressed |
 | --- | --- | --- |
-| 1 | Index isolation between tenants and organizations; database | One index schema per tenant |
+| 1 | Index isolation between tenants and organizations; database | Settled: [epic 1 review](01-indexing-foundation.md) |
 | 2 | Connectors of the first batch; storage of source credentials | S3, SMB, Google Drive; no direct file upload |
 | 3 | Change detection, provider notifications, removal rule | - |
 | 4 | Supported formats, maturity of indecis-ocr, transient processing | - |

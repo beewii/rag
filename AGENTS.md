@@ -11,11 +11,11 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 
 ## Product invariants
 
-- Never persist source files durably; stream and process them transiently. A temporary file or persisted extracted text is an explicit, documented decision.
+- Never persist source files durably; stream and process them transiently. A temporary file or persisted extracted text is an explicit, documented decision. The index keeps the text of indexed passages (`docs/implementation/01-indexing-foundation.md`).
 - Store only metadata and derived indexes; the external source stays the reference.
 - Never generate answers: RAG returns documents and passages, and Chat performs retrieval-augmented generation. Serve retrieval only within the access of the member who carries the request's token.
 - Collections are the unit of access, distinct from sources and indexes. Every search, retrieval, and API or MCP response enforces tenant isolation and collection grants through the same core services.
-- Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables.
+- Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables. Index storage is one PostgreSQL schema per tenant without RLS: the index adapter enforces the organization scope on every write and every search.
 - Keep connector, embedding, and search contracts in the consuming core context; never mix vectors from different model profiles.
 - Make synchronization and indexing resumable, idempotent, and observable; an unreachable source never deletes its catalog.
 - Keep source credentials and access tokens out of storage, logs, and responses; verify tokens received from Chat without persisting them.
@@ -28,7 +28,7 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 - Keep CLI dependencies injected through `cli.Options`; do not introduce hidden globals.
 - Treat the member `locale` as the only member field the application writes itself while the control plane owns `member` (App Covenant `0.1.0-draft.3`): `POST /locale` writes only that column, its audit fact, and one `member.updated.v1` with an application request ID in one transaction, and a repeated value is a no-op. Keep every other member field refused locally, and resolve the interface language from the account locale, then the cookie, `Accept-Language`, and `RAG_DEFAULT_LOCALE`.
 - Read configuration only from `RAG_*` variables. Give each field a default and an explicit validation rule.
-- Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`.
+- Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`. The single exception is the tables amoxtli creates at first use inside a tenant index schema, owned by the application role; treat an amoxtli upgrade as a schema change.
 - Keep the web interface server-rendered. The query API and the MCP server are separate driving adapters that reuse the same core services and authorization checks, and authenticate the member with the delegated access token for the `rag` audience; the MVP issues no local API key. Keep every existing middleware protection active for every route.
 - Write idiomatic Go: define narrow interfaces at the consumer, propagate `context.Context`, wrap errors with `%w`, add focused tests, and comment only non-obvious logic.
 - Keep code, comments, documentation, logs, and validation messages in English. Use plain ASCII punctuation.
