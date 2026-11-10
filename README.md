@@ -309,6 +309,27 @@ well-known passwords published in this repository and resets them on every run.
 `make dev` applies it through Compose. Production creates the roles with real
 credentials by another means.
 
+Extensions are a deployment prerequisite as well. Migration `000020` aborts
+unless `vector` (pgvector) and `unaccent` are installed in schema `public`. It
+does not create them: pgvector is not a trusted extension, and the migration
+owner is not a superuser. Install pgvector on the PostgreSQL 18 server, then
+run as a superuser in the application database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+```
+
+The local stack runs the `pgvector/pgvector` image, and
+`scripts/postgres/extensions.sql` creates both extensions when a cluster is
+initialized. Init scripts run only on an empty data directory, so on a
+development volume created before this change `make dev` stops at migration
+`000020` with `extension ... must be installed in schema public`. Recreate that
+volume with `docker compose down --volumes`, then run `make dev`. Creating the
+extensions by hand is not enough there: the image base moved from Alpine to
+Debian, and a data directory initialized under another C library can order
+text differently than its indexes expect.
+
 Important variables:
 
 | Variable | Default |

@@ -2,7 +2,7 @@ name: rag
 
 services:
   postgres:
-    image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    image: pgvector/pgvector:0.8.7-pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-rag}
       POSTGRES_USER: ${POSTGRES_USER:-rag}
@@ -11,6 +11,7 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./scripts/postgres/extensions.sql:/docker-entrypoint-initdb.d/001-extensions.sql:ro
       - ./scripts/postgres/ensure-roles.dev.sql:/docker-entrypoint-initdb.d/010-ensure-roles.dev.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -21,7 +22,7 @@ services:
     restart: unless-stopped
 
   postgres-test:
-    image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    image: pgvector/pgvector:0.8.7-pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
     profiles: ["test"]
     environment:
       POSTGRES_DB: rag
@@ -32,6 +33,7 @@ services:
     volumes:
       - type: tmpfs
         target: /var/lib/postgresql
+      - ./scripts/postgres/extensions.sql:/docker-entrypoint-initdb.d/001-extensions.sql:ro
       - ./scripts/postgres/ensure-roles.dev.sql:/docker-entrypoint-initdb.d/010-ensure-roles.dev.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
@@ -40,7 +42,7 @@ services:
       retries: 30
 
   postgres-restricted-test:
-    image: postgres:18.4-alpine3.24@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    image: pgvector/pgvector:0.8.7-pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
     profiles: ["test"]
     environment:
       POSTGRES_DB: rag
@@ -51,6 +53,7 @@ services:
     volumes:
       - type: tmpfs
         target: /var/lib/postgresql
+      - ./scripts/postgres/extensions.sql:/docker-entrypoint-initdb.d/001-extensions.sql:ro
       - ./scripts/postgres/restricted-owner.test.sql:/docker-entrypoint-initdb.d/005-restricted-owner.test.sql:ro
       - ./scripts/postgres/ensure-roles.dev.sql:/docker-entrypoint-initdb.d/010-ensure-roles.dev.sql:ro
     healthcheck:

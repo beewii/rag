@@ -137,4 +137,8 @@
 // account.updated fact as the person, under the application's request ID, so
 // the journal publishes member.updated.v1 in the same transaction; the stored
 // value records nothing. Rollback discards every stored locale.
+// Migration 000020 creates nothing: it checks that the vector and unaccent
+// extensions are installed in public, where every tenant index search_path
+// ends, and names the missing one otherwise. An administrator installs them,
+// because vector is not a trusted extension. Rollback is a no-op.
 package persistence
