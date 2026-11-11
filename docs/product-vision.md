@@ -45,9 +45,11 @@ domain, member, and collection rules on every call.
 ### Source connections and synchronization
 
 - Declare and administer connections to external document sources.
-- Initial connectors are S3-compatible object storage and SMB file shares. The
-  architecture admits later connectors for hosted drives and workspace
-  applications that expose an API.
+- Initial connectors are S3-compatible object storage, first, and SMB file
+  shares. The architecture admits later connectors for hosted drives and
+  workspace applications that expose an API. A source is always a remote
+  reference: RAG never accepts a file upload as a source. See the
+  [epic 2 review](implementation/02-sources-and-connectors.md).
 - Discover documents and synchronize their metadata: the stable identifier in
   the source when one exists, name, location or reference, size, type,
   modification time, version or change indicator, and a content fingerprint
@@ -145,9 +147,12 @@ which full-text search and snippets need. See the
   existing row-level security does not protect new tables automatically. The
   index has none: its isolation comes from one schema per tenant and from the
   index adapter.
-- Source credentials follow the existing secret practices and never appear in
-  logs or responses. Access tokens received from Chat are verified, never
-  stored, and never logged.
+- Source credentials are stored only encrypted, under a key the operator holds
+  outside the database. They are write-only and never appear in logs,
+  responses, or audit facts. Connectors reach only the networks the operator
+  allows. See the [epic 2 review](implementation/02-sources-and-connectors.md).
+  Access tokens received from Chat are verified, never stored, and never
+  logged.
 
 ## Fit with the existing foundation
 

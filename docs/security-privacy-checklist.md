@@ -147,7 +147,18 @@ RAG processes documents it does not own. See
       logged.
 - [ ] Search queries and retrieved passages stay out of logs.
 - [ ] Source credentials are secrets with a documented owner and rotation, and
-      never appear in logs or responses.
+      never appear in logs or responses. They are stored encrypted with
+      AES-256-GCM under an operator key held outside the database, bound to
+      their tenant, organization, and source, write-only, and removed with
+      their source and its owner. Losing the key loses every credential; its
+      custody, backup, and rotation have a named owner. See the
+      [epic 2 review](implementation/02-sources-and-connectors.md).
+- [ ] Source metadata (name, endpoint, bucket or share, path prefix, account
+      name of the credential) appears in the inventory, lives as long as its
+      source, and stays out of logs, which carry source identifiers only.
+- [ ] Connectors dial only addresses the operator allows: loopback,
+      link-local, and metadata endpoints are always refused, private networks
+      only when listed.
 - [ ] Cross-tenant and cross-collection leakage through search results, the
       API, and MCP has explicit tests.
 
