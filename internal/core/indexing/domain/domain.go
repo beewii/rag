@@ -19,6 +19,9 @@ var (
 	// ErrStorageUnavailable reports a tenant whose index storage does not
 	// exist, or was removed.
 	ErrStorageUnavailable = errors.New("index storage unavailable")
+	// ErrOwnerDeleted reports a write refused because the tenant or the
+	// organization of its scope is deleted, or no longer exists.
+	ErrOwnerDeleted = errors.New("index owner is deleted")
 )
 
 var (

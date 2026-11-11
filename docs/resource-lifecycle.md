@@ -128,6 +128,10 @@ Physical purge removes:
 - Member: its memberships, team memberships, outbox and row; retained audit actions on other
   resources replace the actor with `urn:rag:actor:erased`. Global principal,
   provider links and other tenant sessions follow existing orphan retention.
+- Index storage: a tenant purge drops the tenant index schema with every
+  passage it holds; an organization purge deletes the chunks, collection links
+  and document metadata of that organization from the tenant schema; a member
+  purge removes nothing from the index.
 - Every scope: matching publication history and materialized webhook deliveries,
   including deliveries whose publication was already pruned. Product keys must
   carry their tenant and applicable organization/member identifiers.
@@ -157,11 +161,21 @@ before the control plane sends its acknowledgement.
 
 A product migration replaces `purge_product_resources(kind, scope, target)` to
 delete its own descendants in dependency order within the caller's transaction.
-The foundation implementation has nothing to remove. Keep the fixed search path
+The foundation implementation has nothing to remove. Migration `000022` is the
+first to replace it: the hook calls `purge_index_resources`, and a later
+product migration adds its own call beside it. Keep the fixed search path
 and revoke PUBLIC execution. Never make external calls or commit from this hook.
 The hook runs as the migration owner inside the purge's tenant context; any
 owner code that clears `app.tenant_id` can read and update every tenant's
 accounts, so keep the context set while touching `users`.
+The index purge deletes from tables the application role owns. It refuses a
+table that carries a trigger, a rule or a row security policy rather than run
+it as the owner, and the purge then fails until the table is repaired.
+The index adapter holds the write barrier around each index write, on a
+transaction of the application pool, because the index engine writes on its
+own connections; it also refuses an organization that no longer exists, since
+no foreign key ties the index to its owners. Export of index content is not
+covered yet: it is decided before real content is indexed.
 Unknown product foreign keys make purge fail closed. Tests exercise a real
 product FK, prove rollback, replace the hook and retry successfully. Product
 migrations must restore their previous hook on rollback; refuse foundation

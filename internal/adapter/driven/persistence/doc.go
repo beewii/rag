@@ -152,4 +152,13 @@
 // purge runs as rag on index tables that rag_app owns. Rollback refuses while
 // an index schema holds a table, then drops the empty schemas; the revoked
 // CREATE privileges stay revoked.
+// Migration 000022 replaces the purge_product_resources hook with a call to
+// purge_index_resources. A tenant purge drops the tenant index schema; an
+// organization purge deletes the chunks and the document metadata whose source
+// starts with rag://<organization UUID>/, and the chunks cascade to their
+// collection links; a member purge removes nothing. The hook runs as rag on
+// tables rag_app owns, so it locks each table and refuses one that carries a
+// trigger, a rule or a row security policy instead of running it. A tenant
+// the index never opened has no table and is skipped. Rollback restores the
+// foundation hook.
 package persistence

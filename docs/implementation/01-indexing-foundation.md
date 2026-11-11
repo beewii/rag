@@ -125,7 +125,14 @@ of its tenant or organization.
   set default privileges for their owner, and the right to `SET ROLE` alone
   is not enough.
 - The purge hook runs with `search_path` set to `pg_catalog`, so it qualifies
-  the tenant schema and every amoxtli table it touches.
+  the tenant schema and every amoxtli table it touches. Migration `000022`
+  installs it. A tenant the index never opened has no table yet, and its
+  organization purge skips them.
+- The hook runs as the migration owner on tables the application role owns,
+  so anything that role attached to them would run as the owner. The hook
+  locks each table, then refuses one that is not the plain table amoxtli
+  creates: a trigger, a rule, a row security policy or a `source` column that
+  is not text makes the purge fail and roll back.
 - A member purge removes nothing from the index.
 - amoxtli writes on its own connections, so an index write cannot run inside
   the transaction of the lifecycle write barrier. The adapter therefore holds
@@ -136,6 +143,13 @@ of its tenant or organization.
   Scheduling a deletion takes the exclusive lock, so it waits for index writes
   in flight, and no write starts once the owner is deleted. A purge therefore
   never runs beside a write for the scope it removes.
+- The index has no foreign key to its owners, so the barrier also refuses a
+  tenant or an organization that does not exist: a purged organization would
+  otherwise accept passages nothing removes. A refused write reports
+  `ErrOwnerDeleted` and leaves the tenant pool open.
+- Searches and the first use of a tenant stay outside the barrier. The first
+  use only creates empty tables, and PostgreSQL serializes it with the drop
+  of the schema.
 
 ### Connection budget
 
