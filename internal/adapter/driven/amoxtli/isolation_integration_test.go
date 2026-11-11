@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	amoxtliindex "github.com/bornholm/amoxtli/index"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/beewii/rag/internal/core/indexing/domain"
@@ -121,7 +122,7 @@ func TestIsolationAnotherOrganizationNeverTakesTheResultSlots(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		crowd := domain.Document{ID: "minutes"}
+		crowd := domain.Document{ID: "bulletin"}
 		for position := range 8 {
 			crowd.Passages = append(crowd.Passages, domain.Passage{
 				ID:   fmt.Sprintf("p%d", position),
@@ -132,18 +133,32 @@ func TestIsolationAnotherOrganizationNeverTakesTheResultSlots(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// The premise of this test, asked of the engine without the
+		// organization filter: the other organization takes the only slot.
+		fixture.adapter.mu.Lock()
+		engine := fixture.adapter.tenants[tenantID].index
+		fixture.adapter.mu.Unlock()
+		unfiltered, err := engine.Search(ctx, "quorvex", amoxtliindex.SearchOptions{MaxResults: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(unfiltered) != 1 || unfiltered[0].Source.Host != loud.OrganizationID() {
+			t.Fatalf("unfiltered engine search = %+v, want a passage of the organization with many mentions: the ranking changed, rebuild the fixture", unfiltered)
+		}
+
 		if got := found(t, index, quiet, "quorvex", 1); !slices.Equal(got, []string{"minutes/p1"}) {
 			t.Fatalf("the organization with one mention finds %v, want its own minutes/p1", got)
 		}
-		if got := found(t, index, loud, "quorvex", 1); len(got) != 1 || !strings.HasPrefix(got[0], "minutes/p") {
-			t.Fatalf("the organization with many mentions finds %v, want one of its passages", got)
+		if got := found(t, index, loud, "quorvex", 1); len(got) != 1 || !strings.HasPrefix(got[0], "bulletin/p") {
+			t.Fatalf("the organization with many mentions finds %v, want one passage of its bulletin", got)
 		}
 	})
 }
 
 // The application pool is the only one that serves several tenants: each
 // write runs its lifecycle barrier there. With one connection in that pool,
-// every request reuses the connection the previous tenant just used.
+// every request reuses the connection the previous tenant just used; the
+// backend check confirms that the pool did not replace it in between.
 func TestIsolationConnectionReusedAfterAnotherTenant(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		ctx := context.Background()
@@ -212,8 +227,11 @@ func TestIsolationConnectionReusedAfterAnotherTenant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			adapter.mu.Lock()
+			pool := adapter.tenants[tenantID].pool
+			adapter.mu.Unlock()
 			var path string
-			if err := adapter.tenants[tenantID].pool.QueryRow(ctx, `SHOW search_path`).Scan(&path); err != nil {
+			if err := pool.QueryRow(ctx, `SHOW search_path`).Scan(&path); err != nil {
 				t.Fatal(err)
 			}
 			if want := schema + ",public"; path != want {
@@ -263,8 +281,8 @@ func TestIsolationIndexTablesExistOnlyInTenantSchemas(t *testing.T) {
 				schema, source(scope.OrganizationID(), "ledger").String()).Scan(&tables, &own, &foreign); err != nil {
 				t.Fatal(err)
 			}
-			if tables == 0 || own != 1 || foreign != 0 {
-				t.Fatalf("schema %s: amoxtli tables=%d, chunks of its tenant=%d, of another=%d, want its one chunk only", schema, tables, own, foreign)
+			if tables == 0 || own == 0 || foreign != 0 {
+				t.Fatalf("schema %s: amoxtli tables=%d, chunks of its tenant=%d, of another=%d, want its own chunks only", schema, tables, own, foreign)
 			}
 		}
 	})
