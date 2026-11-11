@@ -16,6 +16,8 @@ BEGIN
     IF kind = 'tenant' THEN
         EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', schema_name);
     ELSIF kind = 'organization' THEN
+        -- The BM25 statistics tables are left alone: with BM25 off they
+        -- hold no lexeme, only a counter of changed chunks.
         -- rag_app owns the tables. On the two this hook deletes from, a
         -- trigger, a rule or a policy it added would run as rag. The deletion
         -- of a chunk cascades to its collection links as rag_app. The hook

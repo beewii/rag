@@ -172,6 +172,16 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 		}
 		intact("the neighbouring organization", neighbour)
 		intact("the other tenant", other)
+		// The purge leaves the tenant-wide BM25 statistics alone. That holds
+		// only while they are empty, as they are with BM25 off.
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lexemes int
+		if err := fixture.owner.QueryRow(ctx, fmt.Sprintf(`SELECT (SELECT count(*) FROM %[1]s.amoxtli_lexeme_stats) + (SELECT count(*) FROM %[1]s.amoxtli_lexeme_stats_meta)`, schema)).Scan(&lexemes); err != nil || lexemes != 0 {
+			t.Fatalf("BM25 statistics hold %d rows, err=%v: decide what an organization purge does with them", lexemes, err)
+		}
 		if err := fixture.adapter.Replace(ctx, purged, domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "A turquoise atlas."}}}); !errors.Is(err, domain.ErrOwnerDeleted) {
 			t.Fatalf("replace for a purged organization = %v, want ErrOwnerDeleted", err)
 		}
@@ -187,10 +197,6 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 		fixture.scheduleDeletion(t, "tenant", tenantID, tenantID)
 		if err := fixture.purge("tenant", tenantID, tenantID); err != nil {
 			t.Fatalf("purge the tenant: %v", err)
-		}
-		schema, err := SchemaName(tenantID)
-		if err != nil {
-			t.Fatal(err)
 		}
 		var schemas int
 		if err := fixture.owner.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname = $1`, schema).Scan(&schemas); err != nil || schemas != 0 {
