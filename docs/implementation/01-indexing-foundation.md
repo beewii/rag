@@ -201,3 +201,8 @@ of its tenant or organization.
 - Purging a tenant or an organization removes its index data, and a failure
   rolls the purge back.
 - `make verify` and `make docker-build` pass.
+
+The isolation criteria are the tests of
+`internal/adapter/driven/amoxtli/isolation_integration_test.go`. They go
+through the core port, and each names the isolation layer whose removal makes
+it fail: the organization filter of the engine, or the schema of the tenant.
