@@ -22,5 +22,9 @@ BEGIN
     ALTER ROLE rag NOBYPASSRLS;
 END $$;
 
+-- The owner purges index tables that rag_app owns. Migration 000021 checks
+-- this membership; it grants rag_app nothing.
+GRANT rag_app TO rag WITH INHERIT TRUE, SET FALSE;
+
 SELECT format('GRANT CONNECT ON DATABASE %I TO rag_app, rag_provisioner, rag_webhook', current_database()) \gexec
 GRANT USAGE ON SCHEMA public TO rag_app, rag_provisioner, rag_webhook;

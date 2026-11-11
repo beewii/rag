@@ -17,8 +17,13 @@ belong to epics 2 to 9.
   followed by the 32 hexadecimal digits of the tenant UUID, in lower case. The
   name is derived, never read from a request. The index adapter and the purge
   hook apply the same rule, and one integration test covers both.
-- A numbered migration creates the schema with its tenant, in the same
-  transaction, and backfills the tenants that already exist.
+- Migration `000021` creates the schema with its tenant, in the same
+  transaction, through a trigger on the tenant insert, and backfills the
+  tenants that already exist. A schema already present under the name is
+  replaced when it is empty; when it still holds objects the tenant creation
+  fails, so a tenant never inherits the passages of an earlier one.
+- Rolling migration `000021` back is refused while an index schema holds a
+  table. It then drops the empty schemas.
 - amoxtli reaches a tenant through a connection pool whose `search_path` is
   that schema followed by `public`. The path is set when a connection is
   opened and never changed afterwards, and a pool is never shared between
@@ -46,6 +51,12 @@ pools; the second needs changes in amoxtli.
 - amoxtli creates its own tables at first use, in the tenant schema. The
   application role owns them. It holds `USAGE` and `CREATE` on each tenant
   index schema, and `CREATE` neither on `public` nor on the database.
+  Migration `000021` revokes both from `PUBLIC` and from the application role,
+  and aborts if the role still holds one, for instance through another role.
+  Temporary objects stay allowed: PostgreSQL grants `TEMPORARY` to `PUBLIC`,
+  they are local to a session, and revoking it would bind every role.
+- The migration owner owns each index schema, and no other role holds a
+  privilege on it.
 - Besides its chunk, collection link, and document metadata tables, amoxtli
   always creates three BM25 statistics tables. With BM25 off, as in this epic,
   they hold only a change counter. Enabling BM25 later first requires deciding
@@ -106,10 +117,13 @@ of its tenant or organization.
   schema, inside the purge transaction: its chunks, which cascade to their
   collection links, and its document metadata, which no foreign key ties to
   the chunks. The purge runs as the migration owner while the tables belong
-  to the application role; the sub-issue that provisions index storage (#8)
-  settles how the owner is granted those rights. The grant must also cover
-  the tables amoxtli creates later, and it gives runtime roles nothing on
-  foundation tables.
+  to the application role. The owner therefore inherits the application role:
+  an administrator runs `GRANT rag_app TO rag WITH INHERIT TRUE, SET FALSE`
+  before migration `000021`, which aborts without it. The membership covers
+  the tables amoxtli creates later and gives runtime roles nothing. On
+  PostgreSQL 18 a role without it can neither delete from those tables nor
+  set default privileges for their owner, and the right to `SET ROLE` alone
+  is not enough.
 - The purge hook runs with `search_path` set to `pg_catalog`, so it qualifies
   the tenant schema and every amoxtli table it touches.
 - A member purge removes nothing from the index.
@@ -123,13 +137,30 @@ of its tenant or organization.
   in flight, and no write starts once the owner is deleted. A purge therefore
   never runs beside a write for the scope it removes.
 
+### Connection budget
+
+- Each tenant in use has one pool of two connections at most, whatever the
+  size of the application pool. The pool keeps no minimum and closes a
+  connection idle for one minute, so a tenant without index activity holds
+  none. Both values are constants of the adapter until a consumer needs to
+  tune them.
+- The first users of a tenant share one open, so a burst on a tenant not yet
+  opened holds one pool, not one per request.
+- Each index write also holds one connection of the application pool for its
+  duration, and so does the first use of a tenant. A tenant runs two writes
+  at a time and the others wait before taking that connection, so one tenant
+  holds two connections of the application pool at most.
+- One replica therefore holds at most two connections per tenant with index
+  activity in the last minute, plus its application pool, which must leave
+  room for the index writes in flight. Nothing caps the number of tenants in
+  use at once: the indexing queue of epic 5 bounds the writers.
+
 ## Deferred
 
 | Topic | Decided in |
 | --- | --- |
 | Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Epic 5 review |
 | Export coverage of index content, before real content is indexed. | Epic 5 review, with epic 9 |
-| Connection budget: one small pool per active tenant, plus one application connection held during each index write. | Sub-issue that provisions index storage (#8) |
 | Suspension. This epic adds no rule: the index data of a suspended tenant or organization is kept, and the write barrier refuses deleted owners only. Whether background synchronization and indexing continue for a suspended owner, and whether its index stays searchable. | Epic 3 review, with epic 5 for indexing and epic 7 for search |
 
 ## Exit criteria
