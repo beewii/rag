@@ -145,11 +145,13 @@ internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/indexing/                       search index port, scoped by tenant and organization
+internal/core/sources/                        organization sources and the connector contract
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driven/amoxtli/              full-text index on amoxtli, one schema and pool per tenant
+internal/adapter/driven/netguard/             network policy and guarded dialer of source connectors
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -168,8 +170,13 @@ under the same rules. The first one is `internal/core/indexing`: its port
 indexes, deletes, and searches passages within a tenant and an organization,
 and `internal/adapter/driven/amoxtli` implements it. Nothing calls it yet, so
 it has no command-line wiring; see
-[the epic 1 review](docs/implementation/01-indexing-foundation.md). Sources and
-their connectors follow [the epic 2 review](docs/implementation/02-sources-and-connectors.md).
+[the epic 1 review](docs/implementation/01-indexing-foundation.md).
+`internal/core/sources` holds the sources of organizations and the connector
+contract each provider adapter implements, as
+[the epic 2 review](docs/implementation/02-sources-and-connectors.md) decided;
+`internal/adapter/driven/netguard` is the dialer every connector uses. The
+screens and the connectors land with the following issues, so sources have no
+command-line wiring yet either.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -264,6 +271,12 @@ removing that membership removes the account from its teams with one
 be deleted only once it has no members. The `team` and `team_membership`
 ownership keys are independent; neither enables platform administration.
 
+Sources connect an organization to external document systems. They are local
+to RAG in both modes, and `manage_sources` (held by `org:owner` and
+`org:admin`) manages them; a member sees no source configuration. The sources
+context checks no permission itself: the HTTP adapter does, before any use
+case.
+
 An `admin:platform` may supply their own verified principal email as the first
 owner during standalone tenant creation. That exact account is linked at
 creation and appears immediately in `GET /tenants`; a different owner email
@@ -350,6 +363,11 @@ its index schema and an organization purge deletes its passages, as
 [Resource lifecycle](docs/resource-lifecycle.md) describes. The index adapter
 refuses a write for a deleted tenant or organization.
 
+Migration `000023` adds the sources of organizations. Source connectors dial
+only the private networks `RAG_SOURCE_ALLOWED_NETWORKS` lists, and never a
+link-local or cloud metadata address; see
+[the epic 2 review](docs/implementation/02-sources-and-connectors.md#network-access).
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -387,6 +405,7 @@ Important variables:
 | `RAG_AUTH_RATE_LIMIT_PER_CLIENT` | `30` per tenant, client, and minute |
 | `RAG_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
 | `RAG_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
+| `RAG_SOURCE_ALLOWED_NETWORKS` | empty (connectors reach public addresses only; loopback may be listed outside production) |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |

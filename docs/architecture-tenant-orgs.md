@@ -19,7 +19,8 @@ The authorization axes remain independent:
 
 - `tenant:owner` supervises accounts, organizations, and tenant audit metadata;
 - `org:owner`, `org:admin`, and `org:member` control one organization; owners
-  and admins hold `manage_teams` for its teams;
+  and admins hold `manage_teams` for its teams and `manage_sources` for its
+  sources;
 - `admin:platform` is a global opaque permission used by local
   `/platform` routes.
 
