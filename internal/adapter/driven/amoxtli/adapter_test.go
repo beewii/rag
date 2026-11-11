@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bornholm/amoxtli/index"
 	"github.com/bornholm/amoxtli/model"
@@ -153,11 +154,18 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 		return err != nil && strings.Contains(err.Error(), "closed pool")
 	}
 
+	// Each publish ends an open in flight.
+	begin := func() chan struct{} {
+		opening := make(chan struct{})
+		adapter.opening[testTenant] = opening
+		return opening
+	}
+
 	// Retiring another tenant leaves this one alone.
 	unrelated := newIndex()
 	before := adapter.retirements[testTenant]
 	adapter.RetireTenant(otherOrganization)
-	if published, err := adapter.publish(testTenant, unrelated, before); err != nil || published != unrelated {
+	if published, err := adapter.publish(testTenant, begin(), unrelated, before); err != nil || published != unrelated {
 		t.Fatalf("publish across the retirement of another tenant = %v, %v", published, err)
 	}
 	adapter.RetireTenant(testTenant)
@@ -168,7 +176,7 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	stale := newIndex()
 	before = adapter.retirements[testTenant]
 	adapter.RetireTenant(testTenant)
-	published, err := adapter.publish(testTenant, stale, before)
+	published, err := adapter.publish(testTenant, begin(), stale, before)
 	if err != nil || published != nil {
 		t.Fatalf("publish across a retirement = %v, %v, want nothing published", published, err)
 	}
@@ -177,14 +185,102 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	}
 
 	fresh := newIndex()
-	published, err = adapter.publish(testTenant, fresh, adapter.retirements[testTenant])
+	published, err = adapter.publish(testTenant, begin(), fresh, adapter.retirements[testTenant])
 	if err != nil || published != fresh {
 		t.Fatalf("publish = %v, %v, want the opened index", published, err)
 	}
-	duplicate := newIndex()
-	published, err = adapter.publish(testTenant, duplicate, adapter.retirements[testTenant])
-	if err != nil || published != fresh || !closed(duplicate) {
-		t.Fatalf("a second open must yield to the published index: %v, %v", published, err)
+	if len(adapter.opening) != 0 {
+		t.Fatal("a publish must end the open in flight")
+	}
+}
+
+// The first users of a tenant share one open: each pool it opened would hold
+// connections of its own.
+func TestFirstUsersWaitForTheOpenInFlight(t *testing.T) {
+	adapter := unreachableAdapter(t)
+	ctx := context.Background()
+	type outcome struct {
+		tenant *tenantIndex
+		err    error
+	}
+	wait := func(ctx context.Context) chan outcome {
+		done := make(chan outcome, 1)
+		go func() {
+			tenant, err := adapter.tenant(ctx, testTenant)
+			done <- outcome{tenant, err}
+		}()
+		return done
+	}
+	stillWaiting := func(done chan outcome) {
+		t.Helper()
+		select {
+		case got := <-done:
+			t.Fatalf("a first user did not wait for the open in flight: %v, %v", got.tenant, got.err)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	begin := func() chan struct{} {
+		opening := make(chan struct{})
+		adapter.mu.Lock()
+		adapter.opening[testTenant] = opening
+		adapter.mu.Unlock()
+		return opening
+	}
+
+	opening := begin()
+	canceled, cancel := context.WithCancel(ctx)
+	impatient, patient := wait(canceled), wait(ctx)
+	stillWaiting(impatient)
+	stillWaiting(patient)
+	cancel()
+	if got := <-impatient; !errors.Is(got.err, context.Canceled) {
+		t.Fatalf("a canceled first user = %v, want its context error", got.err)
+	}
+	stillWaiting(patient)
+
+	pool, err := pgxpool.NewWithConfig(ctx, adapter.base.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := &tenantIndex{pool: pool}
+	if _, err := adapter.publish(testTenant, opening, opened, adapter.retirements[testTenant]); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-patient; got.err != nil || got.tenant != opened {
+		t.Fatalf("a first user after the open = %v, %v, want the published index", got.tenant, got.err)
+	}
+
+	// A failed open is not shared: the next first user opens for itself,
+	// here against a server that refuses connections.
+	adapter.RetireTenant(testTenant)
+	opening = begin()
+	retrying := wait(ctx)
+	stillWaiting(retrying)
+	adapter.mu.Lock()
+	adapter.endOpening(testTenant, opening)
+	adapter.mu.Unlock()
+	if got := <-retrying; got.err == nil || errors.Is(got.err, context.Canceled) {
+		t.Fatalf("a first user after a failed open = %v, want its own open error", got.err)
+	}
+	if len(adapter.opening) != 0 {
+		t.Fatal("a failed open must not stay in flight")
+	}
+}
+
+func TestTenantPoolIsSmallWhateverTheApplicationPool(t *testing.T) {
+	base, err := pgxpool.ParseConfig("postgres://rag_app:rag_app@127.0.0.1:1/rag?sslmode=disable&pool_max_conns=40&pool_min_conns=5&pool_min_idle_conns=3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := tenantPoolConfig(base, "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10")
+	if config.MaxConns != tenantPoolMaxConns || config.MinConns != 0 || config.MinIdleConns != 0 || config.MaxConnIdleTime != tenantPoolIdleTime {
+		t.Fatalf("tenant pool: max=%d min=%d min idle=%d idle time=%s", config.MaxConns, config.MinConns, config.MinIdleConns, config.MaxConnIdleTime)
+	}
+	if got, want := config.ConnConfig.RuntimeParams["search_path"], "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10,public"; got != want {
+		t.Fatalf("search_path = %q, want %q", got, want)
+	}
+	if base.MaxConns != 40 || base.MinConns != 5 || base.MinIdleConns != 3 || base.ConnConfig.RuntimeParams["search_path"] != "" {
+		t.Fatal("the application pool configuration must stay untouched")
 	}
 }
 

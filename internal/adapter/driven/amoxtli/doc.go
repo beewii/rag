@@ -9,7 +9,13 @@
 // the role of the pool. The adapter creates no schema: it refuses a tenant
 // whose schema does not exist. A schema dropped right after that check would
 // send amoxtli to public, so the adapter relies on the pool role holding no
-// CREATE on public.
+// CREATE on public. Migration 000021 creates the schema with its tenant and
+// enforces that.
+//
+// A tenant pool holds two connections at most, whatever the size of the
+// application pool, and none once its tenant has been idle for a minute. The
+// first users of a tenant share one open, so they never hold more than one
+// pool between them.
 //
 // Inside a tenant schema the organizations share the tables, so the adapter
 // is the organization boundary. Every document source is

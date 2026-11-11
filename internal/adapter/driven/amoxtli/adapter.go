@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bornholm/amoxtli/index"
 	"github.com/bornholm/amoxtli/index/postgres"
@@ -19,6 +20,14 @@ import (
 
 var errClosed = errors.New("index adapter is closed")
 
+// A tenant pool is small and independent of the application pool size. It
+// drops to no connection once its tenant has been idle for tenantPoolIdleTime,
+// so only tenants in use count against the PostgreSQL connection limit.
+const (
+	tenantPoolMaxConns = 2
+	tenantPoolIdleTime = time.Minute
+)
+
 // Adapter serves the indexing port from one amoxtli index per tenant.
 type Adapter struct {
 	base *pgxpool.Config
@@ -27,6 +36,9 @@ type Adapter struct {
 	mu      sync.Mutex
 	closed  bool
 	tenants map[string]*tenantIndex
+	// opening holds, per tenant, a channel closed when the open in flight
+	// ends. Other first users wait for it instead of opening a pool each.
+	opening map[string]chan struct{}
 	// retirements counts the retirements of each tenant. An index opened
 	// across a retirement of its tenant is closed instead of published.
 	retirements map[string]uint64
@@ -54,6 +66,7 @@ func New(base *pgxpool.Config, app *pgxpool.Pool) (*Adapter, error) {
 		base:        base,
 		app:         app,
 		tenants:     make(map[string]*tenantIndex),
+		opening:     make(map[string]chan struct{}),
 		retirements: make(map[string]uint64),
 	}, nil
 }
@@ -214,8 +227,9 @@ func (a *Adapter) acquire(ctx context.Context, tenantID string) (*tenantIndex, e
 }
 
 // tenant returns the published index of a tenant, opening it first if needed.
-// The adapter lock guards the map only: opening happens outside it, so one
-// slow tenant never stalls the others.
+// The adapter lock guards the maps only: opening happens outside it, so one
+// slow tenant never stalls the others. A tenant has one open in flight at
+// most, so its first users never hold more than one pool between them.
 func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, error) {
 	schema, err := SchemaName(tenantID)
 	if err != nil {
@@ -236,14 +250,30 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 			a.mu.Unlock()
 			return tenant, nil
 		}
+		if opening, ok := a.opening[tenantID]; ok {
+			a.mu.Unlock()
+			// The open in flight belongs to another request and may fail
+			// with it, so its outcome is not shared: look again once it ends.
+			select {
+			case <-opening:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			continue
+		}
+		opening := make(chan struct{})
+		a.opening[tenantID] = opening
 		retirements := a.retirements[tenantID]
 		a.mu.Unlock()
 
 		opened, err := a.open(ctx, schema)
 		if err != nil {
+			a.mu.Lock()
+			a.endOpening(tenantID, opening)
+			a.mu.Unlock()
 			return nil, err
 		}
-		tenant, err := a.publish(tenantID, opened, retirements)
+		tenant, err := a.publish(tenantID, opening, opened, retirements)
 		if err != nil {
 			return nil, err
 		}
@@ -253,21 +283,25 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 	}
 }
 
-// publish makes an opened index the index of its tenant. It returns nil when
-// the tenant was retired while the index was opening: the index may belong
-// to storage that was dropped since, so it is closed and the caller opens
-// again.
-func (a *Adapter) publish(tenantID string, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
+// endOpening wakes the first users waiting for the open in flight of a
+// tenant. The caller holds the adapter lock.
+func (a *Adapter) endOpening(tenantID string, opening chan struct{}) {
+	delete(a.opening, tenantID)
+	close(opening)
+}
+
+// publish ends the open in flight of a tenant and makes the opened index the
+// index of that tenant. It returns nil when the tenant was retired while the
+// index was opening: the index may belong to storage that was dropped since,
+// so it is closed and the caller opens again.
+func (a *Adapter) publish(tenantID string, opening chan struct{}, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
 	a.mu.Lock()
-	switch existing, published := a.tenants[tenantID]; {
+	a.endOpening(tenantID, opening)
+	switch {
 	case a.closed:
 		a.mu.Unlock()
 		opened.pool.Close()
 		return nil, errClosed
-	case published:
-		a.mu.Unlock()
-		opened.pool.Close()
-		return existing, nil
 	case a.retirements[tenantID] != retirements:
 		a.mu.Unlock()
 		opened.pool.Close()
@@ -284,11 +318,7 @@ func (a *Adapter) publish(tenantID string, opened *tenantIndex, retirements uint
 // succeeded. Two first calls on one schema can collide on CREATE TABLE IF NOT
 // EXISTS, so the call holds a lock on the schema, shared by every process.
 func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error) {
-	config := a.base.Copy()
-	// A connection of this pool resolves amoxtli's unqualified names in the
-	// tenant schema for its whole life.
-	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
-	pool, err := pgxpool.NewWithConfig(ctx, config)
+	pool, err := pgxpool.NewWithConfig(ctx, tenantPoolConfig(a.base, schema))
 	if err != nil {
 		return nil, fmt.Errorf("open tenant index pool: %w", err)
 	}
@@ -313,6 +343,19 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 		return nil, fmt.Errorf("prepare tenant index: %w", err)
 	}
 	return tenant, nil
+}
+
+// tenantPoolConfig copies base for the pool of one tenant index schema.
+func tenantPoolConfig(base *pgxpool.Config, schema string) *pgxpool.Config {
+	config := base.Copy()
+	// A connection of this pool resolves amoxtli's unqualified names in the
+	// tenant schema for its whole life.
+	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	config.MaxConns = tenantPoolMaxConns
+	config.MinConns = 0
+	config.MinIdleConns = 0
+	config.MaxConnIdleTime = tenantPoolIdleTime
+	return config
 }
 
 func requireSchema(ctx context.Context, pool *pgxpool.Pool, schema string) error {

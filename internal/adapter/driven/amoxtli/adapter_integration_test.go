@@ -17,12 +17,31 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
 	"github.com/beewii/rag/internal/core/indexing/domain"
 )
 
-// indexFixture is one cluster seen as the migration owner, who creates tenant
-// index schemas, and as the application role, who runs the adapter. Until the
-// provisioning migration exists, the tests create the schemas themselves.
+var clusterVariables = []string{"RAG_TEST_DATABASE_URL", "RAG_TEST_RESTRICTED_DATABASE_URL"}
+
+// TestMain rolls the migrations back once the tests are done, so the clusters
+// are left as the persistence tests expect them.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	for _, variable := range clusterVariables {
+		databaseURL := os.Getenv(variable)
+		if databaseURL == "" {
+			continue
+		}
+		if _, err := persistence.Migrate(context.Background(), databaseURL, persistence.MigrationDownAll); err != nil {
+			fmt.Fprintf(os.Stderr, "roll back %s: %v\n", variable, err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+// indexFixture is one migrated cluster seen as the migration owner, who
+// creates tenants, and as the application role, who runs the adapter.
 type indexFixture struct {
 	owner   *pgx.Conn
 	app     *pgxpool.Pool
@@ -30,13 +49,16 @@ type indexFixture struct {
 }
 
 func eachCluster(t *testing.T, test func(t *testing.T, fixture *indexFixture)) {
-	for _, variable := range []string{"RAG_TEST_DATABASE_URL", "RAG_TEST_RESTRICTED_DATABASE_URL"} {
+	for _, variable := range clusterVariables {
 		t.Run(variable, func(t *testing.T) {
 			databaseURL := os.Getenv(variable)
 			if databaseURL == "" {
 				t.Skip(variable + " is not set")
 			}
 			ctx := context.Background()
+			if _, err := persistence.Migrate(ctx, databaseURL, persistence.MigrationUp); err != nil {
+				t.Fatal(err)
+			}
 			owner, err := pgx.Connect(ctx, databaseURL)
 			if err != nil {
 				t.Fatal(err)
@@ -68,17 +90,26 @@ func eachCluster(t *testing.T, test func(t *testing.T, fixture *indexFixture)) {
 	}
 }
 
+// newTenant inserts a tenant: migration 000021 creates its index schema.
 func (f *indexFixture) newTenant(t *testing.T) string {
 	t.Helper()
 	tenantID := randomUUID(t)
-	f.createSchema(t, tenantID)
+	ctx := context.Background()
+	if _, err := f.owner.Exec(ctx, `INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'Index tenant')`, tenantID, "index-"+tenantID); err != nil {
+		t.Fatalf("insert tenant: %v", err)
+	}
 	t.Cleanup(func() {
 		f.adapter.RetireTenant(tenantID)
 		f.dropSchema(t, tenantID)
+		if _, err := f.owner.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, tenantID); err != nil {
+			t.Errorf("delete tenant %s: %v", tenantID, err)
+		}
 	})
 	return tenantID
 }
 
+// createSchema recreates by hand the schema of a tenant whose schema a test
+// dropped, with the grants of migration 000021.
 func (f *indexFixture) createSchema(t *testing.T, tenantID string) {
 	t.Helper()
 	schema, err := SchemaName(tenantID)
@@ -673,6 +704,110 @@ func TestIndexReportsStorageDroppedDuringFirstUse(t *testing.T) {
 		}
 		if inPublic != 0 {
 			t.Fatalf("amoxtli created %d tables in public", inPublic)
+		}
+	})
+}
+
+// Each pool a first use opens holds connections, so the first users of one
+// tenant must share a single open.
+func TestIndexFirstUsersShareOneOpen(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, randomUUID(t))
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The first use of a schema waits for this lock.
+		if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, schema); err != nil {
+			t.Fatal(err)
+		}
+		unlocked := false
+		unlock := func() {
+			if unlocked {
+				return
+			}
+			unlocked = true
+			if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, schema); err != nil {
+				t.Errorf("unlock: %v", err)
+			}
+		}
+		t.Cleanup(unlock)
+
+		const users = 4
+		searched := make(chan error, users)
+		for range users {
+			go func() {
+				_, err := fixture.adapter.Search(ctx, scope, "anything", 10)
+				searched <- err
+			}()
+		}
+		// Every open in flight waits for the schema lock on a connection of
+		// its own: more than one waiter means more than one pool.
+		observed := false
+		settled := time.Now().Add(300 * time.Millisecond)
+		deadline := time.Now().Add(10 * time.Second)
+		for !observed || time.Now().Before(settled) {
+			var waiting int
+			if err := fixture.owner.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 1 {
+				t.Fatalf("%d first uses are opening the tenant, want one", waiting)
+			}
+			if waiting == 1 && !observed {
+				observed = true
+				settled = time.Now().Add(300 * time.Millisecond)
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the first use never waited for the schema lock")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		unlock()
+		for range users {
+			if err := <-searched; err != nil {
+				t.Fatalf("first use: %v", err)
+			}
+		}
+		if len(fixture.adapter.tenants) != 1 || len(fixture.adapter.opening) != 0 {
+			t.Fatalf("tenants=%d opening=%d, want one published index", len(fixture.adapter.tenants), len(fixture.adapter.opening))
+		}
+	})
+}
+
+// The purge runs as the migration owner on tables the application role owns.
+// On the restricted cluster the owner is not a superuser: it reaches them
+// through its membership in rag_app.
+func TestIndexRowsCanBeDeletedByTheMigrationOwner(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		organizationID := randomUUID(t)
+		scope := mustScope(t, tenantID, organizationID)
+		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A cobalt anchor."}}}
+		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+			t.Fatal(err)
+		}
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefix := "rag://" + organizationID + "/%"
+		// The document carries no metadata, so only its chunks have rows.
+		for table, rows := range map[string]int64{"amoxtli_chunks": 1, "amoxtli_document_metadata": 0} {
+			tag, err := fixture.owner.Exec(ctx, fmt.Sprintf(`DELETE FROM %s.%s WHERE source LIKE $1`, schema, table), prefix)
+			if err != nil {
+				t.Fatalf("delete from %s as the owner: %v", table, err)
+			}
+			if tag.RowsAffected() != rows {
+				t.Fatalf("the owner deleted %d rows from %s, want %d", tag.RowsAffected(), table, rows)
+			}
+		}
+		if ids := searchDocuments(t, fixture.adapter, scope, "cobalt"); len(ids) != 0 {
+			t.Fatalf("results after the owner deleted the rows = %v", ids)
 		}
 	})
 }

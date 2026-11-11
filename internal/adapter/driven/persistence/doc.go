@@ -141,4 +141,15 @@
 // extensions are installed in public, where every tenant index search_path
 // ends, and names the missing one otherwise. An administrator installs them,
 // because vector is not a trusted extension. Rollback is a no-op.
+// Migration 000021 gives each tenant one index schema, named by
+// index_schema_name: idx_ and the 32 hexadecimal digits of the tenant UUID. A
+// trigger creates it in the transaction that inserts the tenant, owned by rag
+// with USAGE and CREATE for rag_app only, and existing tenants are backfilled.
+// A schema left under that name is replaced when empty and refuses the tenant
+// when it still holds objects. The migration revokes CREATE on public and on
+// the database from PUBLIC and rag_app and aborts if rag_app still holds it.
+// It also aborts unless rag inherits rag_app, an administrator step: the
+// purge runs as rag on index tables that rag_app owns. Rollback refuses while
+// an index schema holds a table, then drops the empty schemas; the revoked
+// CREATE privileges stay revoked.
 package persistence

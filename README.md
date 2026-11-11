@@ -123,8 +123,9 @@ make verify
 directories and fixed test-only roles, and always removes them. In
 `postgres-test`, `rag` is the bootstrap superuser, which the main suite
 uses for owner fixtures. In `postgres-restricted-test`, `rag` owns the
-database as a `NOSUPERUSER NOBYPASSRLS` role, as in production, and a focused
-test checks principal resolution and orphan purge under forced RLS.
+database as a `NOSUPERUSER NOBYPASSRLS` role, as in production, and focused
+tests check principal resolution and orphan purge under forced RLS, and the
+provisioning of tenant index schemas.
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.
@@ -294,7 +295,9 @@ The PostgreSQL role names are fixed:
 
 - `rag` owns the database and runs every migration. It may be
   `NOSUPERUSER NOBYPASSRLS`; no runtime role may be a member of it, because
-  its owner-only account policies would then apply to that role;
+  its owner-only account policies would then apply to that role. It is a
+  member of `rag_app`, the other way around, to purge the index tables that
+  role owns;
 - `rag_app` runs the public data plane and is `NOBYPASSRLS`;
 - `rag_provisioner` runs the control plane and CLI and is `NOBYPASSRLS`;
 - `rag_webhook` runs managed delivery and is `NOBYPASSRLS`, without access
@@ -325,6 +328,21 @@ run as a superuser in the application database:
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 ```
+
+Migration `000021` creates one index schema per tenant, where `rag_app`
+creates and owns the index tables. It needs one more administrator statement,
+run with the role creation, and aborts without it:
+
+```sql
+GRANT rag_app TO rag WITH INHERIT TRUE, SET FALSE;
+```
+
+The same migration revokes `CREATE` on schema `public` and on the database
+from `PUBLIC` and `rag_app`, and aborts if `rag_app` still holds it through
+another role. Its rollback is refused while an index schema holds a table.
+The index opens one pool of two connections at most per tenant in use, on top
+of `RAG_DATABASE_MAX_CONNS`; see
+[the connection budget](docs/implementation/01-indexing-foundation.md#connection-budget).
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
