@@ -368,7 +368,7 @@ func TestSourceAllowedPrefixes(t *testing.T) {
 	if prefixes, err := cfg.SourceAllowedPrefixes(); err != nil || len(prefixes) != 0 {
 		t.Fatalf("default SourceAllowedPrefixes() = %v, %v, want none", prefixes, err)
 	}
-	t.Setenv(Prefix+"SOURCE_ALLOWED_NETWORKS", "10.20.0.0/16, 192.168.1.9,fd00::/8,::ffff:10.0.0.8,127.0.0.1/8")
+	t.Setenv(Prefix+"SOURCE_ALLOWED_NETWORKS", "10.20.0.0/16, 192.168.1.9,fd00::/8,::ffff:10.0.0.8,127.0.0.1/8,::ffff:172.16.0.0/108")
 	if cfg, err = Load(); err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
@@ -380,7 +380,7 @@ func TestSourceAllowedPrefixes(t *testing.T) {
 	for _, prefix := range prefixes {
 		got = append(got, prefix.String())
 	}
-	want := []string{"10.20.0.0/16", "192.168.1.9/32", "fd00::/8", "10.0.0.8/32", "127.0.0.0/8"}
+	want := []string{"10.20.0.0/16", "192.168.1.9/32", "fd00::/8", "10.0.0.8/32", "127.0.0.0/8", "172.16.0.0/12"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("SourceAllowedPrefixes() = %v, want %v", got, want)
 	}

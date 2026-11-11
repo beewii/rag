@@ -174,6 +174,12 @@ func TestSourceStoreKeepsSourcesInTheirOrganization(t *testing.T) {
 			t.Fatalf("create under an organization of another tenant: %v", err)
 		}
 
+		// An unknown audit actor is an integrity failure, not a missing owner.
+		stranger := sources.Actor{UserID: "93000000-0000-4000-8000-0000000000ff", RequestID: f.actorA.RequestID}
+		if _, err := f.store.Create(ctx, f.a1, stranger, s3Draft("Unattributed")); err == nil || errors.Is(err, sources.ErrNotFound) {
+			t.Fatalf("create by an unknown actor: %v, want an integrity error", err)
+		}
+
 		// Names are unique per organization without case.
 		if _, err := f.store.Create(ctx, f.a1, f.actorA, s3Draft("ARCHIVES")); !errors.Is(err, sources.ErrConflict) {
 			t.Fatalf("duplicate name: %v", err)

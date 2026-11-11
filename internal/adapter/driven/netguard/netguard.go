@@ -42,9 +42,16 @@ var (
 		netip.MustParsePrefix("100.64.0.0/10"),
 		netip.MustParsePrefix("fc00::/7"),
 	}
-	// An address in the NAT64 well-known prefix reaches the IPv4 address it
-	// embeds, and is judged as that address.
-	nat64 = netip.MustParsePrefix("64:ff9b::/96")
+	// Forms that reach the IPv4 address they embed, and are judged as that
+	// address: NAT64 with the well-known prefix, 6to4, and the deprecated
+	// IPv4-compatible addresses.
+	nat64        = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour    = netip.MustParsePrefix("2002::/16")
+	ipv4Compat   = netip.MustParsePrefix("::/96")
+	ipv6Loopback = netip.MustParseAddr("::1")
+	// NAT64 with a local-use prefix embeds IPv4 at a position its operator
+	// chooses: it is refused.
+	nat64Local = netip.MustParsePrefix("64:ff9b:1::/48")
 )
 
 // Policy says which addresses connectors may reach. Allowed lists the
@@ -60,12 +67,8 @@ func (p Policy) Check(addr netip.Addr) error {
 	if !addr.IsValid() {
 		return ErrAddressRefused
 	}
-	addr = addr.WithZone("").Unmap()
-	if nat64.Contains(addr) {
-		bytes := addr.As16()
-		addr = netip.AddrFrom4([4]byte{bytes[12], bytes[13], bytes[14], bytes[15]})
-	}
-	if addr.IsUnspecified() || contains(alwaysRefused, addr) {
+	addr = embeddedIPv4(addr.WithZone("").Unmap())
+	if addr.IsUnspecified() || nat64Local.Contains(addr) || contains(alwaysRefused, addr) {
 		return ErrAddressRefused
 	}
 	if contains(loopback, addr) {
@@ -78,6 +81,21 @@ func (p Policy) Check(addr netip.Addr) error {
 		return ErrAddressRefused
 	}
 	return nil
+}
+
+// embeddedIPv4 returns the IPv4 address an IPv6 address reaches through
+// translation, or the address itself.
+func embeddedIPv4(addr netip.Addr) netip.Addr {
+	bytes := addr.As16()
+	switch {
+	case !addr.Is6():
+		return addr
+	case nat64.Contains(addr), ipv4Compat.Contains(addr) && !addr.IsUnspecified() && addr != ipv6Loopback:
+		return netip.AddrFrom4([4]byte{bytes[12], bytes[13], bytes[14], bytes[15]})
+	case sixToFour.Contains(addr):
+		return netip.AddrFrom4([4]byte{bytes[2], bytes[3], bytes[4], bytes[5]})
+	}
+	return addr
 }
 
 func contains(prefixes []netip.Prefix, addr netip.Addr) bool {

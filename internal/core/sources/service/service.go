@@ -100,14 +100,18 @@ func (s *Sources) Declare(ctx context.Context, scope domain.Scope, actor domain.
 }
 
 // Edit replaces the name and the location of a source, keeping its provider
-// and its state. A source changed by another request since it was read here
-// is ErrConflict.
+// and its state. change.UpdatedAt is the version the edit is based on, the one
+// the person saw: a source changed since is ErrConflict, so a stale form never
+// overwrites a newer configuration.
 func (s *Sources) Edit(ctx context.Context, scope domain.Scope, actor domain.Actor, change domain.Source) (domain.Source, error) {
 	if err := validate(scope, actor); err != nil {
 		return domain.Source{}, err
 	}
 	if err := domain.ValidateID(change.ID); err != nil {
 		return domain.Source{}, err
+	}
+	if change.UpdatedAt.IsZero() {
+		return domain.Source{}, fmt.Errorf("%w: an edit names the version it is based on", domain.ErrInvalidSource)
 	}
 	current, err := s.store.Get(ctx, scope, change.ID)
 	if err != nil {
@@ -116,8 +120,9 @@ func (s *Sources) Edit(ctx context.Context, scope domain.Scope, actor domain.Act
 	if change.Provider != current.Provider {
 		return domain.Source{}, fmt.Errorf("%w: the provider of a source never changes", domain.ErrInvalidSource)
 	}
+	version := change.UpdatedAt
 	change.State, change.LastTest = current.State, nil
-	return s.update(ctx, scope, actor, change, current.UpdatedAt, "edit source")
+	return s.update(ctx, scope, actor, change, version, "edit source")
 }
 
 // SetState enables or disables a source, keeping its configuration. A source

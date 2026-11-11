@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/beewii/rag/internal/core/sources/domain"
@@ -23,6 +24,11 @@ type SourceStore struct{ pool *pgxpool.Pool }
 var _ driven.Store = (*SourceStore)(nil)
 
 func NewSourceStore(pool *pgxpool.Pool) *SourceStore { return &SourceStore{pool: pool} }
+
+func isConstraint(err error, name string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
+}
 
 const sourceColumns = `id, provider, name, location, disabled_at IS NULL, last_test_outcome, last_tested_at, updated_at`
 
@@ -94,7 +100,9 @@ func recordSource(ctx context.Context, tx pgx.Tx, scope domain.Scope, actor doma
 }
 
 // sourceError translates storage and lifecycle errors into the errors of the
-// sources context, which never sees the tenancy ones.
+// sources context, which never sees the tenancy ones. Only the foreign key on
+// the organization means a missing owner; any other integrity failure, such
+// as an unknown audit actor, stays an error.
 func sourceError(err error, operation string) error {
 	switch {
 	case err == nil:
@@ -103,7 +111,7 @@ func sourceError(err error, operation string) error {
 		return domain.ErrOwnerDeleted
 	case isUnique(err):
 		return domain.ErrConflict
-	case isForeignKey(err):
+	case isConstraint(err, "sources_organization_fkey"):
 		return domain.ErrNotFound
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrInvalidSource), errors.Is(err, domain.ErrOwnerDeleted):
 		return err

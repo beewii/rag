@@ -19,7 +19,7 @@ CREATE TABLE sources (
     UNIQUE (tenant_id, organization_id, id),
     -- No cascade: the purge hook removes sources first, and a foreign key the
     -- hook forgot makes the purge fail closed.
-    FOREIGN KEY (tenant_id, organization_id) REFERENCES organizations (tenant_id, id)
+    CONSTRAINT sources_organization_fkey FOREIGN KEY (tenant_id, organization_id) REFERENCES organizations (tenant_id, id)
 );
 CREATE UNIQUE INDEX sources_tenant_organization_name_key ON sources (tenant_id, organization_id, lower(name));
 

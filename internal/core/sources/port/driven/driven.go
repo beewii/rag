@@ -46,7 +46,8 @@ type Connector interface {
 	Test(ctx context.Context, source domain.Source) domain.TestOutcome
 	// Discover returns one page of at most limit items, starting at cursor,
 	// an opaque value from a previous page; an empty cursor starts the
-	// listing. A failure returns an error and never a partial page.
+	// listing. The caller asks for 1 to domain.MaxPageLength items. A failure
+	// returns an error and never a partial page.
 	Discover(ctx context.Context, source domain.Source, cursor string, limit int) (domain.Page, error)
 	// Open streams the content of one item. The caller closes the reader;
 	// canceling ctx ends the read. The connector never writes the content to

@@ -165,6 +165,11 @@ func parsePrefixes(values []string, label string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s %q must be an IP address or CIDR prefix", label, value)
 		}
+		// Addresses are compared unmapped, so an IPv4 range written in its
+		// mapped IPv6 form becomes that IPv4 range.
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes, nil

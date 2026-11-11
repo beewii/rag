@@ -4,8 +4,9 @@
 // Connectors dial from the RAG server toward an endpoint an organization
 // administrator typed, so the policy judges the address each connection
 // actually reaches, after name resolution and normalization, in the Control
-// hook of net.Dialer. An IPv4 address mapped into IPv6, or embedded in the
-// NAT64 well-known prefix, is judged as IPv4.
+// hook of net.Dialer. An IPv6 address that reaches an IPv4 address, mapped,
+// IPv4-compatible, 6to4 or behind the NAT64 well-known prefix, is judged as
+// that IPv4 address; a local-use NAT64 prefix is refused.
 //
 // Link-local addresses, which hold the cloud metadata endpoints, unspecified,
 // "this network", broadcast and multicast addresses are always refused.

@@ -239,11 +239,12 @@ func TestEditKeepsTheProviderAndTheState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sources.SetState(ctx, scope(t), actor, created.ID, domain.StateDisabled); err != nil {
+	disabled, err := sources.SetState(ctx, scope(t), actor, created.ID, domain.StateDisabled)
+	if err != nil {
 		t.Fatal(err)
 	}
 	change := draft()
-	change.ID, change.Name, change.State = created.ID, "Renamed", domain.StateActive
+	change.ID, change.Name, change.State, change.UpdatedAt = created.ID, "Renamed", domain.StateActive, disabled.UpdatedAt
 	edited, err := sources.Edit(ctx, scope(t), actor, change)
 	if err != nil {
 		t.Fatal(err)
@@ -251,14 +252,46 @@ func TestEditKeepsTheProviderAndTheState(t *testing.T) {
 	if edited.Name != "Renamed" || edited.State != domain.StateDisabled {
 		t.Fatalf("edited = %+v, want the new name and the disabled state", edited)
 	}
-	other := domain.Source{ID: created.ID, Provider: domain.ProviderSMB, Name: "Share", SMB: &domain.SMBLocation{Host: "files", Share: "docs"}}
+	other := domain.Source{ID: created.ID, Provider: domain.ProviderSMB, Name: "Share", SMB: &domain.SMBLocation{Host: "files", Share: "docs"}, UpdatedAt: edited.UpdatedAt}
 	if _, err := sources.Edit(ctx, scope(t), actor, other); !errors.Is(err, domain.ErrInvalidSource) {
 		t.Fatalf("provider change = %v, want ErrInvalidSource", err)
 	}
 	missing := draft()
-	missing.ID = "22222222-2222-4333-8444-555555555555"
+	missing.ID, missing.UpdatedAt = "22222222-2222-4333-8444-555555555555", edited.UpdatedAt
 	if _, err := sources.Edit(ctx, scope(t), actor, missing); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("absent source = %v, want ErrNotFound", err)
+	}
+	unversioned := draft()
+	unversioned.ID = created.ID
+	if _, err := sources.Edit(ctx, scope(t), actor, unversioned); !errors.Is(err, domain.ErrInvalidSource) {
+		t.Fatalf("edit without a version = %v, want ErrInvalidSource", err)
+	}
+}
+
+// Two administrators open the same source; the second submits a form read
+// before the first saved. The second edit must not restore what it saw.
+func TestStaleEditNeverOverwritesANewerConfiguration(t *testing.T) {
+	store := newFakeStore()
+	sources := newSources(t, store, &fakeConnector{})
+	ctx := context.Background()
+	created, err := sources.Declare(ctx, scope(t), actor, draft())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := created, created
+	location := *first.S3
+	location.Bucket = "moved-archives"
+	first.S3 = &location
+	saved, err := sources.Edit(ctx, scope(t), actor, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.Name = "Renamed"
+	if _, err := sources.Edit(ctx, scope(t), actor, second); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("stale edit = %v, want ErrConflict", err)
+	}
+	if kept := store.sources[created.ID]; kept.S3.Bucket != "moved-archives" || kept.Name != saved.Name {
+		t.Fatalf("kept = %+v %+v, want the first edit", kept, *kept.S3)
 	}
 }
 
@@ -325,7 +358,7 @@ func TestTestConnectionOfASourceEditedMeanwhileIsAConflict(t *testing.T) {
 	}
 	connector.during = func() {
 		change := draft()
-		change.ID, change.Name = created.ID, "Edited meanwhile"
+		change.ID, change.Name, change.UpdatedAt = created.ID, "Edited meanwhile", created.UpdatedAt
 		if _, err := sources.Edit(ctx, scope(t), actor, change); err != nil {
 			t.Error(err)
 		}
