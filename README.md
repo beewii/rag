@@ -168,7 +168,8 @@ under the same rules. The first one is `internal/core/indexing`: its port
 indexes, deletes, and searches passages within a tenant and an organization,
 and `internal/adapter/driven/amoxtli` implements it. Nothing calls it yet, so
 it has no command-line wiring; see
-[the epic 1 review](docs/implementation/01-indexing-foundation.md).
+[the epic 1 review](docs/implementation/01-indexing-foundation.md). Sources and
+their connectors follow [the epic 2 review](docs/implementation/02-sources-and-connectors.md).
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

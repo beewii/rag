@@ -11,14 +11,14 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 
 ## Product invariants
 
-- Never persist source files durably; stream and process them transiently. A temporary file or persisted extracted text is an explicit, documented decision. The index keeps the text of indexed passages (`docs/implementation/01-indexing-foundation.md`).
+- Never persist source files durably; stream and process them transiently. A temporary file or persisted extracted text is an explicit, documented decision. The index keeps the text of indexed passages (`docs/implementation/01-indexing-foundation.md`). Never accept a file upload as a source.
 - Store only metadata and derived indexes; the external source stays the reference.
 - Never generate answers: RAG returns documents and passages, and Chat performs retrieval-augmented generation. Serve retrieval only within the access of the member who carries the request's token.
 - Collections are the unit of access, distinct from sources and indexes. Every search, retrieval, and API or MCP response enforces tenant isolation and collection grants through the same core services.
 - Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables. Index storage is one PostgreSQL schema per tenant without RLS: the index adapter enforces the organization scope on every write and every search.
 - Keep connector, embedding, and search contracts in the consuming core context; never mix vectors from different model profiles.
 - Make synchronization and indexing resumable, idempotent, and observable; an unreachable source never deletes its catalog.
-- Keep source credentials and access tokens out of storage, logs, and responses; verify tokens received from Chat without persisting them.
+- Store source credentials only encrypted, under a key held outside the database, and keep them out of logs, responses, and audit facts (`docs/implementation/02-sources-and-connectors.md`). Keep access tokens out of storage, logs, and responses; verify tokens received from Chat without persisting them.
 
 ## Change rules
 
