@@ -128,11 +128,13 @@ of its tenant or organization.
   the tenant schema and every amoxtli table it touches. Migration `000022`
   installs it. A tenant the index never opened has no table yet, and its
   organization purge skips them.
-- The hook runs as the migration owner on tables the application role owns,
-  so anything that role attached to them would run as the owner. The hook
-  locks each table, then refuses one that is not the plain table amoxtli
-  creates: a trigger, a rule, a row security policy or a `source` column that
-  is not text makes the purge fail and roll back.
+- The hook runs as `rag` on tables `rag_app` owns. On the two tables it
+  deletes from, anything `rag_app` attached would run as `rag`. On the
+  collection links, which the deletion of a chunk cascades to as `rag_app`,
+  it could keep the links of a purged organization. The hook locks the three
+  tables, then refuses one that is not the plain table amoxtli creates: a
+  trigger, a rule, a row security policy, a `source` column that is not text
+  or a missing cascade makes the purge fail and roll back.
 - A member purge removes nothing from the index.
 - amoxtli writes on its own connections, so an index write cannot run inside
   the transaction of the lifecycle write barrier. The adapter therefore holds
@@ -146,7 +148,9 @@ of its tenant or organization.
 - The index has no foreign key to its owners, so the barrier also refuses a
   tenant or an organization that does not exist: a purged organization would
   otherwise accept passages nothing removes. A refused write reports
-  `ErrOwnerDeleted` and leaves the tenant pool open.
+  `ErrOwnerDeleted` and leaves the tenant pool open. A write for a purged
+  tenant reports it too, whether or not the replica still holds a pool for
+  the dropped schema.
 - Searches and the first use of a tenant stay outside the barrier. The first
   use only creates empty tables, and PostgreSQL serializes it with the drop
   of the schema.

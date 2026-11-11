@@ -157,8 +157,8 @@
 // organization purge deletes the chunks and the document metadata whose source
 // starts with rag://<organization UUID>/, and the chunks cascade to their
 // collection links; a member purge removes nothing. The hook runs as rag on
-// tables rag_app owns, so it locks each table and refuses one that carries a
-// trigger, a rule or a row security policy instead of running it. A tenant
-// the index never opened has no table and is skipped. Rollback restores the
-// foundation hook.
+// tables rag_app owns, so it locks the three tables and refuses one that
+// carries a trigger, a rule or a row security policy instead of running it,
+// or a link table that lost its cascade. A tenant the index never opened has
+// no table and is skipped. Rollback restores the foundation hook.
 package persistence

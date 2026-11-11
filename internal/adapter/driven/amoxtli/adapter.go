@@ -168,6 +168,14 @@ func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action stri
 		return err
 	}
 	tenant, err := a.acquire(ctx, scope.TenantID())
+	if errors.Is(err, domain.ErrStorageUnavailable) {
+		// A purged tenant has no schema left. Report it as its owner being
+		// deleted, as a replica that still holds its pool does.
+		ownerErr := a.withTransaction(ctx, func(tx pgx.Tx) error { return requireLiveOwner(ctx, tx, scope) })
+		if errors.Is(ownerErr, domain.ErrOwnerDeleted) {
+			return ownerErr
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -197,6 +197,18 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 			t.Fatalf("a purged tenant left %d index schema: %v", schemas, err)
 		}
 		intact("the other tenant", other)
+		// A replica that still holds the pool of the tenant and one that
+		// never opened it refuse a write the same way.
+		document := domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "A turquoise atlas."}}}
+		for _, replica := range []string{"with the pool of the tenant", "without it"} {
+			if err := fixture.adapter.Replace(ctx, neighbour, document); !errors.Is(err, domain.ErrOwnerDeleted) {
+				t.Fatalf("replace in a purged tenant, %s = %v, want ErrOwnerDeleted", replica, err)
+			}
+			if err := fixture.adapter.Delete(ctx, neighbour, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
+				t.Fatalf("delete in a purged tenant, %s = %v, want ErrOwnerDeleted", replica, err)
+			}
+			fixture.adapter.RetireTenant(tenantID)
+		}
 		if _, err := fixture.adapter.Search(ctx, neighbour, "turquoise", 10); !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("search in a purged tenant = %v, want ErrStorageUnavailable", err)
 		}
@@ -229,6 +241,21 @@ func TestIndexPurgeRollsBackWhenTheHookFails(t *testing.T) {
 				name:   "rule",
 				plant:  `CREATE RULE planted AS ON DELETE TO %[1]s.amoxtli_document_metadata DO ALSO SELECT 1`,
 				remove: `DROP RULE planted ON %[1]s.amoxtli_document_metadata`,
+			},
+			{
+				// The deletion of a chunk cascades here as rag_app: the
+				// trigger would keep the links of the purged organization.
+				name: "trigger on the collection links",
+				plant: `CREATE FUNCTION %[1]s.planted() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+					CREATE TRIGGER planted BEFORE DELETE ON %[1]s.amoxtli_chunk_collections FOR EACH ROW EXECUTE FUNCTION %[1]s.planted()`,
+				remove: `DROP TRIGGER planted ON %[1]s.amoxtli_chunk_collections; DROP FUNCTION %[1]s.planted()`,
+			},
+			{
+				name: "collection links without their cascade",
+				plant: `ALTER TABLE %[1]s.amoxtli_chunk_collections DROP CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey,
+					ADD CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey FOREIGN KEY (chunk_id) REFERENCES %[1]s.amoxtli_chunks (id)`,
+				remove: `ALTER TABLE %[1]s.amoxtli_chunk_collections DROP CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey,
+					ADD CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey FOREIGN KEY (chunk_id) REFERENCES %[1]s.amoxtli_chunks (id) ON DELETE CASCADE`,
 			},
 			{
 				name:   "row security",

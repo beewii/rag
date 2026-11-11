@@ -12,26 +12,35 @@ BEGIN
     IF kind = 'tenant' THEN
         EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', schema_name);
     ELSIF kind = 'organization' THEN
-        -- Chunks cascade to their collection links; no foreign key ties the
-        -- document metadata to them.
-        FOREACH table_name IN ARRAY ARRAY['amoxtli_chunks', 'amoxtli_document_metadata'] LOOP
+        FOREACH table_name IN ARRAY ARRAY['amoxtli_chunk_collections', 'amoxtli_chunks', 'amoxtli_document_metadata'] LOOP
             relation := to_regclass(format('%I.%I', schema_name, table_name));
             -- amoxtli creates its tables at the first use of a tenant.
             CONTINUE WHEN relation IS NULL;
-            -- rag_app owns the table: a trigger, a rule or a policy it added
-            -- would run here as rag. The lock keeps one from appearing between
-            -- the check and the deletion.
+            -- rag_app owns the tables. On the two this hook deletes from, a
+            -- trigger, a rule or a policy it added would run as rag. On the
+            -- collection links, which the deletion of a chunk cascades to as
+            -- rag_app, one could keep the links of a purged organization. The
+            -- lock keeps any from appearing between the check and the
+            -- deletion.
             EXECUTE format('LOCK TABLE ONLY %s IN SHARE ROW EXCLUSIVE MODE', relation);
             SELECT c.relkind = 'r' AND NOT c.relrowsecurity
                 AND NOT EXISTS (SELECT 1 FROM pg_rewrite r WHERE r.ev_class = c.oid)
                 AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal)
-                AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'source'
-                    AND a.atttypid = 'text'::regtype AND NOT a.attisdropped)
+                AND CASE table_name
+                    WHEN 'amoxtli_chunk_collections' THEN EXISTS (SELECT 1 FROM pg_constraint k
+                        WHERE k.conrelid = c.oid AND k.contype = 'f' AND k.confdeltype = 'c' AND k.conenforced AND k.convalidated
+                          AND k.confrelid = to_regclass(format('%I.amoxtli_chunks', schema_name)))
+                    ELSE EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'source'
+                        AND a.atttypid = 'text'::regtype AND NOT a.attisdropped)
+                END
             INTO plain FROM pg_class c WHERE c.oid = relation;
             IF NOT plain THEN
-                RAISE EXCEPTION 'index table % is not the plain table amoxtli creates; the purge will not run its triggers, rules or policies as the owner', relation
+                RAISE EXCEPTION 'index table % is not the plain table amoxtli creates; the purge will not run its triggers, rules or policies, nor trust its cascade', relation
                     USING ERRCODE = '55000';
             END IF;
+            -- The links go with their chunks, through the cascade checked
+            -- above.
+            CONTINUE WHEN table_name = 'amoxtli_chunk_collections';
             -- An organization UUID holds no pattern character, and the slash
             -- ends it: no other organization shares the prefix.
             EXECUTE format('DELETE FROM ONLY %s WHERE starts_with(source, $1)', relation)

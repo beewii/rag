@@ -38,7 +38,9 @@
 // organization that is deleted or absent: the index has no foreign key to
 // its owners, so a purged organization would otherwise accept passages
 // again. Scheduling a deletion and purging take the lock exclusively, so
-// they wait for the writes in flight and no write runs beside them. Searches
+// they wait for the writes in flight and no write runs beside them. A write
+// for a purged tenant, whose schema is gone, reports ErrOwnerDeleted as well.
+// Searches
 // and the first use of a tenant, which only creates empty tables, stay
 // outside the barrier.
 //

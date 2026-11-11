@@ -168,9 +168,10 @@ and revoke PUBLIC execution. Never make external calls or commit from this hook.
 The hook runs as the migration owner inside the purge's tenant context; any
 owner code that clears `app.tenant_id` can read and update every tenant's
 accounts, so keep the context set while touching `users`.
-The index purge deletes from tables the application role owns. It refuses a
-table that carries a trigger, a rule or a row security policy rather than run
-it as the owner, and the purge then fails until the table is repaired.
+The index purge runs as `rag` on tables `rag_app` owns. It refuses a table
+that carries a trigger, a rule or a row security policy rather than run it as
+`rag`, and a collection link table without its cascade from the chunks; the
+purge then fails until the table is repaired.
 The index adapter holds the write barrier around each index write, on a
 transaction of the application pool, because the index engine writes on its
 own connections; it also refuses an organization that no longer exists, since
