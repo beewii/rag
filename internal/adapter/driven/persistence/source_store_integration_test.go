@@ -51,9 +51,11 @@ func eachSourceCluster(t *testing.T, test func(t *testing.T, f *sourceFixture)) 
 			t.Cleanup(func() {
 				// Sources hold a foreign key on their organization, which the
 				// shared cleanup deletes.
-				_, _ = base.owner.Exec(`ALTER TABLE sources NO FORCE ROW LEVEL SECURITY`)
-				_, _ = base.owner.Exec(`DELETE FROM sources`)
-				_, _ = base.owner.Exec(`ALTER TABLE sources FORCE ROW LEVEL SECURITY`)
+				for _, table := range []string{"source_credentials", "sources"} {
+					_, _ = base.owner.Exec(`ALTER TABLE ` + table + ` NO FORCE ROW LEVEL SECURITY`)
+					_, _ = base.owner.Exec(`DELETE FROM ` + table)
+					_, _ = base.owner.Exec(`ALTER TABLE ` + table + ` FORCE ROW LEVEL SECURITY`)
+				}
 				dropIndexSchemas(base.owner)
 			})
 			f := &sourceFixture{platformStoreFixture: base}

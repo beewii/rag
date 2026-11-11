@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beewii/rag/internal/core/sources/credential"
 	"github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/port/driven"
 )
@@ -33,13 +35,47 @@ func scope(t *testing.T) domain.Scope {
 
 // fakeStore keeps one organization's sources in memory and records calls.
 type fakeStore struct {
-	sources  map[string]domain.Source
-	calls    []string
-	recorded []domain.TestResult
-	err      error
+	sources     map[string]domain.Source
+	credentials map[string]credential.Sealed
+	calls       []string
+	recorded    []domain.TestResult
+	err         error
+	// loadErr is what LoadCredential returns, such as a deleted owner.
+	loadErr error
 }
 
-func newFakeStore() *fakeStore { return &fakeStore{sources: map[string]domain.Source{}} }
+func newFakeStore() *fakeStore {
+	return &fakeStore{sources: map[string]domain.Source{}, credentials: map[string]credential.Sealed{}}
+}
+
+func (f *fakeStore) ReplaceCredential(_ context.Context, _ domain.Scope, _ domain.Actor, id string, version time.Time, sealed credential.Sealed) (domain.Source, error) {
+	f.calls = append(f.calls, "replace credential")
+	current, ok := f.sources[id]
+	if !ok {
+		return domain.Source{}, domain.ErrNotFound
+	}
+	if !current.UpdatedAt.Equal(version) {
+		return domain.Source{}, domain.ErrConflict
+	}
+	f.credentials[id] = sealed
+	current.UpdatedAt, current.LastTest = current.UpdatedAt.Add(time.Second), nil
+	at := current.UpdatedAt
+	current.CredentialSetAt = &at
+	f.sources[id] = current
+	return current, nil
+}
+
+func (f *fakeStore) LoadCredential(_ context.Context, _ domain.Scope, id string) (credential.Sealed, error) {
+	f.calls = append(f.calls, "load credential")
+	if f.loadErr != nil {
+		return credential.Sealed{}, f.loadErr
+	}
+	sealed, ok := f.credentials[id]
+	if !ok {
+		return credential.Sealed{}, domain.ErrCredentialMissing
+	}
+	return sealed, nil
+}
 
 func (f *fakeStore) List(_ context.Context, _ domain.Scope) ([]domain.Source, error) {
 	f.calls = append(f.calls, "list")
@@ -64,7 +100,11 @@ func (f *fakeStore) Create(_ context.Context, _ domain.Scope, _ domain.Actor, it
 	if f.err != nil {
 		return domain.Source{}, f.err
 	}
+	// The first source gets sourceID, the next ones their own identifier.
 	item.ID, item.UpdatedAt = sourceID, time.Unix(100, 0)
+	if len(f.sources) > 0 {
+		item.ID = fmt.Sprintf("11111111-2222-4333-8444-%012d", len(f.sources))
+	}
 	f.sources[item.ID] = item
 	return item, nil
 }
@@ -113,13 +153,18 @@ type fakeConnector struct {
 	deadline bool
 	// during runs inside Test, as a concurrent request would.
 	during func()
+	// tests counts the calls of Test; secrets keeps what each received.
+	tests   int
+	secrets []domain.Credential
 }
 
 var _ driven.Connector = (*fakeConnector)(nil)
 
 func (f *fakeConnector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
 
-func (f *fakeConnector) Test(ctx context.Context, _ domain.Source) domain.TestOutcome {
+func (f *fakeConnector) Test(ctx context.Context, _ domain.Source, secret domain.Credential) domain.TestOutcome {
+	f.tests++
+	f.secrets = append(f.secrets, secret)
 	_, f.deadline = ctx.Deadline()
 	if f.during != nil {
 		f.during()
@@ -127,7 +172,7 @@ func (f *fakeConnector) Test(ctx context.Context, _ domain.Source) domain.TestOu
 	return f.outcome
 }
 
-func (f *fakeConnector) Discover(ctx context.Context, _ domain.Source, cursor string, limit int) (domain.Page, error) {
+func (f *fakeConnector) Discover(ctx context.Context, _ domain.Source, _ domain.Credential, cursor string, limit int) (domain.Page, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Page{}, err
 	}
@@ -148,7 +193,7 @@ func (f *fakeConnector) Discover(ctx context.Context, _ domain.Source, cursor st
 	return page, nil
 }
 
-func (f *fakeConnector) Open(ctx context.Context, _ domain.Source, itemID string) (io.ReadCloser, error) {
+func (f *fakeConnector) Open(ctx context.Context, _ domain.Source, _ domain.Credential, itemID string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -160,27 +205,57 @@ func draft() domain.Source {
 		S3: &domain.S3Location{Endpoint: "https://s3.example.com", Bucket: "archives"}}
 }
 
+const canary = "canary-wJalrXUtnFEMI-K7MDENG"
+
+func testKeyring(t *testing.T) *credential.Keyring {
+	t.Helper()
+	k, err := credential.NewKeyring("test", map[string][]byte{"test": []byte(strings.Repeat("k", 32))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func secret() domain.Credential {
+	return domain.Credential{Provider: domain.ProviderS3, S3: &domain.S3Credential{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: canary}}
+}
+
 func newSources(t *testing.T, store *fakeStore, connector *fakeConnector) *Sources {
 	t.Helper()
-	sources, err := New(store, map[domain.Provider]driven.Connector{domain.ProviderS3: connector}, time.Second)
+	sources, err := New(store, testKeyring(t), map[domain.Provider]driven.Connector{domain.ProviderS3: connector}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return sources
 }
 
+// declareWithCredential declares a source and saves its credential.
+func declareWithCredential(t *testing.T, sources *Sources) domain.Source {
+	t.Helper()
+	ctx := context.Background()
+	created, err := sources.Declare(ctx, scope(t), actor, draft())
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := sources.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, secret())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return updated
+}
+
 func TestNewRefusesAnUnusableConfiguration(t *testing.T) {
 	store := newFakeStore()
-	if _, err := New(nil, nil, time.Second); err == nil {
+	if _, err := New(nil, nil, nil, time.Second); err == nil {
 		t.Fatal("a nil store was accepted")
 	}
-	if _, err := New(store, nil, 0); err == nil {
+	if _, err := New(store, nil, nil, 0); err == nil {
 		t.Fatal("a zero test timeout was accepted")
 	}
-	if _, err := New(store, map[domain.Provider]driven.Connector{"ftp": &fakeConnector{}}, time.Second); err == nil {
+	if _, err := New(store, nil, map[domain.Provider]driven.Connector{"ftp": &fakeConnector{}}, time.Second); err == nil {
 		t.Fatal("an unknown provider was accepted")
 	}
-	if _, err := New(store, map[domain.Provider]driven.Connector{domain.ProviderSMB: nil}, time.Second); err == nil {
+	if _, err := New(store, nil, map[domain.Provider]driven.Connector{domain.ProviderSMB: nil}, time.Second); err == nil {
 		t.Fatal("a nil connector was accepted")
 	}
 }
@@ -325,10 +400,7 @@ func TestTestConnectionKeepsTheClassifiedOutcome(t *testing.T) {
 	connector := &fakeConnector{outcome: domain.TestCredentialRefused}
 	sources := newSources(t, store, connector)
 	ctx := context.Background()
-	created, err := sources.Declare(ctx, scope(t), actor, draft())
-	if err != nil {
-		t.Fatal(err)
-	}
+	created := declareWithCredential(t, sources)
 	result, err := sources.TestConnection(ctx, scope(t), created.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -352,10 +424,7 @@ func TestTestConnectionOfASourceEditedMeanwhileIsAConflict(t *testing.T) {
 	connector := &fakeConnector{outcome: domain.TestSucceeded}
 	sources := newSources(t, store, connector)
 	ctx := context.Background()
-	created, err := sources.Declare(ctx, scope(t), actor, draft())
-	if err != nil {
-		t.Fatal(err)
-	}
+	created := declareWithCredential(t, sources)
 	connector.during = func() {
 		change := draft()
 		change.ID, change.Name, change.UpdatedAt = created.ID, "Edited meanwhile", created.UpdatedAt
@@ -376,10 +445,7 @@ func TestTestConnectionRecordsAfterTheRequestEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	connector := &fakeConnector{outcome: domain.TestUnreachable, during: cancel}
 	sources := newSources(t, store, connector)
-	created, err := sources.Declare(context.Background(), scope(t), actor, draft())
-	if err != nil {
-		t.Fatal(err)
-	}
+	created := declareWithCredential(t, sources)
 	if _, err := sources.TestConnection(ctx, scope(t), created.ID); err != nil {
 		t.Fatalf("test of a canceled request: %v", err)
 	}
@@ -396,7 +462,7 @@ func TestFakeConnectorSatisfiesTheContract(t *testing.T) {
 	var ids []string
 	cursor := ""
 	for {
-		page, err := connector.Discover(ctx, draft(), cursor, 2)
+		page, err := connector.Discover(ctx, draft(), secret(), cursor, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -414,7 +480,7 @@ func TestFakeConnectorSatisfiesTheContract(t *testing.T) {
 	if len(ids) != 5 {
 		t.Fatalf("discovered %v", ids)
 	}
-	reader, err := connector.Open(ctx, draft(), ids[0])
+	reader, err := connector.Open(ctx, draft(), secret(), ids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,10 +490,118 @@ func TestFakeConnectorSatisfiesTheContract(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := connector.Open(canceled, draft(), ids[0]); !errors.Is(err, context.Canceled) {
+	if _, err := connector.Open(canceled, draft(), secret(), ids[0]); !errors.Is(err, context.Canceled) {
 		t.Fatalf("open with a canceled context = %v", err)
 	}
 	if connector.Capabilities() != (domain.Capabilities{}) {
 		t.Fatal("the fake declares no optional capability")
+	}
+}
+
+func TestSetCredentialSealsForItsSource(t *testing.T) {
+	store := newFakeStore()
+	sources := newSources(t, store, &fakeConnector{})
+	ctx := context.Background()
+	created, err := sources.Declare(ctx, scope(t), actor, draft())
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := sources.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, secret())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.CredentialSetAt == nil || !updated.UpdatedAt.After(created.UpdatedAt) {
+		t.Fatalf("updated = %+v, want a credential date and a new version", updated)
+	}
+	sealed := store.credentials[created.ID]
+	if sealed.KeyID != "test" || strings.Contains(string(sealed.Ciphertext), canary) {
+		t.Fatalf("stored record = %+v", sealed)
+	}
+	if opened, err := testKeyring(t).Open(scope(t), created.ID, sealed); err != nil || opened.S3.SecretAccessKey != canary {
+		t.Fatalf("the record does not open for its source: %v", err)
+	}
+	if _, err := sources.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, secret()); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("credential on a stale version = %v, want ErrConflict", err)
+	}
+}
+
+func TestSetCredentialRefusesBeforeTheStore(t *testing.T) {
+	store := newFakeStore()
+	sources := newSources(t, store, &fakeConnector{})
+	ctx := context.Background()
+	created, err := sources.Declare(ctx, scope(t), actor, draft())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.calls = nil
+	smb := domain.Credential{Provider: domain.ProviderSMB, SMB: &domain.SMBCredential{Username: "reader", Password: canary}}
+	if _, err := sources.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, smb); !errors.Is(err, domain.ErrInvalidCredential) || strings.Contains(err.Error(), canary) {
+		t.Fatalf("credential of another provider = %v", err)
+	}
+	if _, err := sources.SetCredential(ctx, scope(t), actor, created.ID, time.Time{}, secret()); !errors.Is(err, domain.ErrInvalidSource) {
+		t.Fatalf("credential without a version = %v", err)
+	}
+	for _, call := range store.calls {
+		if call == "replace credential" {
+			t.Fatal("a refused credential reached the store")
+		}
+	}
+
+	keyless, err := New(store, nil, map[domain.Provider]driven.Connector{domain.ProviderS3: &fakeConnector{}}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keyless.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, secret()); !errors.Is(err, domain.ErrCredentialUnavailable) {
+		t.Fatalf("credential without a key = %v", err)
+	}
+	if _, err := keyless.TestConnection(ctx, scope(t), created.ID); !errors.Is(err, domain.ErrCredentialUnavailable) {
+		t.Fatalf("test without a key = %v", err)
+	}
+	if _, err := keyless.Declare(ctx, scope(t), actor, func() domain.Source { d := draft(); d.Name = "Keyless"; return d }()); err != nil {
+		t.Fatalf("sources work without a key: %v", err)
+	}
+}
+
+// The connector receives the credential of the source it dials, and nothing
+// is dialed when the credential cannot be used.
+func TestTestConnectionHandsTheConnectorItsOwnCredential(t *testing.T) {
+	store := newFakeStore()
+	connector := &fakeConnector{outcome: domain.TestSucceeded}
+	sources := newSources(t, store, connector)
+	ctx := context.Background()
+	created := declareWithCredential(t, sources)
+	if _, err := sources.TestConnection(ctx, scope(t), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if connector.tests != 1 || connector.secrets[0].S3 == nil || connector.secrets[0].S3.SecretAccessKey != canary {
+		t.Fatalf("the connector got %d tests with %v", connector.tests, connector.secrets)
+	}
+
+	other, err := sources.Declare(ctx, scope(t), actor, func() domain.Source { d := draft(); d.Name = "Without credential"; return d }())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct {
+		prepare func()
+		want    error
+	}{
+		"missing credential": {func() {}, domain.ErrCredentialMissing},
+		"deleted owner":      {func() { store.loadErr = domain.ErrOwnerDeleted }, domain.ErrOwnerDeleted},
+		"record of another source": {func() {
+			store.loadErr = nil
+			store.credentials[other.ID] = store.credentials[created.ID]
+		}, domain.ErrCredentialUnreadable},
+	}
+	for _, name := range []string{"missing credential", "deleted owner", "record of another source"} {
+		c := cases[name]
+		c.prepare()
+		before := connector.tests
+		_, err := sources.TestConnection(ctx, scope(t), other.ID)
+		if !errors.Is(err, c.want) || strings.Contains(err.Error(), canary) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+		if connector.tests != before {
+			t.Errorf("%s: the connector was dialed", name)
+		}
 	}
 }

@@ -145,6 +145,43 @@ actor identity, email, display name and resource representations; identifiers
 and domain names still require restricted access and a retention policy.
 
 
+## Source credential keys
+
+Source credentials are sealed with AES-256-GCM under a key RAG reads from
+`RAG_SOURCE_CREDENTIAL_KEY`, written `id:base64`: an identifier of 1 to 32
+lower-case letters, digits, dots, underscores or hyphens, and 32 random bytes.
+Generate one with `openssl rand -base64 32` and choose an identifier such as
+the date it was created. Write each value on one line, without spaces or line
+breaks inside it. The database never holds a key, so a database backup
+without the key is useless for credentials, which is the point.
+
+- **Custody.** Keep the key in the secret store of the deployment, never in
+  Git, an image, a log or the database. Only the server and the rotation
+  command read it.
+- **Backup.** Back the key up separately from the database. Keep every retired
+  key for as long as a database backup that still needs it is kept: restoring
+  such a backup needs that key.
+- **Without a key.** RAG starts, sources work, and saving or using a
+  credential fails with a clear error.
+- **Rotation.** Generate a new key. Deploy it as `RAG_SOURCE_CREDENTIAL_KEY`
+  and move the previous one to `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS`
+  (comma-separated `id:base64` values), on every server. Then run
+  `rag source-credentials rotate`, which re-encrypts every credential under
+  the current key through `RAG_DATABASE_MIGRATION_URL`, one credential per
+  transaction, and prints counts only. That URL must connect as the `rag`
+  owner role: the credentials of a deleted owner, kept until their purge, are
+  frozen for every other role, and a rotation as another role stops on the
+  first one. A run that stops resumes where it
+  stopped; one that reports credentials remaining under another key, held by
+  a concurrent write, is run again. Remove the retired key only once a run
+  reports none remaining, and once no backup you keep needs it.
+- **Lost key.** Every credential sealed under it is unrecoverable: the
+  organization administrators enter them again.
+- **Leaked key.** Rotate at once, then replace every credential at its
+  provider: the key opened them all.
+- **Rollback.** Migration `000024` refuses to roll back while a credential
+  exists.
+
 ## Webhook secrets and operations
 
 Migration 000011 stores recoverable HMAC keys in `webhook_subscriptions`, readable

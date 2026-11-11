@@ -1,7 +1,12 @@
 package domain
 
 import (
+	"bytes"
+	"encoding"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"testing"
@@ -161,9 +166,69 @@ func TestAuditFactsFollowTheJournalRules(t *testing.T) {
 		t.Fatalf("subject %q", Subject)
 	}
 	action := regexp.MustCompile(`^` + Subject + `\.[a-z][a-z0-9_]{0,63}$`)
-	for _, event := range []string{EventCreated, EventUpdated, EventStatusChanged, EventDeleted} {
+	for _, event := range []string{EventCreated, EventUpdated, EventStatusChanged, EventDeleted, EventCredentialReplaced} {
 		if !action.MatchString(event) {
 			t.Errorf("action %q", event)
+		}
+	}
+}
+
+const canary = "canary-wJalrXUtnFEMI-K7MDENG"
+
+func TestCredentialNeverFormatsItsSecret(t *testing.T) {
+	s3 := Credential{Provider: ProviderS3, S3: &S3Credential{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: canary}}
+	smb := Credential{Provider: ProviderSMB, SMB: &SMBCredential{Username: "reader", Password: canary}}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	for _, item := range []any{s3, &s3, *s3.S3, s3.S3, smb, *smb.SMB, smb.SMB} {
+		encoded, err := json.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, ok := item.(encoding.TextMarshaler); ok {
+			out, err := text.MarshalText()
+			if err != nil || strings.Contains(string(out), canary) {
+				t.Fatalf("%T encodes its content as text", item)
+			}
+		}
+		logger.Info("credential", "value", item)
+		for _, out := range []string{fmt.Sprint(item), fmt.Sprintf("%v %+v %#v %s %q %x", item, item, item, item, item, item), string(encoded)} {
+			if strings.Contains(out, canary) || strings.Contains(out, "AKIAEXAMPLE") || strings.Contains(out, "reader") {
+				t.Fatalf("%T formats its content: %s", item, out)
+			}
+		}
+	}
+	if strings.Contains(logs.String(), canary) || strings.Contains(logs.String(), "reader") {
+		t.Fatalf("a log line carries a credential: %s", logs.String())
+	}
+}
+
+func TestNormalizeCredentialChecksItsProvider(t *testing.T) {
+	s3 := Credential{Provider: ProviderS3, S3: &S3Credential{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: canary}}
+	if _, err := NormalizeCredential(ProviderS3, s3); err != nil {
+		t.Fatal(err)
+	}
+	smb := Credential{Provider: ProviderSMB, SMB: &SMBCredential{Username: "reader", Password: canary}}
+	if _, err := NormalizeCredential(ProviderSMB, smb); err != nil {
+		t.Fatal(err)
+	}
+	invalid := map[string]struct {
+		provider Provider
+		item     Credential
+	}{
+		"other provider":    {ProviderSMB, s3},
+		"missing part":      {ProviderS3, Credential{Provider: ProviderS3}},
+		"two parts":         {ProviderS3, Credential{Provider: ProviderS3, S3: s3.S3, SMB: smb.SMB}},
+		"empty secret":      {ProviderS3, Credential{Provider: ProviderS3, S3: &S3Credential{AccessKeyID: "AKIA"}}},
+		"long secret":       {ProviderS3, Credential{Provider: ProviderS3, S3: &S3Credential{AccessKeyID: "AKIA", SecretAccessKey: strings.Repeat("s", 257)}}},
+		"control character": {ProviderSMB, Credential{Provider: ProviderSMB, SMB: &SMBCredential{Username: "a\nb", Password: "p"}}},
+		"empty password":    {ProviderSMB, Credential{Provider: ProviderSMB, SMB: &SMBCredential{Username: "reader"}}},
+		"unknown provider":  {"ftp", Credential{Provider: "ftp"}},
+	}
+	for name, c := range invalid {
+		_, err := NormalizeCredential(c.provider, c.item)
+		if !errors.Is(err, ErrInvalidCredential) || strings.Contains(err.Error(), canary) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

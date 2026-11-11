@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"log/slog"
 	"slices"
 	"strings"
@@ -387,6 +389,54 @@ func TestSourceAllowedPrefixes(t *testing.T) {
 	t.Setenv(Prefix+"SOURCE_ALLOWED_NETWORKS", "10.0.0.0/8,files.internal")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "source allowed network") {
 		t.Fatalf("Load() error = %v, want the malformed network refused", err)
+	}
+}
+
+func TestSourceCredentialKeys(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if current, retired, err := cfg.SourceCredentialKeys(); err != nil || current.ID != "" || len(retired) != 0 {
+		t.Fatalf("default keys = %+v %+v %v, want none", current, retired, err)
+	}
+	keyA := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	keyB := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
+	keyC := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
+	t.Setenv(Prefix+"SOURCE_CREDENTIAL_KEY", "2026-11:"+keyA)
+	t.Setenv(Prefix+"SOURCE_CREDENTIAL_RETIRED_KEYS", "2026-05:"+keyB+", 2025.old_1:"+keyC)
+	if cfg, err = Load(); err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	current, retired, err := cfg.SourceCredentialKeys()
+	if err != nil || current.ID != "2026-11" || !bytes.Equal(current.Secret, bytes.Repeat([]byte{1}, 32)) || len(retired) != 2 || retired[1].ID != "2025.old_1" {
+		t.Fatalf("keys = %v %v %v", current.ID, len(retired), err)
+	}
+
+	short := base64.StdEncoding.EncodeToString([]byte("too-short-key-material"))
+	for name, values := range map[string][2]string{
+		"short key":           {"a:" + short, ""},
+		"long key":            {"a:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 33)), ""},
+		"not base64":          {"a:not*base64*" + keyA, ""},
+		"no identifier":       {keyA, ""},
+		"bad identifier":      {"Key A:" + keyA, ""},
+		"duplicate":           {"a:" + keyA, "a:" + keyB},
+		"bad retired key":     {"a:" + keyA, "b:" + short},
+		"retired without key": {"", "b:" + keyB},
+	} {
+		t.Setenv(Prefix+"SOURCE_CREDENTIAL_KEY", values[0])
+		t.Setenv(Prefix+"SOURCE_CREDENTIAL_RETIRED_KEYS", values[1])
+		_, err := Load()
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		for _, secret := range []string{keyA, keyB, short, "not*base64*"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("%s: the error quotes key material: %v", name, err)
+			}
+		}
 	}
 }
 

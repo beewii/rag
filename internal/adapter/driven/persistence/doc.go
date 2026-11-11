@@ -172,4 +172,14 @@
 // or organization, then calls purge_index_resources, and a hook that forgot
 // them would make the purge fail. Rollback refuses while sources exist, then
 // restores the 000022 hook.
+// Migration 000024 adds source_credentials, one sealed credential per source:
+// a format version, a key identifier, a nonce and a ciphertext, never a
+// credential in clear. It cascades from its source, so removing or purging a
+// source removes its credential, and the guard of sources freezes it for a
+// deleted owner. SourceStore.ReplaceCredential advances the version of the
+// source and records a source.credential_replaced fact with identifiers only;
+// LoadCredential reads under the shared lifecycle lock and refuses a deleted
+// owner. SourceCredentialRotation runs on the owner connection, tenant by
+// tenant, and re-encrypts one credential per transaction, skipping rows a
+// concurrent write holds. Rollback refuses while a credential exists.
 package persistence

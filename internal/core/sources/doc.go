@@ -19,6 +19,10 @@
 // dials through the guarded dialer of the composition root. A connection test
 // keeps a classified outcome only, never a provider message.
 //
-// This context holds no credential yet; their encrypted storage lands with
-// issue #14. See docs/implementation/02-sources-and-connectors.md.
+// A credential is write-only. The credential package seals it for its source
+// with AES-256-GCM under the operator's key, the store keeps the sealed record
+// only, and the use cases open it for the connector of a live source when it
+// dials. No read of a source returns it, and the credential types format, log
+// and encode as a fixed marker. See
+// docs/implementation/02-sources-and-connectors.md.
 package sources
