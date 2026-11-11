@@ -156,9 +156,9 @@ RAG processes documents it does not own. See
 - [ ] Source metadata (name, endpoint, bucket or share, path prefix, account
       name of the credential) appears in the inventory, lives as long as its
       source, and stays out of logs, which carry source identifiers only.
-- [ ] Connectors dial only addresses the operator allows: loopback,
-      link-local, and metadata endpoints are always refused, private networks
-      only when listed.
+- [ ] Connectors dial only addresses the operator allows: link-local and
+      metadata endpoints are always refused, loopback in production, and
+      private networks unless listed.
 - [ ] Cross-tenant and cross-collection leakage through search results, the
       API, and MCP has explicit tests.
 

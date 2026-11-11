@@ -19,7 +19,8 @@ no inheritance of native source permissions, and no file upload.
 - The SMB file share connector comes second. It needs the source model (#13)
   and credential storage (#14), and does not block the S3 path through
   epics 3 to 5.
-- Google Drive is not in the MVP; the product vision is kept as written.
+- Google Drive is not in the MVP; the product vision already names only S3
+  and SMB as initial connectors.
   Reading a drive needs the `drive.readonly` scope, which Google classifies
   as restricted: a public application needs OAuth app verification, and a
   security assessment when it stores or transmits that data on servers. The
@@ -42,6 +43,10 @@ no inheritance of native source permissions, and no file upload.
   organization: declare, test the connection, edit, replace the credential,
   disable, and remove. A member sees no source configuration. A tenant owner
   does not open them, as for any organization content.
+- That right is a new permission, `manage_sources`, in the closed permission
+  catalogue of the tenancy context, granted to the owner and admin roles. The
+  HTTP adapter checks it before calling the sources context, which does not
+  import tenancy.
 - A source is active or disabled. RAG keeps the result of its last connection
   test, with its time, as a classified reason. It never keeps a raw provider
   message, which may echo part of a request.
@@ -52,9 +57,9 @@ no inheritance of native source permissions, and no file upload.
   What happens to the catalog and the index content of a removed source is
   decided by the epic 3 review.
 - A tenant or organization purge deletes its sources and their credentials.
-  The migration that adds sources extends `purge_product_resources`, keeps
-  its call to `purge_index_resources`, and restores the previous hook on
-  rollback.
+  The migration of #13 extends `purge_product_resources` for sources and
+  keeps its call to `purge_index_resources`; the migration of #14 makes the
+  credentials go with them. Each restores the previous hook on rollback.
 
 ### Connector contract
 
@@ -94,13 +99,22 @@ no inheritance of native source permissions, and no file upload.
   dialer, which checks the address it actually connects to, after
   resolution, on every connection. A check on the host name alone would let
   a DNS answer change between the check and the connection.
-- Loopback, link-local (which includes cloud metadata endpoints such as
-  `169.254.169.254`), unspecified, broadcast, and multicast addresses are
-  always refused.
-- Private and shared address ranges are refused, unless they belong to a
-  network the operator lists in a `RAG_*` variable, empty by default. #13
-  creates the variable and the dialer. A file share on the local network is
-  reachable once the operator lists that network.
+- The dialer checks the address after normalization: an IPv4 address mapped
+  into IPv6 is checked as IPv4.
+- Link-local addresses (`169.254.0.0/16` and `fe80::/10`, which include cloud
+  metadata endpoints such as `169.254.169.254`), unspecified, broadcast, and
+  multicast addresses are always refused.
+- Private and shared ranges (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `100.64.0.0/10`, and `fc00::/7`) are refused unless they
+  belong to a network the operator lists in a `RAG_*` variable, empty by
+  default. #13 creates the variable and the dialer. A file share on the local
+  network is reachable once the operator lists that network.
+- Loopback is refused in production. Outside production, the operator may
+  list a loopback network in the same variable, which is how local
+  development and the adapter tests reach a local S3 or SMB server.
+- A connector never uses a proxy from the environment: through a proxy, the
+  dialer would check the proxy and not the endpoint. A redirect is followed
+  only through the same dialer.
 - S3 endpoints use HTTPS; plain HTTP is accepted outside production only.
   SMB starts at version 2; #16 settles signing and encryption.
 - A connection test runs within the request, under a bounded timeout.
@@ -145,8 +159,8 @@ no inheritance of native source permissions, and no file upload.
 - The name of a source, its endpoint, bucket or share, its path prefix, and
   the account name of its credential can identify a person. They appear in
   the data inventory as source metadata.
-- Logs and errors carry source identifiers and classified reasons, never an
-  endpoint with embedded credentials, a credential, or a provider message.
+- Logs and errors carry source identifiers and classified reasons only:
+  never source metadata, a credential, or a provider message.
 - Source metadata lives as long as its source, and leaves with it and with
   the purge of its organization or tenant.
 - The storage service a source points at belongs to the customer or its
@@ -162,7 +176,7 @@ no inheritance of native source permissions, and no file upload.
 | Export of sources, without their credentials | #59, with the epic 9 review |
 | The removal of the catalog and index content of a removed source | Epic 3 review (#20) |
 | Suspension of a source owner: whether its sources keep synchronizing | Epic 3 review (#20) |
-| The database role that runs background connector work | Epic 3 review (#20) |
+| The database role and the process that run background connector work | Epic 3 review (#20) |
 | Inheriting native permissions from sources | A later extension |
 | Client libraries and local test servers. MinIO no longer publishes community images; Garage, SeaweedFS, versitygw, and Samba are candidates. | #15 and #16 |
 
@@ -177,10 +191,14 @@ no inheritance of native source permissions, and no file upload.
   another source (#14).
 - A fake connector satisfies the port, and a new provider is added as an
   adapter without changing the contract (#13).
+- The S3-compatible and SMB adapters satisfy the port: connection test,
+  paginated discovery, and streamed read, against a local server or a
+  recorded fake (#15, #16).
 - Sources of one tenant or organization are invisible to another, and a write
   for a deleted owner is refused (#13).
-- The guarded dialer refuses loopback, link-local, and unlisted private
-  addresses after resolution (#13).
+- The guarded dialer refuses link-local, unlisted private, and, in
+  production, loopback addresses, after resolution and normalization, and
+  connectors ignore environment proxies (#13).
 - A tenant or organization purge removes its sources and credentials, the
   index cleanup still runs, and a rollback restores the previous hook (#13,
   #14).
