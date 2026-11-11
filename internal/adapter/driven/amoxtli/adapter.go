@@ -175,6 +175,9 @@ func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action stri
 		if errors.Is(ownerErr, domain.ErrOwnerDeleted) {
 			return ownerErr
 		}
+		if ownerErr != nil {
+			return errors.Join(err, ownerErr)
+		}
 	}
 	if err != nil {
 		return err

@@ -258,6 +258,25 @@ func TestIndexPurgeRollsBackWhenTheHookFails(t *testing.T) {
 					ADD CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey FOREIGN KEY (chunk_id) REFERENCES %[1]s.amoxtli_chunks (id) ON DELETE CASCADE`,
 			},
 			{
+				// A cascade that validates but follows another column leaves
+				// the links of the purged organization in place.
+				name: "cascade on another column",
+				plant: `ALTER TABLE %[1]s.amoxtli_chunk_collections DROP CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey,
+					ADD COLUMN planted bigint REFERENCES %[1]s.amoxtli_chunks (id) ON DELETE CASCADE`,
+				remove: `ALTER TABLE %[1]s.amoxtli_chunk_collections DROP COLUMN planted,
+					ADD CONSTRAINT amoxtli_chunk_collections_chunk_id_fkey FOREIGN KEY (chunk_id) REFERENCES %[1]s.amoxtli_chunks (id) ON DELETE CASCADE`,
+			},
+			{
+				name:   "another table that reacts to the deletion of a chunk",
+				plant:  `CREATE TABLE %[1]s.planted (chunk_id bigint REFERENCES %[1]s.amoxtli_chunks (id) ON DELETE SET NULL)`,
+				remove: `DROP TABLE %[1]s.planted`,
+			},
+			{
+				name:   "child table",
+				plant:  `CREATE TABLE %[1]s.planted () INHERITS (%[1]s.amoxtli_chunks)`,
+				remove: `DROP TABLE %[1]s.planted`,
+			},
+			{
 				name:   "row security",
 				plant:  `ALTER TABLE %[1]s.amoxtli_chunks ENABLE ROW LEVEL SECURITY`,
 				remove: `ALTER TABLE %[1]s.amoxtli_chunks DISABLE ROW LEVEL SECURITY`,

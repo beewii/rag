@@ -133,8 +133,15 @@ of its tenant or organization.
   collection links, which the deletion of a chunk cascades to as `rag_app`,
   it could keep the links of a purged organization. The hook locks the three
   tables, then refuses one that is not the plain table amoxtli creates: a
-  trigger, a rule, a row security policy, a `source` column that is not text
-  or a missing cascade makes the purge fail and roll back.
+  trigger, a rule, a row security policy, a child table, a `source` column
+  that is not text, a cascade other than the one from the links to their
+  chunk, or another foreign key onto these tables makes the purge fail and
+  roll back.
+- That check keeps code of `rag_app` from running as `rag` and catches a
+  table shape the hook was not written for, such as one a later amoxtli
+  version creates. It does not contain a hostile `rag_app`: that role creates
+  tables in the schema and could copy passages into one. Only a tenant purge,
+  which drops the schema, removes everything whatever the schema holds.
 - A member purge removes nothing from the index.
 - amoxtli writes on its own connections, so an index write cannot run inside
   the transaction of the lifecycle write barrier. The adapter therefore holds
