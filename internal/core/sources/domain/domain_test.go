@@ -2,6 +2,7 @@ package domain
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,6 +184,12 @@ func TestCredentialNeverFormatsItsSecret(t *testing.T) {
 		encoded, err := json.Marshal(item)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if text, ok := item.(encoding.TextMarshaler); ok {
+			out, err := text.MarshalText()
+			if err != nil || strings.Contains(string(out), canary) {
+				t.Fatalf("%T encodes its content as text", item)
+			}
 		}
 		logger.Info("credential", "value", item)
 		for _, out := range []string{fmt.Sprint(item), fmt.Sprintf("%v %+v %#v %s %q %x", item, item, item, item, item, item), string(encoded)} {

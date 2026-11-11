@@ -216,7 +216,10 @@ func (s *Sources) SetCredential(ctx context.Context, scope domain.Scope, actor d
 // read it, within the test timeout, and keeps the classified result. A disabled
 // source can be tested. A source edited while it was tested returns
 // ErrConflict and keeps its previous result. The credential is opened for the
-// owner of a live source only, and handed to its connector for this call.
+// owner of a live source only, and handed to its connector for this call. A
+// source without a credential is ErrCredentialMissing, and a deployment
+// without a key ErrCredentialUnavailable: both return before any dial and
+// record no result, so the previous one stays.
 func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id string) (domain.TestResult, error) {
 	if err := scope.Validate(); err != nil {
 		return domain.TestResult{}, err

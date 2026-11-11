@@ -103,6 +103,11 @@ func (k *Keyring) Seal(scope domain.Scope, sourceID string, item domain.Credenti
 	if err := bound(scope, sourceID); err != nil {
 		return Sealed{}, err
 	}
+	// A record that would open as another provider is refused here rather
+	// than found unreadable at its first use.
+	if _, err := domain.NormalizeCredential(item.Provider, item); err != nil {
+		return Sealed{}, err
+	}
 	encoded := payload{Provider: string(item.Provider)}
 	switch {
 	case item.S3 != nil:

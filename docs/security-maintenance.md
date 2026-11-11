@@ -151,7 +151,8 @@ Source credentials are sealed with AES-256-GCM under a key RAG reads from
 `RAG_SOURCE_CREDENTIAL_KEY`, written `id:base64`: an identifier of 1 to 32
 lower-case letters, digits, dots, underscores or hyphens, and 32 random bytes.
 Generate one with `openssl rand -base64 32` and choose an identifier such as
-the date it was created. The database never holds a key, so a database backup
+the date it was created. Write each value on one line, without spaces or line
+breaks inside it. The database never holds a key, so a database backup
 without the key is useless for credentials, which is the point.
 
 - **Custody.** Keep the key in the secret store of the deployment, never in
@@ -166,8 +167,11 @@ without the key is useless for credentials, which is the point.
   and move the previous one to `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS`
   (comma-separated `id:base64` values), on every server. Then run
   `rag source-credentials rotate`, which re-encrypts every credential under
-  the current key through the owner connection, one credential per
-  transaction, and prints counts only. A run that stops resumes where it
+  the current key through `RAG_DATABASE_MIGRATION_URL`, one credential per
+  transaction, and prints counts only. That URL must connect as the `rag`
+  owner role: the credentials of a deleted owner, kept until their purge, are
+  frozen for every other role, and a rotation as another role stops on the
+  first one. A run that stops resumes where it
   stopped; one that reports credentials remaining under another key, held by
   a concurrent write, is run again. Remove the retired key only once a run
   reports none remaining, and once no backup you keep needs it.

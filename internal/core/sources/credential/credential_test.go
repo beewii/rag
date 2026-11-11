@@ -176,3 +176,17 @@ func TestErrorsCarryNoSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestSealRefusesACredentialOfAnotherShape(t *testing.T) {
+	k := keyring(t, "current", map[string][]byte{"current": key(1)})
+	home := scope(t, tenant, organization)
+	for name, item := range map[string]domain.Credential{
+		"no part":                  {Provider: domain.ProviderS3},
+		"part of another provider": {Provider: domain.ProviderSMB, S3: s3Credential().S3},
+		"unknown provider":         {Provider: "ftp"},
+	} {
+		if _, err := k.Seal(home, source, item); !errors.Is(err, domain.ErrInvalidCredential) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

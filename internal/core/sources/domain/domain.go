@@ -461,16 +461,19 @@ func (Credential) GoString() string                { return redacted }
 func (Credential) Format(f fmt.State, _ rune)      { _, _ = f.Write([]byte(redacted)) }
 func (Credential) LogValue() slog.Value            { return slog.StringValue(redacted) }
 func (Credential) MarshalJSON() ([]byte, error)    { return []byte(`"` + redacted + `"`), nil }
+func (Credential) MarshalText() ([]byte, error)    { return []byte(redacted), nil }
 func (S3Credential) String() string                { return redacted }
 func (S3Credential) GoString() string              { return redacted }
 func (S3Credential) Format(f fmt.State, _ rune)    { _, _ = f.Write([]byte(redacted)) }
 func (S3Credential) LogValue() slog.Value          { return slog.StringValue(redacted) }
 func (S3Credential) MarshalJSON() ([]byte, error)  { return []byte(`"` + redacted + `"`), nil }
+func (S3Credential) MarshalText() ([]byte, error)  { return []byte(redacted), nil }
 func (SMBCredential) String() string               { return redacted }
 func (SMBCredential) GoString() string             { return redacted }
 func (SMBCredential) Format(f fmt.State, _ rune)   { _, _ = f.Write([]byte(redacted)) }
 func (SMBCredential) LogValue() slog.Value         { return slog.StringValue(redacted) }
 func (SMBCredential) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+func (SMBCredential) MarshalText() ([]byte, error) { return []byte(redacted), nil }
 
 // NormalizeCredential validates a credential for a source of provider. It
 // trims nothing: a secret is kept as typed. Its errors never quote a value.
