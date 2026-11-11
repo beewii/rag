@@ -8,7 +8,10 @@
 // Production keeps migration, data-plane, provisioning and webhook database identities
 // distinct, and refuses SMTP credentials without STARTTLS because net/smtp
 // would reject them at send time. TrustedProxies stays empty for direct
-// exposure; TrustedProxyPrefixes parses it for the HTTP adapter. Standalone allows
+// exposure; TrustedProxyPrefixes parses it for the HTTP adapter.
+// SourceAllowedNetworks, empty by default, lists the private networks, and
+// outside production the loopback networks, that source connectors may dial;
+// SourceAllowedPrefixes parses it with the same rules. Standalone allows
 // an optional mTLS provisioning listener; managed requires it. ResourceOwnership
 // overrides mode defaults per built-in type with local or control_plane. Any
 // explicit control_plane owner requires the listener. Ownership returns a fresh

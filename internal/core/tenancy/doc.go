@@ -63,4 +63,7 @@
 // membership requires the member's organization membership in the same
 // organization, whatever its status, and suspension never cascades. The Teams
 // service serves both writers through one consumer-owned TeamStore port.
+// The manage_sources organization permission, held by organization owners and
+// admins, governs the sources of an organization. The sources context owns
+// them and never imports this one: the HTTP adapter checks the permission.
 package tenancy

@@ -82,6 +82,7 @@ type Config struct {
 	AuthRateLimitPerClient           int           `env:"AUTH_RATE_LIMIT_PER_CLIENT" envDefault:"30"`
 	AuthRateLimitGlobal              int           `env:"AUTH_RATE_LIMIT_GLOBAL" envDefault:"6000"`
 	TrustedProxies                   []string      `env:"TRUSTED_PROXIES" envDefault:""`
+	SourceAllowedNetworks            []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -135,8 +136,18 @@ func (c Config) OIDCEnabled() bool {
 // prefix. An empty list means the application is exposed directly and
 // forwarding headers are never read.
 func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
-	prefixes := make([]netip.Prefix, 0, len(c.TrustedProxies))
-	for _, value := range c.TrustedProxies {
+	return parsePrefixes(c.TrustedProxies, "trusted proxy")
+}
+
+// SourceAllowedPrefixes parses SourceAllowedNetworks, the private and, outside
+// production, loopback networks that source connectors may dial.
+func (c Config) SourceAllowedPrefixes() ([]netip.Prefix, error) {
+	return parsePrefixes(c.SourceAllowedNetworks, "source allowed network")
+}
+
+func parsePrefixes(values []string, label string) ([]netip.Prefix, error) {
+	prefixes := make([]netip.Prefix, 0, len(values))
+	for _, value := range values {
 		value = strings.TrimSpace(value)
 		if value == "" {
 			continue
@@ -144,7 +155,7 @@ func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 		if !strings.Contains(value, "/") {
 			addr, err := netip.ParseAddr(value)
 			if err != nil {
-				return nil, fmt.Errorf("trusted proxy %q must be an IP address or CIDR prefix", value)
+				return nil, fmt.Errorf("%s %q must be an IP address or CIDR prefix", label, value)
 			}
 			addr = addr.Unmap()
 			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
@@ -152,7 +163,12 @@ func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 		}
 		prefix, err := netip.ParsePrefix(value)
 		if err != nil {
-			return nil, fmt.Errorf("trusted proxy %q must be an IP address or CIDR prefix", value)
+			return nil, fmt.Errorf("%s %q must be an IP address or CIDR prefix", label, value)
+		}
+		// Addresses are compared unmapped, so an IPv4 range written in its
+		// mapped IPv6 form becomes that IPv4 range.
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
 		}
 		prefixes = append(prefixes, prefix.Masked())
 	}
@@ -319,6 +335,9 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("authentication global rate limit must be positive and at least the per-client limit"))
 	}
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
+		errs = append(errs, err)
+	}
+	if _, err := c.SourceAllowedPrefixes(); err != nil {
 		errs = append(errs, err)
 	}
 

@@ -359,6 +359,37 @@ func TestTrustedProxyPrefixes(t *testing.T) {
 	}
 }
 
+func TestSourceAllowedPrefixes(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if prefixes, err := cfg.SourceAllowedPrefixes(); err != nil || len(prefixes) != 0 {
+		t.Fatalf("default SourceAllowedPrefixes() = %v, %v, want none", prefixes, err)
+	}
+	t.Setenv(Prefix+"SOURCE_ALLOWED_NETWORKS", "10.20.0.0/16, 192.168.1.9,fd00::/8,::ffff:10.0.0.8,127.0.0.1/8,::ffff:172.16.0.0/108")
+	if cfg, err = Load(); err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	prefixes, err := cfg.SourceAllowedPrefixes()
+	if err != nil {
+		t.Fatalf("SourceAllowedPrefixes() error = %v", err)
+	}
+	got := make([]string, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		got = append(got, prefix.String())
+	}
+	want := []string{"10.20.0.0/16", "192.168.1.9/32", "fd00::/8", "10.0.0.8/32", "127.0.0.0/8", "172.16.0.0/12"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("SourceAllowedPrefixes() = %v, want %v", got, want)
+	}
+	t.Setenv(Prefix+"SOURCE_ALLOWED_NETWORKS", "10.0.0.0/8,files.internal")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "source allowed network") {
+		t.Fatalf("Load() error = %v, want the malformed network refused", err)
+	}
+}
+
 func TestProvisioningConfigurationIsAllOrNothing(t *testing.T) {
 	clearAuthEnvironment(t)
 	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")

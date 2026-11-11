@@ -1,0 +1,214 @@
+// Package service holds the use cases of sources: declare, list, edit, enable
+// or disable, remove, and test the connection of a source.
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/port/driven"
+)
+
+// Sources runs the use cases of one deployment. It checks no permission: the
+// driving adapter has already proven that the actor manages the sources of
+// the organization in the scope.
+type Sources struct {
+	store       driven.Store
+	connectors  map[domain.Provider]driven.Connector
+	testTimeout time.Duration
+	now         func() time.Time
+}
+
+// New builds the use cases over a store and the connectors of the providers
+// the deployment serves. A connection test lasts at most testTimeout.
+func New(store driven.Store, connectors map[domain.Provider]driven.Connector, testTimeout time.Duration) (*Sources, error) {
+	if store == nil {
+		return nil, errors.New("sources need a store")
+	}
+	if testTimeout <= 0 {
+		return nil, errors.New("sources need a positive connection test timeout")
+	}
+	served := make(map[domain.Provider]driven.Connector, len(connectors))
+	for provider, connector := range connectors {
+		if _, err := domain.ParseProvider(string(provider)); err != nil || connector == nil {
+			return nil, fmt.Errorf("sources: no usable connector for provider %q", provider)
+		}
+		served[provider] = connector
+	}
+	return &Sources{store: store, connectors: served, testTimeout: testTimeout, now: time.Now}, nil
+}
+
+// Providers lists the providers a source can be declared for, in a stable
+// order.
+func (s *Sources) Providers() []domain.Provider {
+	var providers []domain.Provider
+	for _, provider := range domain.Providers() {
+		if _, ok := s.connectors[provider]; ok {
+			providers = append(providers, provider)
+		}
+	}
+	return providers
+}
+
+func (s *Sources) List(ctx context.Context, scope domain.Scope) ([]domain.Source, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	items, err := s.store.List(ctx, scope)
+	if err != nil {
+		return nil, fmt.Errorf("list sources: %w", err)
+	}
+	return items, nil
+}
+
+func (s *Sources) Source(ctx context.Context, scope domain.Scope, id string) (domain.Source, error) {
+	if err := scope.Validate(); err != nil {
+		return domain.Source{}, err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return domain.Source{}, err
+	}
+	item, err := s.store.Get(ctx, scope, id)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("read source: %w", err)
+	}
+	return item, nil
+}
+
+// Declare stores a new active source. Its identifier, state, test result and
+// version come from the store, whatever the draft holds.
+func (s *Sources) Declare(ctx context.Context, scope domain.Scope, actor domain.Actor, draft domain.Source) (domain.Source, error) {
+	if err := validate(scope, actor); err != nil {
+		return domain.Source{}, err
+	}
+	draft.ID, draft.State, draft.LastTest, draft.UpdatedAt = "", domain.StateActive, nil, time.Time{}
+	item, err := domain.Normalize(draft)
+	if err != nil {
+		return domain.Source{}, err
+	}
+	if _, ok := s.connectors[item.Provider]; !ok {
+		return domain.Source{}, domain.ErrProviderUnavailable
+	}
+	created, err := s.store.Create(ctx, scope, actor, item)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("declare source: %w", err)
+	}
+	return created, nil
+}
+
+// Edit replaces the name and the location of a source, keeping its provider
+// and its state. change.UpdatedAt is the version the edit is based on, the one
+// the person saw: a source changed since is ErrConflict, so a stale form never
+// overwrites a newer configuration.
+func (s *Sources) Edit(ctx context.Context, scope domain.Scope, actor domain.Actor, change domain.Source) (domain.Source, error) {
+	if err := validate(scope, actor); err != nil {
+		return domain.Source{}, err
+	}
+	if err := domain.ValidateID(change.ID); err != nil {
+		return domain.Source{}, err
+	}
+	if change.UpdatedAt.IsZero() {
+		return domain.Source{}, fmt.Errorf("%w: an edit names the version it is based on", domain.ErrInvalidSource)
+	}
+	current, err := s.store.Get(ctx, scope, change.ID)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("edit source: %w", err)
+	}
+	if change.Provider != current.Provider {
+		return domain.Source{}, fmt.Errorf("%w: the provider of a source never changes", domain.ErrInvalidSource)
+	}
+	version := change.UpdatedAt
+	change.State, change.LastTest = current.State, nil
+	return s.update(ctx, scope, actor, change, version, "edit source")
+}
+
+// SetState enables or disables a source, keeping its configuration. A source
+// changed by another request since it was read here is ErrConflict.
+func (s *Sources) SetState(ctx context.Context, scope domain.Scope, actor domain.Actor, id string, state domain.State) (domain.Source, error) {
+	if err := validate(scope, actor); err != nil {
+		return domain.Source{}, err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return domain.Source{}, err
+	}
+	if _, err := domain.ParseState(string(state)); err != nil {
+		return domain.Source{}, err
+	}
+	current, err := s.store.Get(ctx, scope, id)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("change source state: %w", err)
+	}
+	version := current.UpdatedAt
+	current.State, current.LastTest = state, nil
+	return s.update(ctx, scope, actor, current, version, "change source state")
+}
+
+func (s *Sources) update(ctx context.Context, scope domain.Scope, actor domain.Actor, item domain.Source, version time.Time, operation string) (domain.Source, error) {
+	item, err := domain.Normalize(item)
+	if err != nil {
+		return domain.Source{}, err
+	}
+	updated, err := s.store.Update(ctx, scope, actor, item, version)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("%s: %w", operation, err)
+	}
+	return updated, nil
+}
+
+// Remove deletes a source. Removing an absent source succeeds.
+func (s *Sources) Remove(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
+	if err := validate(scope, actor); err != nil {
+		return err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return err
+	}
+	if err := s.store.Delete(ctx, scope, actor, id); err != nil {
+		return fmt.Errorf("remove source: %w", err)
+	}
+	return nil
+}
+
+// TestConnection asks the connector of the source whether it can reach and
+// read it, within the test timeout, and keeps the classified result. A disabled
+// source can be tested. A source edited while it was tested returns
+// ErrConflict and keeps its previous result.
+func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id string) (domain.TestResult, error) {
+	if err := scope.Validate(); err != nil {
+		return domain.TestResult{}, err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return domain.TestResult{}, err
+	}
+	item, err := s.store.Get(ctx, scope, id)
+	if err != nil {
+		return domain.TestResult{}, fmt.Errorf("test source: %w", err)
+	}
+	connector, ok := s.connectors[item.Provider]
+	if !ok {
+		return domain.TestResult{}, domain.ErrProviderUnavailable
+	}
+	testCtx, cancel := context.WithTimeout(ctx, s.testTimeout)
+	outcome := connector.Test(testCtx, item)
+	cancel()
+	if _, err := domain.ParseTestOutcome(string(outcome)); err != nil {
+		outcome = domain.TestFailed
+	}
+	// The request may have ended while the provider answered; its result
+	// still belongs to the source.
+	result := domain.TestResult{Outcome: outcome, TestedAt: s.now().UTC()}
+	if err := s.store.RecordTest(context.WithoutCancel(ctx), scope, item.ID, item.UpdatedAt, result); err != nil {
+		return domain.TestResult{}, fmt.Errorf("record source test: %w", err)
+	}
+	return result, nil
+}
+
+func validate(scope domain.Scope, actor domain.Actor) error {
+	if err := scope.Validate(); err != nil {
+		return err
+	}
+	return actor.Validate()
+}

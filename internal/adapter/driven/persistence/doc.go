@@ -161,4 +161,15 @@
 // carries a trigger, a rule or a row security policy instead of running it,
 // or a link table that lost its cascade. A tenant the index never opened has
 // no table and is skipped. Rollback restores the foundation hook.
+// Migration 000023 adds sources, organization data local to RAG under forced
+// row-level security, read and written by rag_app only. Their provider
+// location is a JSON object without credentials, and names are unique per
+// organization without case. A trigger freezes the sources of a deleted
+// owner, and SourceStore takes the lifecycle barrier on every write, records
+// identifier-only source facts, and keeps a connection test result without
+// changing the version of the source. The foreign key on organizations has no
+// cascade: purge_product_resources now deletes the sources of a purged tenant
+// or organization, then calls purge_index_resources, and a hook that forgot
+// them would make the purge fail. Rollback refuses while sources exist, then
+// restores the 000022 hook.
 package persistence
