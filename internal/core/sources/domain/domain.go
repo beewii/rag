@@ -5,6 +5,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"regexp"
@@ -172,8 +173,11 @@ type Source struct {
 	State    State
 	// LastTest is the result of the last connection test, absent until the
 	// source is first tested.
-	LastTest  *TestResult
-	UpdatedAt time.Time
+	LastTest *TestResult
+	// CredentialSetAt is when the credential of the source was last saved,
+	// absent while it has none. The credential itself is never read back.
+	CredentialSetAt *time.Time
+	UpdatedAt       time.Time
 }
 
 // Normalize trims the fields a person types, fills the SMB default port, and
@@ -404,4 +408,94 @@ const (
 	EventUpdated       = "source.updated"
 	EventStatusChanged = "source.status_changed"
 	EventDeleted       = "source.deleted"
+	// EventCredentialReplaced records who replaced the credential of a
+	// source, never the credential.
+	EventCredentialReplaced = "source.credential_replaced"
 )
+
+var (
+	// ErrInvalidCredential reports credential fields that break a rule of
+	// this package. Its message never quotes a field value.
+	ErrInvalidCredential = errors.New("invalid source credential")
+	// ErrCredentialMissing reports a source that has no credential yet.
+	ErrCredentialMissing = errors.New("source credential missing")
+	// ErrCredentialUnavailable reports a deployment without a credential
+	// key: credentials can be neither saved nor used.
+	ErrCredentialUnavailable = errors.New("source credential key unavailable")
+	// ErrCredentialUnreadable reports a stored credential that does not open:
+	// its key is not configured, or the record was changed or moved.
+	ErrCredentialUnreadable = errors.New("source credential unreadable")
+)
+
+const (
+	maxCredentialFieldLength = 256
+	redacted                 = "[redacted]"
+)
+
+// Credential is what a connector needs to authenticate to its provider.
+// Exactly one part is set, the one of its provider. It is write-only: no
+// read of a source returns it, and it formats, logs and encodes as a fixed
+// marker whatever verb or encoder is used.
+type Credential struct {
+	Provider Provider
+	S3       *S3Credential
+	SMB      *SMBCredential
+}
+
+// S3Credential is an access key of an S3-compatible service.
+type S3Credential struct {
+	AccessKeyID     string
+	SecretAccessKey string
+}
+
+// SMBCredential is an account of an SMB server. Domain is empty for a local
+// account.
+type SMBCredential struct {
+	Username string
+	Password string
+	Domain   string
+}
+
+func (Credential) String() string                  { return redacted }
+func (Credential) GoString() string                { return redacted }
+func (Credential) Format(f fmt.State, _ rune)      { _, _ = f.Write([]byte(redacted)) }
+func (Credential) LogValue() slog.Value            { return slog.StringValue(redacted) }
+func (Credential) MarshalJSON() ([]byte, error)    { return []byte(`"` + redacted + `"`), nil }
+func (S3Credential) String() string                { return redacted }
+func (S3Credential) GoString() string              { return redacted }
+func (S3Credential) Format(f fmt.State, _ rune)    { _, _ = f.Write([]byte(redacted)) }
+func (S3Credential) LogValue() slog.Value          { return slog.StringValue(redacted) }
+func (S3Credential) MarshalJSON() ([]byte, error)  { return []byte(`"` + redacted + `"`), nil }
+func (SMBCredential) String() string               { return redacted }
+func (SMBCredential) GoString() string             { return redacted }
+func (SMBCredential) Format(f fmt.State, _ rune)   { _, _ = f.Write([]byte(redacted)) }
+func (SMBCredential) LogValue() slog.Value         { return slog.StringValue(redacted) }
+func (SMBCredential) MarshalJSON() ([]byte, error) { return []byte(`"` + redacted + `"`), nil }
+
+// NormalizeCredential validates a credential for a source of provider. It
+// trims nothing: a secret is kept as typed. Its errors never quote a value.
+func NormalizeCredential(provider Provider, item Credential) (Credential, error) {
+	if item.Provider != provider {
+		return Credential{}, fmt.Errorf("%w: the credential is for another provider", ErrInvalidCredential)
+	}
+	switch provider {
+	case ProviderS3:
+		if item.S3 == nil || item.SMB != nil || !credentialField(item.S3.AccessKeyID, true) || !credentialField(item.S3.SecretAccessKey, true) {
+			return Credential{}, fmt.Errorf("%w: an S3 credential takes an access key identifier and a secret of 1 to %d printable characters", ErrInvalidCredential, maxCredentialFieldLength)
+		}
+	case ProviderSMB:
+		if item.SMB == nil || item.S3 != nil || !credentialField(item.SMB.Username, true) || !credentialField(item.SMB.Password, true) || !credentialField(item.SMB.Domain, false) {
+			return Credential{}, fmt.Errorf("%w: an SMB credential takes a user name and a password of 1 to %d printable characters, and an optional domain", ErrInvalidCredential, maxCredentialFieldLength)
+		}
+	default:
+		return Credential{}, fmt.Errorf("%w: unknown provider", ErrInvalidCredential)
+	}
+	return item, nil
+}
+
+func credentialField(value string, required bool) bool {
+	if value == "" {
+		return !required
+	}
+	return len(value) <= maxCredentialFieldLength && printable(value)
+}

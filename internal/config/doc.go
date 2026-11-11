@@ -11,7 +11,13 @@
 // exposure; TrustedProxyPrefixes parses it for the HTTP adapter.
 // SourceAllowedNetworks, empty by default, lists the private networks, and
 // outside production the loopback networks, that source connectors may dial;
-// SourceAllowedPrefixes parses it with the same rules. Standalone allows
+// SourceAllowedPrefixes parses it with the same rules.
+// SourceCredentialKey and SourceCredentialRetiredKeys hold the source
+// credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
+// parses them, refuses retired keys without a current key and duplicate
+// identifiers, and never quotes a key in an error. Both empty is a deployment
+// without credential storage. The CLI builds the keyring, so this package
+// keeps its single core dependency. Standalone allows
 // an optional mTLS provisioning listener; managed requires it. ResourceOwnership
 // overrides mode defaults per built-in type with local or control_plane. Any
 // explicit control_plane owner requires the listener. Ownership returns a fresh

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/beewii/rag/internal/core/sources/credential"
 	"github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/port/driven"
 	tenancy "github.com/beewii/rag/internal/core/tenancy/domain"
@@ -30,7 +31,12 @@ func isConstraint(err error, name string) bool {
 	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
 }
 
-const sourceColumns = `id, provider, name, location, disabled_at IS NULL, last_test_outcome, last_tested_at, updated_at`
+// sourceColumns reads a source and when its credential was saved, never the
+// credential. The subquery names the sources row, so it also works in the
+// RETURNING clause of a write.
+const sourceColumns = `id, provider, name, location, disabled_at IS NULL, last_test_outcome, last_tested_at,
+	(SELECT c.updated_at FROM source_credentials c WHERE c.tenant_id = sources.tenant_id AND c.organization_id = sources.organization_id AND c.source_id = sources.id),
+	updated_at`
 
 // sourceLocation is the stored form of a provider location. Only the fields
 // of the source's provider are set.
@@ -66,7 +72,7 @@ func scanSource(row pgx.Row) (domain.Source, error) {
 		outcome  *string
 		testedAt *time.Time
 	)
-	if err := row.Scan(&item.ID, &item.Provider, &item.Name, &raw, &active, &outcome, &testedAt, &item.UpdatedAt); err != nil {
+	if err := row.Scan(&item.ID, &item.Provider, &item.Name, &raw, &active, &outcome, &testedAt, &item.CredentialSetAt, &item.UpdatedAt); err != nil {
 		return domain.Source{}, err
 	}
 	var location sourceLocation
@@ -111,9 +117,9 @@ func sourceError(err error, operation string) error {
 		return domain.ErrOwnerDeleted
 	case isUnique(err):
 		return domain.ErrConflict
-	case isConstraint(err, "sources_organization_fkey"):
+	case isConstraint(err, "sources_organization_fkey"), isConstraint(err, "source_credentials_source_fkey"):
 		return domain.ErrNotFound
-	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrInvalidSource), errors.Is(err, domain.ErrOwnerDeleted):
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrInvalidSource), errors.Is(err, domain.ErrOwnerDeleted), errors.Is(err, domain.ErrCredentialMissing):
 		return err
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
@@ -291,4 +297,71 @@ func (s *SourceStore) RecordTest(ctx context.Context, scope domain.Scope, id str
 			scope.TenantID(), scope.OrganizationID(), id, string(result.Outcome), result.TestedAt)
 		return err
 	})
+}
+
+// ReplaceCredential stores a sealed credential and advances the version of
+// its source in one transaction, so a connection test that started with the
+// previous credential cannot record its result.
+func (s *SourceStore) ReplaceCredential(ctx context.Context, scope domain.Scope, actor domain.Actor, id string, version time.Time, sealed credential.Sealed) (domain.Source, error) {
+	var item domain.Source
+	err := s.writeSource(ctx, scope, "replace source credential", func(tx pgx.Tx) error {
+		var current time.Time
+		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+			scope.TenantID(), scope.OrganizationID(), id).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !current.Equal(version) {
+			return domain.ErrConflict
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO source_credentials (tenant_id, organization_id, source_id, format_version, key_id, nonce, ciphertext)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (tenant_id, organization_id, source_id) DO UPDATE SET
+				format_version = EXCLUDED.format_version, key_id = EXCLUDED.key_id,
+				nonce = EXCLUDED.nonce, ciphertext = EXCLUDED.ciphertext, updated_at = now()`,
+			scope.TenantID(), scope.OrganizationID(), id, sealed.Version, sealed.KeyID, sealed.Nonce, sealed.Ciphertext); err != nil {
+			return err
+		}
+		item, err = scanSource(tx.QueryRow(ctx, `
+			UPDATE sources SET last_test_outcome = NULL, last_tested_at = NULL, updated_at = now()
+			WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
+			RETURNING `+sourceColumns, scope.TenantID(), scope.OrganizationID(), id))
+		if err != nil {
+			return err
+		}
+		return recordSource(ctx, tx, scope, actor, item, domain.EventCredentialReplaced)
+	})
+	if err != nil {
+		return domain.Source{}, err
+	}
+	return item, nil
+}
+
+// LoadCredential reads the sealed credential of a source of a live owner. It
+// runs under the shared lifecycle lock, so the owner cannot be deleted
+// between the check and the read.
+func (s *SourceStore) LoadCredential(ctx context.Context, scope domain.Scope, id string) (credential.Sealed, error) {
+	var sealed credential.Sealed
+	err := withTenantReadOnly(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+		if err := LockLifecycleWrites(ctx, tx); err != nil {
+			return err
+		}
+		if err := RequireLiveResource(ctx, tx, "organization", scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT format_version, key_id, nonce, ciphertext FROM source_credentials WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3`,
+			scope.TenantID(), scope.OrganizationID(), id).Scan(&sealed.Version, &sealed.KeyID, &sealed.Nonce, &sealed.Ciphertext)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrCredentialMissing
+		}
+		return err
+	})
+	if err := sourceError(err, "load source credential"); err != nil {
+		return credential.Sealed{}, err
+	}
+	return sealed, nil
 }

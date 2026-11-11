@@ -129,10 +129,10 @@ no inheritance of native source permissions, and no file upload.
   ciphertext with its tag. The tenant, the organization, the source, and the
   format version are the additional authenticated data: a record moved to
   another source or tenant fails to decrypt.
-- The operator supplies the key through `RAG_*` variables that #14 creates:
-  the current key with its identifier, and the retired keys that still
-  decrypt during a rotation. A key is 32 random bytes. It never enters the
-  database, Git, an image, or a log.
+- The operator supplies the key through `RAG_SOURCE_CREDENTIAL_KEY`, the
+  current key with its identifier, and `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS`,
+  the retired keys that still decrypt during a rotation. A key is 32 random
+  bytes. It never enters the database, Git, an image, or a log.
 - Without a configured key, RAG starts and refuses to save or use a
   credential, with a clear error. A key that is set must be well formed, and
   key identifiers must be unique.
@@ -144,9 +144,10 @@ no inheritance of native source permissions, and no file upload.
   never comes back: not in a page, an HTTP response, an export, an audit
   fact, a change publication, ETag material, a log, or an error. Provider
   errors are classified before they reach a log or a response.
-- Replacing a credential stores a new one for a source. Rotating the key
-  re-encrypts every credential under the current key, through a command that
-  #14 provides; the retired key is removed afterwards. Each record names its
+- Replacing a credential stores a new one for a source, advances the version
+  of the source, and clears its last test result. Rotating the key
+  re-encrypts every credential under the current key, through
+  `rag source-credentials rotate`; the retired key is removed afterwards. Each record names its
   key, so an interrupted rotation resumes where it stopped.
 - A lost key makes every credential unrecoverable: the administrators enter
   them again. A database backup is useless for credentials without the key,

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/beewii/rag/internal/core/sources/credential"
 	"github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/port/driven"
 )
@@ -17,14 +18,18 @@ import (
 // the organization in the scope.
 type Sources struct {
 	store       driven.Store
+	keyring     *credential.Keyring
 	connectors  map[domain.Provider]driven.Connector
 	testTimeout time.Duration
 	now         func() time.Time
 }
 
-// New builds the use cases over a store and the connectors of the providers
-// the deployment serves. A connection test lasts at most testTimeout.
-func New(store driven.Store, connectors map[domain.Provider]driven.Connector, testTimeout time.Duration) (*Sources, error) {
+// New builds the use cases over a store, the credential keyring, and the
+// connectors of the providers the deployment serves. A nil keyring is a
+// deployment without a credential key: sources still work, and saving or
+// using a credential is ErrCredentialUnavailable. A connection test lasts at
+// most testTimeout.
+func New(store driven.Store, keyring *credential.Keyring, connectors map[domain.Provider]driven.Connector, testTimeout time.Duration) (*Sources, error) {
 	if store == nil {
 		return nil, errors.New("sources need a store")
 	}
@@ -38,7 +43,7 @@ func New(store driven.Store, connectors map[domain.Provider]driven.Connector, te
 		}
 		served[provider] = connector
 	}
-	return &Sources{store: store, connectors: served, testTimeout: testTimeout, now: time.Now}, nil
+	return &Sources{store: store, keyring: keyring, connectors: served, testTimeout: testTimeout, now: time.Now}, nil
 }
 
 // Providers lists the providers a source can be declared for, in a stable
@@ -172,10 +177,46 @@ func (s *Sources) Remove(ctx context.Context, scope domain.Scope, actor domain.A
 	return nil
 }
 
+// SetCredential seals and stores the credential of a source, replacing any
+// previous one. version is the version of the source the person saw: a source
+// changed since is ErrConflict. The result carries no credential.
+func (s *Sources) SetCredential(ctx context.Context, scope domain.Scope, actor domain.Actor, id string, version time.Time, secret domain.Credential) (domain.Source, error) {
+	if err := validate(scope, actor); err != nil {
+		return domain.Source{}, err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return domain.Source{}, err
+	}
+	if version.IsZero() {
+		return domain.Source{}, fmt.Errorf("%w: a credential names the version of the source it is based on", domain.ErrInvalidSource)
+	}
+	if s.keyring == nil {
+		return domain.Source{}, domain.ErrCredentialUnavailable
+	}
+	current, err := s.store.Get(ctx, scope, id)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("set source credential: %w", err)
+	}
+	secret, err = domain.NormalizeCredential(current.Provider, secret)
+	if err != nil {
+		return domain.Source{}, err
+	}
+	sealed, err := s.keyring.Seal(scope, id, secret)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("seal source credential: %w", err)
+	}
+	updated, err := s.store.ReplaceCredential(ctx, scope, actor, id, version, sealed)
+	if err != nil {
+		return domain.Source{}, fmt.Errorf("set source credential: %w", err)
+	}
+	return updated, nil
+}
+
 // TestConnection asks the connector of the source whether it can reach and
 // read it, within the test timeout, and keeps the classified result. A disabled
 // source can be tested. A source edited while it was tested returns
-// ErrConflict and keeps its previous result.
+// ErrConflict and keeps its previous result. The credential is opened for the
+// owner of a live source only, and handed to its connector for this call.
 func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id string) (domain.TestResult, error) {
 	if err := scope.Validate(); err != nil {
 		return domain.TestResult{}, err
@@ -191,8 +232,12 @@ func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id str
 	if !ok {
 		return domain.TestResult{}, domain.ErrProviderUnavailable
 	}
+	secret, err := s.credential(ctx, scope, item)
+	if err != nil {
+		return domain.TestResult{}, err
+	}
 	testCtx, cancel := context.WithTimeout(ctx, s.testTimeout)
-	outcome := connector.Test(testCtx, item)
+	outcome := connector.Test(testCtx, item, secret)
 	cancel()
 	if _, err := domain.ParseTestOutcome(string(outcome)); err != nil {
 		outcome = domain.TestFailed
@@ -204,6 +249,25 @@ func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id str
 		return domain.TestResult{}, fmt.Errorf("record source test: %w", err)
 	}
 	return result, nil
+}
+
+// credential opens the credential of a source for its connector.
+func (s *Sources) credential(ctx context.Context, scope domain.Scope, item domain.Source) (domain.Credential, error) {
+	if s.keyring == nil {
+		return domain.Credential{}, domain.ErrCredentialUnavailable
+	}
+	sealed, err := s.store.LoadCredential(ctx, scope, item.ID)
+	if err != nil {
+		return domain.Credential{}, fmt.Errorf("load source credential: %w", err)
+	}
+	secret, err := s.keyring.Open(scope, item.ID, sealed)
+	if err != nil {
+		return domain.Credential{}, err
+	}
+	if _, err := domain.NormalizeCredential(item.Provider, secret); err != nil {
+		return domain.Credential{}, domain.ErrCredentialUnreadable
+	}
+	return secret, nil
 }
 
 func validate(scope domain.Scope, actor domain.Actor) error {

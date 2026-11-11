@@ -88,6 +88,7 @@ go run ./cmd/rag provision ensure \
   --organization-id 00000000-0000-0000-0000-000000000102 \
   --organization-slug main --organization-name "Main organization"
 
+go run ./cmd/rag source-credentials rotate
 go run ./cmd/rag version
 ```
 
@@ -368,6 +369,11 @@ only the private networks `RAG_SOURCE_ALLOWED_NETWORKS` lists, and never a
 link-local or cloud metadata address; see
 [the epic 2 review](docs/implementation/02-sources-and-connectors.md#network-access).
 
+Migration `000024` stores source credentials sealed with AES-256-GCM under
+`RAG_SOURCE_CREDENTIAL_KEY`, which never enters the database.
+`rag source-credentials rotate` moves them under a new key; follow
+[the key runbook](docs/security-maintenance.md#source-credential-keys).
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -406,6 +412,8 @@ Important variables:
 | `RAG_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
 | `RAG_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
 | `RAG_SOURCE_ALLOWED_NETWORKS` | empty (connectors reach public addresses only; loopback may be listed outside production) |
+| `RAG_SOURCE_CREDENTIAL_KEY` | empty (credentials can be neither saved nor used); `id:base64` of 32 bytes |
+| `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS` | empty; comma-separated `id:base64` keys that only open credentials during a rotation |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |

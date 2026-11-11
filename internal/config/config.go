@@ -1,11 +1,13 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -83,6 +85,10 @@ type Config struct {
 	AuthRateLimitGlobal              int           `env:"AUTH_RATE_LIMIT_GLOBAL" envDefault:"6000"`
 	TrustedProxies                   []string      `env:"TRUSTED_PROXIES" envDefault:""`
 	SourceAllowedNetworks            []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
+	// The source credential keys are plain strings, so that no parse error
+	// of the environment library can echo their value.
+	SourceCredentialKey         string `env:"SOURCE_CREDENTIAL_KEY" envDefault:""`
+	SourceCredentialRetiredKeys string `env:"SOURCE_CREDENTIAL_RETIRED_KEYS" envDefault:""`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -143,6 +149,62 @@ func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 // production, loopback networks that source connectors may dial.
 func (c Config) SourceAllowedPrefixes() ([]netip.Prefix, error) {
 	return parsePrefixes(c.SourceAllowedNetworks, "source allowed network")
+}
+
+// CredentialKey is one source credential key: its identifier and its 32
+// bytes. Errors about a key name its variable, never its value.
+type CredentialKey struct {
+	ID     string
+	Secret []byte
+}
+
+var credentialKeyID = regexp.MustCompile(`^[a-z0-9._-]{1,32}$`)
+
+// SourceCredentialKeys parses the current key, which seals source
+// credentials, and the retired keys, which only open them during a rotation.
+// Each is written id:base64 with a 32-byte key. Both empty means a deployment
+// without credential storage; retired keys need a current key.
+func (c Config) SourceCredentialKeys() (CredentialKey, []CredentialKey, error) {
+	current := strings.TrimSpace(c.SourceCredentialKey)
+	retiredValue := strings.TrimSpace(c.SourceCredentialRetiredKeys)
+	if current == "" {
+		if retiredValue != "" {
+			return CredentialKey{}, nil, fmt.Errorf("%sSOURCE_CREDENTIAL_RETIRED_KEYS needs %sSOURCE_CREDENTIAL_KEY", Prefix, Prefix)
+		}
+		return CredentialKey{}, nil, nil
+	}
+	key, err := parseCredentialKey(current, Prefix+"SOURCE_CREDENTIAL_KEY")
+	if err != nil {
+		return CredentialKey{}, nil, err
+	}
+	seen := map[string]bool{key.ID: true}
+	var retired []CredentialKey
+	if retiredValue != "" {
+		for _, value := range strings.Split(retiredValue, ",") {
+			item, err := parseCredentialKey(strings.TrimSpace(value), Prefix+"SOURCE_CREDENTIAL_RETIRED_KEYS")
+			if err != nil {
+				return CredentialKey{}, nil, err
+			}
+			if seen[item.ID] {
+				return CredentialKey{}, nil, fmt.Errorf("source credential key identifier %q is used twice", item.ID)
+			}
+			seen[item.ID] = true
+			retired = append(retired, item)
+		}
+	}
+	return key, retired, nil
+}
+
+func parseCredentialKey(value, variable string) (CredentialKey, error) {
+	id, encoded, found := strings.Cut(value, ":")
+	if !found || !credentialKeyID.MatchString(id) {
+		return CredentialKey{}, fmt.Errorf("%s must be id:base64, with an id of 1 to 32 lower-case letters, digits, dots, underscores or hyphens", variable)
+	}
+	secret, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(secret) != 32 {
+		return CredentialKey{}, fmt.Errorf("%s key %q must be 32 bytes in standard base64", variable, id)
+	}
+	return CredentialKey{ID: id, Secret: secret}, nil
 }
 
 func parsePrefixes(values []string, label string) ([]netip.Prefix, error) {
@@ -338,6 +400,9 @@ func (c Config) Validate() error {
 		errs = append(errs, err)
 	}
 	if _, err := c.SourceAllowedPrefixes(); err != nil {
+		errs = append(errs, err)
+	}
+	if _, _, err := c.SourceCredentialKeys(); err != nil {
 		errs = append(errs, err)
 	}
 
