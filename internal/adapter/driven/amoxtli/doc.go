@@ -15,7 +15,8 @@
 // A tenant pool holds two connections at most, whatever the size of the
 // application pool, and none once its tenant has been idle for a minute. The
 // first users of a tenant share one open, so they never hold more than one
-// pool between them.
+// pool between them. A tenant runs two writes at a time: a write holds a
+// transaction of the application pool, so the others wait before taking one.
 //
 // Inside a tenant schema the organizations share the tables, so the adapter
 // is the organization boundary. Every document source is

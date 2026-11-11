@@ -51,6 +51,10 @@ type tenantIndex struct {
 	// pool is closed only once nothing uses it.
 	use     sync.RWMutex
 	retired bool
+	// writes bounds the writes in flight to the size of the pool. A write
+	// holds a transaction of the application pool: without the bound, the
+	// writes waiting for a tenant connection would each hold one too.
+	writes chan struct{}
 }
 
 var _ driven.Index = (*Adapter)(nil)
@@ -163,12 +167,19 @@ func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action stri
 	if err != nil {
 		return err
 	}
+	select {
+	case tenant.writes <- struct{}{}:
+	case <-ctx.Done():
+		tenant.use.RUnlock()
+		return ctx.Err()
+	}
 	err = a.withLock(ctx, documentLockKey(schema, scope.OrganizationID(), id), func() error {
 		if err := operation(tenant.index); err != nil {
 			return a.failed(scope.TenantID(), nil, action, err)
 		}
 		return nil
 	})
+	<-tenant.writes
 	tenant.use.RUnlock()
 	if errors.Is(err, domain.ErrStorageUnavailable) {
 		a.discard(scope.TenantID(), tenant)
@@ -328,7 +339,7 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 		pool.Close()
 		return nil, err
 	}
-	tenant := &tenantIndex{pool: pool, index: postgres.NewIndex(pool, nil)}
+	tenant := &tenantIndex{pool: pool, index: postgres.NewIndex(pool, nil), writes: make(chan struct{}, tenantPoolMaxConns)}
 	err = a.withLock(ctx, schema, func() error {
 		// No organization is named "-", so this search reads no passage.
 		_, err := tenant.index.Search(ctx, "-", index.SearchOptions{MaxResults: 1, Collections: []model.CollectionID{"-"}})

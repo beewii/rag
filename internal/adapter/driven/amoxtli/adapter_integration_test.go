@@ -811,3 +811,88 @@ func TestIndexRowsCanBeDeletedByTheMigrationOwner(t *testing.T) {
 		}
 	})
 }
+
+// A write holds a transaction of the application pool. The writes of one
+// tenant beyond the size of its pool must wait before taking one, or a burst
+// on one tenant would drain the pool every request shares.
+func TestIndexWritesOfATenantHoldABoundedShareOfTheApplicationPool(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		organizationID := randomUUID(t)
+		scope := mustScope(t, tenantID, organizationID)
+		// Open the tenant first: its first use takes a lock of its own.
+		if ids := searchDocuments(t, fixture.adapter, scope, "anything"); len(ids) != 0 {
+			t.Fatalf("results = %v", ids)
+		}
+		schema, err := SchemaName(tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Every write waits for the lock of its document, held here.
+		const writers = tenantPoolMaxConns + 2
+		var keys []string
+		for n := range writers {
+			keys = append(keys, documentLockKey(schema, organizationID, fmt.Sprintf("doc-%d", n)))
+		}
+		for _, key := range keys {
+			if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, key); err != nil {
+				t.Fatal(err)
+			}
+		}
+		unlocked := false
+		unlock := func() {
+			if unlocked {
+				return
+			}
+			unlocked = true
+			for _, key := range keys {
+				if _, err := fixture.owner.Exec(ctx, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key); err != nil {
+					t.Errorf("unlock: %v", err)
+				}
+			}
+		}
+		t.Cleanup(unlock)
+
+		written := make(chan error, writers)
+		for n := range writers {
+			document := domain.Document{ID: fmt.Sprintf("doc-%d", n), Passages: []domain.Passage{{ID: "p1", Text: "A viridian compass."}}}
+			go func() { written <- fixture.adapter.Replace(ctx, scope, document) }()
+		}
+		reached := false
+		settled := time.Now().Add(300 * time.Millisecond)
+		deadline := time.Now().Add(10 * time.Second)
+		for !reached || time.Now().Before(settled) {
+			held := fixture.app.Stat().AcquiredConns()
+			if held > tenantPoolMaxConns {
+				t.Fatalf("the writes of one tenant hold %d application connections, want %d at most", held, tenantPoolMaxConns)
+			}
+			if held == tenantPoolMaxConns && !reached {
+				reached = true
+				settled = time.Now().Add(300 * time.Millisecond)
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the writes never waited for their document locks")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		// A write waiting for its turn ends with its request.
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		extra := domain.Document{ID: "doc-extra", Passages: []domain.Passage{{ID: "p1", Text: "A viridian compass."}}}
+		if err := fixture.adapter.Replace(canceled, scope, extra); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a canceled write waiting for its turn = %v, want its context error", err)
+		}
+
+		unlock()
+		for range writers {
+			if err := <-written; err != nil {
+				t.Fatalf("write: %v", err)
+			}
+		}
+		if ids := searchDocuments(t, fixture.adapter, scope, "viridian"); len(ids) != writers {
+			t.Fatalf("indexed documents = %v, want %d", ids, writers)
+		}
+	})
+}

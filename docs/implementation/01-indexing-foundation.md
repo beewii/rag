@@ -147,7 +147,9 @@ of its tenant or organization.
 - The first users of a tenant share one open, so a burst on a tenant not yet
   opened holds one pool, not one per request.
 - Each index write also holds one connection of the application pool for its
-  duration, and so does the first use of a tenant.
+  duration, and so does the first use of a tenant. A tenant runs two writes
+  at a time and the others wait before taking that connection, so one tenant
+  holds two connections of the application pool at most.
 - One replica therefore holds at most two connections per tenant with index
   activity in the last minute, plus its application pool, which must leave
   room for the index writes in flight. Nothing caps the number of tenants in
