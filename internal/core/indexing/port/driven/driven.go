@@ -11,7 +11,8 @@ import (
 // Every method takes a Scope: an unscoped search does not exist.
 type Index interface {
 	// Replace indexes the document, replacing the passages previously indexed
-	// under the same identifier in the same scope.
+	// under the same identifier in the same scope. Replace and Delete refuse
+	// a scope whose tenant or organization is deleted with ErrOwnerDeleted.
 	Replace(ctx context.Context, scope domain.Scope, document domain.Document) error
 	// Delete removes the document from the scope. Deleting an absent document
 	// succeeds.

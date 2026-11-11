@@ -344,6 +344,11 @@ The index opens one pool of two connections at most per tenant in use, on top
 of `RAG_DATABASE_MAX_CONNS`; see
 [the connection budget](docs/implementation/01-indexing-foundation.md#connection-budget).
 
+Migration `000022` makes index storage follow the purge: a tenant purge drops
+its index schema and an organization purge deletes its passages, as
+[Resource lifecycle](docs/resource-lifecycle.md) describes. The index adapter
+refuses a write for a deleted tenant or organization.
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a

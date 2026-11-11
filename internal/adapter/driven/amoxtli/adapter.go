@@ -11,11 +11,14 @@ import (
 	"github.com/bornholm/amoxtli/index"
 	"github.com/bornholm/amoxtli/index/postgres"
 	"github.com/bornholm/amoxtli/model"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
 	"github.com/beewii/rag/internal/core/indexing/domain"
 	"github.com/beewii/rag/internal/core/indexing/port/driven"
+	tenancy "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 var errClosed = errors.New("index adapter is closed")
@@ -155,15 +158,24 @@ func results(organizationID string, found []*index.SearchResult) []domain.Search
 	return mapped
 }
 
-// write runs one amoxtli write while holding a lock on the document. amoxtli
-// replaces a document by deleting then inserting its rows without locking it,
-// so two concurrent writes of one document would otherwise both insert.
+// write runs one amoxtli write inside the lifecycle write barrier, while
+// holding a lock on the document. amoxtli replaces a document by deleting
+// then inserting its rows without locking it, so two concurrent writes of one
+// document would otherwise both insert.
 func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action string, operation func(*postgres.Index) error) error {
 	schema, err := SchemaName(scope.TenantID())
 	if err != nil {
 		return err
 	}
 	tenant, err := a.acquire(ctx, scope.TenantID())
+	if errors.Is(err, domain.ErrStorageUnavailable) {
+		// A purged tenant has no schema left. Report it as its owner being
+		// deleted, as a replica that still holds its pool does. A check that
+		// fails says nothing of the storage, so its own error is returned.
+		if ownerErr := a.withTransaction(ctx, func(tx pgx.Tx) error { return requireLiveOwner(ctx, tx, scope) }); ownerErr != nil {
+			return ownerErr
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -173,7 +185,13 @@ func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action stri
 		tenant.use.RUnlock()
 		return ctx.Err()
 	}
-	err = a.withLock(ctx, documentLockKey(schema, scope.OrganizationID(), id), func() error {
+	err = a.withTransaction(ctx, func(tx pgx.Tx) error {
+		if err := requireLiveOwner(ctx, tx, scope); err != nil {
+			return err
+		}
+		if err := lock(ctx, tx, documentLockKey(schema, scope.OrganizationID(), id)); err != nil {
+			return err
+		}
 		if err := operation(tenant.index); err != nil {
 			return a.failed(scope.TenantID(), nil, action, err)
 		}
@@ -191,20 +209,58 @@ func documentLockKey(schema, organizationID, id string) string {
 	return schema + " " + source(organizationID, id).String()
 }
 
-// withLock holds a transaction-level advisory lock, on the application pool,
-// until operation returns. The lock is shared by every process, and it
-// outlives a canceled request because the transaction ends only after the
-// operation.
-func (a *Adapter) withLock(ctx context.Context, key string, operation func() error) error {
-	tx, err := a.app.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin index lock: %w", err)
+// requireLiveOwner makes the transaction part of the lifecycle write barrier.
+// It takes the shared lifecycle lock, which scheduling a deletion and purging
+// take exclusively, then refuses a tenant or an organization that is deleted
+// or absent. The index has no foreign key to its owners: without the
+// existence check, a purged organization would accept passages again.
+func requireLiveOwner(ctx context.Context, tx pgx.Tx, scope domain.Scope) error {
+	// The organization rows are visible only under their tenant.
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, scope.TenantID()); err != nil {
+		return fmt.Errorf("set index tenant context: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := persistence.LockLifecycleWrites(ctx, tx); err != nil {
+		return fmt.Errorf("take lifecycle lock: %w", err)
+	}
+	var exists bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1)
+		   AND EXISTS (SELECT 1 FROM organizations WHERE tenant_id = $1 AND id = $2)`,
+		scope.TenantID(), scope.OrganizationID()).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("check index owner: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("%w: tenant or organization does not exist", domain.ErrOwnerDeleted)
+	}
+	err = persistence.RequireLiveResource(ctx, tx, "organization", scope.TenantID(), scope.OrganizationID())
+	if errors.Is(err, tenancy.ErrDeleted) {
+		return fmt.Errorf("%w: tenant or organization is pending purge", domain.ErrOwnerDeleted)
+	}
+	if err != nil {
+		return fmt.Errorf("check index owner: %w", err)
+	}
+	return nil
+}
+
+// lock takes a transaction-level advisory lock, shared by every process.
+func lock(ctx context.Context, tx pgx.Tx, key string) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
 		return fmt.Errorf("take index lock: %w", err)
 	}
-	return operation()
+	return nil
+}
+
+// withTransaction runs operation in a transaction of the application pool.
+// The locks operation takes outlive a canceled request: the transaction ends
+// only after operation returned.
+func (a *Adapter) withTransaction(ctx context.Context, operation func(pgx.Tx) error) error {
+	tx, err := a.app.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin index transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	return operation(tx)
 }
 
 // failed wraps an amoxtli error. A missing table or schema means the tenant
@@ -340,7 +396,10 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 		return nil, err
 	}
 	tenant := &tenantIndex{pool: pool, index: postgres.NewIndex(pool, nil), writes: make(chan struct{}, tenantPoolMaxConns)}
-	err = a.withLock(ctx, schema, func() error {
+	err = a.withTransaction(ctx, func(tx pgx.Tx) error {
+		if err := lock(ctx, tx, schema); err != nil {
+			return err
+		}
 		// No organization is named "-", so this search reads no passage.
 		_, err := tenant.index.Search(ctx, "-", index.SearchOptions{MaxResults: 1, Collections: []model.CollectionID{"-"}})
 		return err

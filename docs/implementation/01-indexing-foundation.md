@@ -125,7 +125,23 @@ of its tenant or organization.
   set default privileges for their owner, and the right to `SET ROLE` alone
   is not enough.
 - The purge hook runs with `search_path` set to `pg_catalog`, so it qualifies
-  the tenant schema and every amoxtli table it touches.
+  the tenant schema and every amoxtli table it touches. Migration `000022`
+  installs it. A tenant the index never opened has no table yet, and its
+  organization purge skips them.
+- The hook runs as `rag` on tables `rag_app` owns. On the two tables it
+  deletes from, anything `rag_app` attached would run as `rag`. On the
+  collection links, which the deletion of a chunk cascades to as `rag_app`,
+  it could keep the links of a purged organization. The hook locks the three
+  tables, then refuses one that is not the plain table amoxtli creates: a
+  trigger, a rule, a row security policy, a child table, a `source` column
+  that is not text, a cascade other than the one from the links to their
+  chunk, or another foreign key onto these tables makes the purge fail and
+  roll back.
+- That check keeps code of `rag_app` from running as `rag` and catches a
+  table shape the hook was not written for, such as one a later amoxtli
+  version creates. It does not contain a hostile `rag_app`: that role creates
+  tables in the schema and could copy passages into one. Only a tenant purge,
+  which drops the schema, removes everything whatever the schema holds.
 - A member purge removes nothing from the index.
 - amoxtli writes on its own connections, so an index write cannot run inside
   the transaction of the lifecycle write barrier. The adapter therefore holds
@@ -136,6 +152,15 @@ of its tenant or organization.
   Scheduling a deletion takes the exclusive lock, so it waits for index writes
   in flight, and no write starts once the owner is deleted. A purge therefore
   never runs beside a write for the scope it removes.
+- The index has no foreign key to its owners, so the barrier also refuses a
+  tenant or an organization that does not exist: a purged organization would
+  otherwise accept passages nothing removes. A refused write reports
+  `ErrOwnerDeleted` and leaves the tenant pool open. A write for a purged
+  tenant reports it too, whether or not the replica still holds a pool for
+  the dropped schema.
+- Searches and the first use of a tenant stay outside the barrier. The first
+  use only creates empty tables, and PostgreSQL serializes it with the drop
+  of the schema.
 
 ### Connection budget
 

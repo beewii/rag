@@ -10,6 +10,10 @@
 // and that text never appears in logs or errors. The context returns passages
 // and never generates an answer.
 //
+// Index data follows the lifecycle of its owners: a write is refused once the
+// tenant or the organization of its scope is deleted, and their purge removes
+// their passages.
+//
 // The engine and its storage stay behind the port in port/driven. Indexing
 // profiles and embeddings join this context with the indexing epic; until
 // then the index is full-text only.

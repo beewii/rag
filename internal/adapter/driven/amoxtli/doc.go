@@ -32,6 +32,18 @@
 // locking it. Each write therefore holds an advisory lock on its document, in
 // a transaction of the application pool kept open until amoxtli returns.
 //
+// That transaction is also the lifecycle write barrier, which amoxtli cannot
+// join on its own connections. Before the document lock it takes the shared
+// lifecycle lock, then refuses with ErrOwnerDeleted a tenant or an
+// organization that is deleted or absent: the index has no foreign key to
+// its owners, so a purged organization would otherwise accept passages
+// again. Scheduling a deletion and purging take the lock exclusively, so
+// they wait for the writes in flight and no write runs beside them. A write
+// for a purged tenant, whose schema is gone, reports ErrOwnerDeleted as well.
+// Searches
+// and the first use of a tenant, which only creates empty tables, stay
+// outside the barrier.
+//
 // amoxtli creates its tables on the first call of an index value and
 // remembers a failure for good, so an index is published only after that
 // call succeeded. That call holds an advisory lock on the schema, because
