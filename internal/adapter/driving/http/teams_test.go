@@ -94,7 +94,7 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 	for path, want := range map[string][]string{
 		"/o/main/teams": {"Platform team", `action="/o/main/teams"`, "Create team"},
 		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Rename team", "Suspend team",
-			`<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="user_id" required>`,
+			`<select class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" name="user_id" required>`,
 			`<option value="00000000-0000-0000-0000-000000000105">Grace Hopper (grace@example.com)</option>`,
 			`<option value="00000000-0000-0000-0000-000000000106">linus@example.com - suspended</option>`},
 	} {

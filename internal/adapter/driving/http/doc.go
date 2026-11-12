@@ -50,9 +50,17 @@
 //
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from
-// github.com/axadrn/shadcn-templ/v2/components and composed in views. They
-// ship no JavaScript, so the shared layout does not render the module's
-// components.Scripts. Theme changes belong in assets/css/globals.css.
+// github.com/axadrn/shadcn-templ/v2/components and composed in views. The
+// shared layout renders the module's components.Scripts once, which loads the
+// bundle make assets builds into assets/js. Theme changes belong in
+// assets/css/globals.css and assets/css/beewii.css.
+//
+// Pages of one organization render inside components/appshell, from the
+// *Main component, so a full document and an HTMX fragment carry the same
+// shell. organizationShell fills it per request: the navigation lists only the
+// routes the viewer may open, with the permissions their wrappers check, and
+// the switcher lists the organizations the viewer can access. The organization
+// chooser, the tenant console, and the notices keep a centered layout.
 //
 // The localize middleware sits in the common chain and resolves each request
 // language once: the locale cookie written by POST /locale, then

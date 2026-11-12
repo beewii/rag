@@ -3,7 +3,10 @@ package httpadapter
 import (
 	"time"
 
+	"github.com/axadrn/shadcn-templ/v2/components"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	"github.com/beewii/rag/internal/adapter/driving/http/components/localeswitch"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
@@ -18,22 +21,23 @@ templ layout(title string) {
 			<title>{ title }</title>
 			<link rel="stylesheet" href="/assets/css/output.css"/>
 			<script defer src="/assets/vendor/htmx.min.js"></script>
+			@components.Scripts()
 		</head>
 		<body class="min-h-screen style-nova" hx-boost="true">
-			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-zinc-950 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2">{ t(ctx, "layout.skip_to_content") }</a>
+			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">{ t(ctx, "layout.skip_to_content") }</a>
 			{ children... }
 		</body>
 	</html>
 }
 
 templ applicationHeader(administrative bool) {
-	<header class="border-b border-zinc-200 bg-white">
+	<header class="border-b border-border bg-card">
 		<div class="mx-auto flex min-h-16 max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
-			<a href="/" class="font-semibold tracking-tight outline-none hover:text-zinc-600 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4">RAG</a>
+			<a href="/" class="inline-flex items-center gap-2 font-semibold tracking-tight outline-none hover:text-muted-foreground focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"><span aria-hidden="true" class="bw-tile bg-tint-teal-soft text-tint-teal-strong">@icon.Library(icon.Props{Size: 16})</span>RAG</a>
 			<div class="flex items-center gap-3">
-				<a href="/organizations" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "nav.organizations") }</a>
+				<a href="/organizations" class="text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{ t(ctx, "nav.organizations") }</a>
 				if administrative {
-					<a href="/admin" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "nav.tenant_console") }</a>
+					<a href="/admin" class="text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{ t(ctx, "nav.tenant_console") }</a>
 				}
 				@localeswitch.LocaleSwitch(localeSwitch(ctx))
 				<form method="post" action="/sign-out" hx-boost="false">
@@ -51,14 +55,14 @@ templ organizationsPage(state organizationsState) {
 }
 templ organizationsMain(state organizationsState) {
 	<title>{ t(ctx, "nav.organizations") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
+	<div class="min-h-screen bg-surface text-foreground">
 		@applicationHeader(state.Administrative)
 		<main id="main-content" class="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
 			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "organizations.heading") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "organizations.intro") }</p>
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+			<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "organizations.intro") }</p>
+			<ul class="mt-8 divide-y divide-border border-y border-border bg-card">
 				for _, organization := range state.Organizations {
-					<li><a href={ "/o/" + organization.Slug + "/" } class="block px-4 py-4 outline-none hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"><span class="block font-medium">{ organization.Name }</span><span class="mt-1 block text-sm text-zinc-500">{ organization.Slug }</span></a></li>
+					<li><a href={ "/o/" + organization.Slug + "/" } class="block px-4 py-4 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><span class="block font-medium">{ organization.Name }</span><span class="mt-1 block text-sm text-muted-foreground">{ organization.Slug }</span></a></li>
 				}
 			</ul>
 		</main>
@@ -72,38 +76,35 @@ templ organizationPage(state organizationState) {
 }
 templ organizationMain(state organizationState) {
 	<title>{ state.Access.Organization.Name }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-16">
-			<div class="max-w-2xl">
-				<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{ t(ctx, "organization.heading") }</h1>
-				<p class="mt-3 text-base leading-7 text-zinc-600">{ t(ctx, "organization.intro", state.Access.Organization.Name, t(ctx, "role."+string(state.Access.Role))) }</p>
-				if state.CanManage {
-					<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/members" }>{ t(ctx, "organization.manage_members") }</a></p>
-				}
-				if state.CanManageTeams {
-					<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/teams" }>{ t(ctx, "organization.manage_teams") }</a></p>
-				}
-			</div>
-			<ol aria-label={ t(ctx, "setup.label") } class="mt-10 border-y border-zinc-200">
-				@setupStep("1", t(ctx, "setup.install.title"), "make setup", t(ctx, "setup.install.description"))
-				@setupStep("2", t(ctx, "setup.verify.title"), "make verify", t(ctx, "setup.verify.description"))
-				@setupStep("3", t(ctx, "setup.dev.title"), "make dev", t(ctx, "setup.dev.description"))
-			</ol>
-		</main>
-	</div>
+	@appshell.Shell(state.Shell) {
+		<div class="max-w-2xl">
+			<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{ t(ctx, "organization.heading") }</h1>
+			<p class="mt-3 text-base leading-7 text-muted-foreground">{ t(ctx, "organization.intro", state.Access.Organization.Name, t(ctx, "role."+string(state.Access.Role))) }</p>
+			if state.CanManage {
+				<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/members" }>{ t(ctx, "organization.manage_members") }</a></p>
+			}
+			if state.CanManageTeams {
+				<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/teams" }>{ t(ctx, "organization.manage_teams") }</a></p>
+			}
+		</div>
+		<ol aria-label={ t(ctx, "setup.label") } class="mt-10 border-y border-border">
+			@setupStep("1", t(ctx, "setup.install.title"), "make setup", t(ctx, "setup.install.description"))
+			@setupStep("2", t(ctx, "setup.verify.title"), "make verify", t(ctx, "setup.verify.description"))
+			@setupStep("3", t(ctx, "setup.dev.title"), "make dev", t(ctx, "setup.dev.description"))
+		</ol>
+	}
 }
 
 templ setupStep(number, title, command, description string) {
-	<li class="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-4 border-b border-zinc-200 py-6 last:border-b-0 sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(16rem,20rem)] sm:items-center sm:gap-x-6">
-		<span aria-hidden="true" class="font-mono text-sm text-zinc-400">{ number }.</span>
-		<div><h2 class="font-semibold">{ title }</h2><p class="mt-1 text-sm leading-6 text-zinc-600">{ description }</p></div>
-		<code class="col-start-2 block break-all rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm leading-6 text-zinc-800 sm:col-start-3">{ command }</code>
+	<li class="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-4 border-b border-border py-6 last:border-b-0 sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(16rem,20rem)] sm:items-center sm:gap-x-6">
+		<span aria-hidden="true" class="font-mono text-sm text-muted-foreground">{ number }.</span>
+		<div><h2 class="font-semibold">{ title }</h2><p class="mt-1 text-sm leading-6 text-muted-foreground">{ description }</p></div>
+		<code class="col-start-2 block break-all rounded-md border border-border bg-card px-3 py-2 text-sm leading-6 text-foreground sm:col-start-3">{ command }</code>
 	</li>
 }
 
 templ consoleNav(current string) {
-	<nav aria-label={ t(ctx, "nav.tenant_console") } class="mt-6 flex flex-wrap gap-4 border-b border-zinc-200 pb-3 text-sm">
+	<nav aria-label={ t(ctx, "nav.tenant_console") } class="mt-6 flex flex-wrap gap-4 border-b border-border pb-3 text-sm">
 		@consoleNavLink("/admin", t(ctx, "nav.organizations"), current)
 		@consoleNavLink("/admin/accounts", t(ctx, "console.accounts"), current)
 		@consoleNavLink("/admin/audit", t(ctx, "console.audit"), current)
@@ -111,14 +112,14 @@ templ consoleNav(current string) {
 }
 templ consoleNavLink(href, label, current string) {
 	if href == current {
-		<span aria-current="page" class="font-medium text-zinc-950">{ label }</span>
+		<span aria-current="page" class="font-medium text-foreground">{ label }</span>
 	} else {
-		<a href={ templ.SafeURL(href) } class="text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ label }</a>
+		<a href={ templ.SafeURL(href) } class="text-muted-foreground underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{ label }</a>
 	}
 }
 
 templ readOnlyNotice() {
-	<p class="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{ t(ctx, "console.read_only") }</p>
+	<p class="mt-4 rounded-md border bw-veil-warning px-4 py-3 text-sm leading-6">{ t(ctx, "console.read_only") }</p>
 }
 
 templ adminOrganizationsPage(state adminOrganizationsState) {
@@ -128,21 +129,21 @@ templ adminOrganizationsPage(state adminOrganizationsState) {
 }
 templ adminOrganizationsMain(state adminOrganizationsState) {
 	<title>{ t(ctx, "nav.tenant_console") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
+	<div class="min-h-screen bg-surface text-foreground">
 		@applicationHeader(true)
 		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
 			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "nav.organizations") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "admin.organizations.intro") }</p>
+			<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "admin.organizations.intro") }</p>
 			@consoleNav("/admin")
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+			<ul class="mt-8 divide-y divide-border border-y border-border bg-card">
 				for _, organization := range state.Organizations {
 					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
 						<div>
 							<a class="font-medium underline-offset-4 hover:underline" href={ "/admin/organizations/" + organization.Slug + "/members" }>{ organization.Name }</a>
-							<span class="mt-1 block text-sm text-zinc-500">{ organization.Slug } &middot; { t(ctx, "status."+string(organization.Status)) }</span>
+							<span class="mt-1 block text-sm text-muted-foreground">{ organization.Slug } &middot; { t(ctx, "status."+string(organization.Status)) }</span>
 						</div>
 						if state.Writable && organization.Status != tenantdomain.StatusDeleted {
 							<form method="post" action={ "/admin/organizations/" + organization.Slug + "/status" } hx-boost="false">
@@ -159,9 +160,9 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 				}
 			</ul>
 			if state.Writable {
-				<form method="post" action="/admin/organizations" hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="text" name="slug" required maxlength="63"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="text" name="name" required maxlength="200"/></label>
+				<form method="post" action="/admin/organizations" hx-boost="false" class="mt-8 grid gap-3 border border-border bg-card p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="text" name="slug" required maxlength="63"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="text" name="name" required maxlength="200"/></label>
 					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "admin.organizations.create") } }
 				</form>
 			}
@@ -176,21 +177,21 @@ templ adminAccountsPage(state adminAccountsState) {
 }
 templ adminAccountsMain(state adminAccountsState) {
 	<title>{ t(ctx, "console.accounts") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
+	<div class="min-h-screen bg-surface text-foreground">
 		@applicationHeader(true)
 		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
 			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "console.accounts") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "admin.accounts.intro") }</p>
+			<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "admin.accounts.intro") }</p>
 			@consoleNav("/admin/accounts")
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+			<ul class="mt-8 divide-y divide-border border-y border-border bg-card">
 				for _, account := range state.Accounts {
 					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
 						<div>
 							<span class="block font-medium">{ account.Email }</span>
-							<span class="mt-1 block text-sm text-zinc-500">
+							<span class="mt-1 block text-sm text-muted-foreground">
 								{ t(ctx, "admin.accounts.tenant_role", t(ctx, "role."+string(account.TenantRole))) } &middot; { t(ctx, "status."+string(account.Status)) } &middot;
 								if account.FirstLoginCompleted {
 									{ t(ctx, "admin.accounts.accepted") }
@@ -225,9 +226,9 @@ templ adminAccountsMain(state adminAccountsState) {
 				}
 			</ul>
 			if state.Writable {
-				<form method="post" action="/admin/accounts" hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "field.email") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="email" name="email" required maxlength="320"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "field.tenant_role") }<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="tenant_role"><option value="member">{ t(ctx, "role.member") }</option><option value="owner">{ t(ctx, "role.owner") }</option></select></label>
+				<form method="post" action="/admin/accounts" hx-boost="false" class="mt-8 grid gap-3 border border-border bg-card p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+					<label class="text-sm font-medium">{ t(ctx, "field.email") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="email" name="email" required maxlength="320"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "field.tenant_role") }<select class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" name="tenant_role"><option value="member">{ t(ctx, "role.member") }</option><option value="owner">{ t(ctx, "role.owner") }</option></select></label>
 					@button.Button(button.Props{Type:button.TypeSubmit, Size:button.SizeSm}) { { t(ctx, "admin.accounts.create") } }
 				</form>
 			}
@@ -242,18 +243,18 @@ templ adminAuditPage(events []tenantdomain.Event) {
 }
 templ adminAuditMain(events []tenantdomain.Event) {
 	<title>{ t(ctx, "console.audit") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
+	<div class="min-h-screen bg-surface text-foreground">
 		@applicationHeader(true)
 		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
 			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "console.audit") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "audit.intro") }</p>
+			<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "audit.intro") }</p>
 			@consoleNav("/admin/audit")
-			<div class="mt-8 overflow-x-auto border-y border-zinc-200 bg-white">
+			<div class="mt-8 overflow-x-auto border-y border-border bg-card">
 				<table class="min-w-full text-left text-sm">
-					<thead class="border-b border-zinc-200 text-zinc-500">
+					<thead class="border-b border-border text-muted-foreground">
 						<tr><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.when") }</th><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.actor") }</th><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.action") }</th><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.subject") }</th></tr>
 					</thead>
-					<tbody class="divide-y divide-zinc-200">
+					<tbody class="divide-y divide-border">
 						for _, event := range events {
 							<tr>
 								<td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{ event.OccurredAt.UTC().Format(time.RFC3339) }</td>
@@ -282,59 +283,69 @@ templ membersPage(state membersState) {
 }
 templ membersMain(state membersState) {
 	<title>{ t(ctx, "members.title") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Organization.Name }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "members.intro", state.Organization.Slug) }</p>
-			if state.Administrative {
-				@consoleNav("/admin")
-			}
-			if !state.Writable {
-				@readOnlyNotice()
-			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
-				for _, member := range state.Members {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<span class="block font-medium">{ member.Email }</span>
-							<span class="mt-1 block text-sm text-zinc-500">{ t(ctx, "members.organization_role", t(ctx, "role."+string(member.Role))) } &middot; { t(ctx, "status."+string(member.Status)) }</span>
-						</div>
-						if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
-							<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="flex flex-wrap items-center gap-2">
-								<input type="hidden" name="user_id" value={ member.UserID }/>
-								<input type="hidden" name="role" value={ string(member.Role) }/>
-								if member.Status == tenantdomain.StatusActive {
-									<input type="hidden" name="status" value="suspended"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
-								} else {
-									<input type="hidden" name="status" value="active"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
-								}
-							</form>
-						}
-					</li>
-				}
-			</ul>
-			if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
-				<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "members.account_id") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 font-mono text-sm" type="text" name="user_id" required maxlength="36"/></label>
-					<label class="text-sm font-medium">
-						{ t(ctx, "field.role") }
-						<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="role">
-							<option value="member">{ t(ctx, "role.member") }</option>
-							<option value="admin">{ t(ctx, "role.admin") }</option>
-							if state.ManageOwners {
-								<option value="owner">{ t(ctx, "role.owner") }</option>
+	if state.Administrative {
+		<div class="min-h-screen bg-surface text-foreground">
+			@applicationHeader(true)
+			<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
+				@membersContent(state)
+			</main>
+		</div>
+	} else {
+		@appshell.Shell(state.Shell) {
+			@membersContent(state)
+		}
+	}
+}
+
+templ membersContent(state membersState) {
+		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Organization.Name }</h1>
+		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "members.intro", state.Organization.Slug) }</p>
+		if state.Administrative {
+			@consoleNav("/admin")
+		}
+		if !state.Writable {
+			@readOnlyNotice()
+		}
+		<ul class="mt-8 divide-y divide-border border-y border-border bg-card">
+			for _, member := range state.Members {
+				<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+					<div>
+						<span class="block font-medium">{ member.Email }</span>
+						<span class="mt-1 block text-sm text-muted-foreground">{ t(ctx, "members.organization_role", t(ctx, "role."+string(member.Role))) } &middot; { t(ctx, "status."+string(member.Status)) }</span>
+					</div>
+					if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
+						<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="flex flex-wrap items-center gap-2">
+							<input type="hidden" name="user_id" value={ member.UserID }/>
+							<input type="hidden" name="role" value={ string(member.Role) }/>
+							if member.Status == tenantdomain.StatusActive {
+								<input type="hidden" name="status" value="suspended"/>
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
+							} else {
+								<input type="hidden" name="status" value="active"/>
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
 							}
-						</select>
-					</label>
-					<input type="hidden" name="status" value="active"/>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "members.save") } }
-				</form>
+						</form>
+					}
+				</li>
 			}
-		</main>
-	</div>
+		</ul>
+		if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
+			<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="mt-8 grid gap-3 border border-border bg-card p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+				<label class="text-sm font-medium">{ t(ctx, "members.account_id") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 font-mono text-sm" type="text" name="user_id" required maxlength="36"/></label>
+				<label class="text-sm font-medium">
+					{ t(ctx, "field.role") }
+					<select class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" name="role">
+						<option value="member">{ t(ctx, "role.member") }</option>
+						<option value="admin">{ t(ctx, "role.admin") }</option>
+						if state.ManageOwners {
+							<option value="owner">{ t(ctx, "role.owner") }</option>
+						}
+					</select>
+				</label>
+				<input type="hidden" name="status" value="active"/>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "members.save") } }
+			</form>
+		}
 }
 
 // The notice templates take message keys and translate them at render time.
@@ -345,9 +356,9 @@ templ noticePage(titleKey, headingKey, messageKey string) {
 }
 templ noticeMain(titleKey, headingKey, messageKey string) {
 	<title>{ t(ctx, titleKey) }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, headingKey) }</h1>
-		<p class="mt-3 leading-7 text-zinc-600">{ t(ctx, messageKey) }</p>
+		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, messageKey) }</p>
 		<p class="mt-8 text-sm"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p>
 	</main>
 }
@@ -359,9 +370,9 @@ templ forbiddenPage() {
 }
 templ forbiddenMain() {
 	<title>{ t(ctx, "forbidden.title") }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, "forbidden.heading") }</h1>
-		<p class="mt-3 leading-7 text-zinc-600">{ t(ctx, "forbidden.message") }</p>
+		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, "forbidden.message") }</p>
 		<form class="mt-8" method="post" action="/sign-out" hx-boost="false">
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) { { t(ctx, "action.sign_out") } }
 		</form>
@@ -375,5 +386,5 @@ templ notFoundPage() {
 }
 templ notFoundMain() {
 	<title>{ t(ctx, "not_found.title") }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8"><h1 class="text-2xl font-semibold">{ t(ctx, "not_found.title") }</h1><p class="mt-3 text-zinc-600"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p></main>
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8"><h1 class="text-2xl font-semibold">{ t(ctx, "not_found.title") }</h1><p class="mt-3 text-muted-foreground"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p></main>
 }

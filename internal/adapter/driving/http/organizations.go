@@ -69,9 +69,9 @@ func (h *handler) organization(w http.ResponseWriter, r *http.Request) {
 	}
 	state := organizationState{
 		Access:         access,
-		Administrative: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations),
 		CanManage:      access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers),
 		CanManageTeams: h.teamConsole != nil && access.Role.Permits(tenantdomain.PermissionManageTeams),
 	}
+	state.Shell = h.organizationShell(r, access, sectionNone)
 	h.renderPageOrFragment(w, r, http.StatusOK, organizationPage(state), organizationMain(state))
 }

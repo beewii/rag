@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
@@ -216,6 +217,7 @@ func (h *handler) organizationMembers(w http.ResponseWriter, r *http.Request) {
 		Writable:     h.localResource("organization_membership"),
 		ManageOwners: access.Role.Permits(tenantdomain.PermissionManageOrganizationOwners),
 	}
+	state.Shell = h.organizationShell(r, access, sectionMembers, appshell.Crumb{Label: t(r.Context(), "members.title")})
 	h.renderPageOrFragment(w, r, http.StatusOK, membersPage(state), membersMain(state))
 }
 
