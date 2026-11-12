@@ -97,11 +97,10 @@ func (c *Connector) Test(ctx context.Context, source domain.Source, secret domai
 	if len(files) == 0 {
 		return domain.TestSucceeded
 	}
-	opened, err := openAt(mounted, files[0].path)
-	if err != nil {
+	// The end of the session closes the file.
+	if _, err := openAt(mounted, files[0].path); err != nil {
 		return classify(err)
 	}
-	_ = opened.Close()
 	return domain.TestSucceeded
 }
 
@@ -219,14 +218,14 @@ func utf16Length(value string) int {
 }
 
 // openAt opens name, and refuses a handle the library opened under another
-// name: it reached name through a link, which may lead anywhere.
+// name: it reached name through a link, which may lead anywhere. A refused
+// handle is left to the end of the session, which every caller then ends.
 func openAt(mounted share, name string) (file, error) {
 	opened, err := mounted.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	if strings.ReplaceAll(opened.Name(), `\`, "/") != name {
-		_ = opened.Close()
 		return nil, errLink
 	}
 	return opened, nil
