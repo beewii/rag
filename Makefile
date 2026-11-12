@@ -105,18 +105,23 @@ shadcn-templ-latest:
 test:
 	$(GO) test ./...
 
-# -count=1 because the result depends on a database the Go test cache cannot see,
-# -p 1 because both packages use the same two clusters.
+# -count=1 because the result depends on servers the Go test cache cannot see,
+# -p 1 because the database packages use the same two clusters.
+TEST_SERVICES := postgres-test postgres-restricted-test s3-test
+
 test-integration:
 	@set -euo pipefail; \
-	trap 'docker compose --profile test stop postgres-test postgres-restricted-test; docker compose --profile test rm -f -v postgres-test postgres-restricted-test' EXIT; \
-	docker compose --profile test up -d --wait postgres-test postgres-restricted-test; \
+	trap 'docker compose --profile test stop $(TEST_SERVICES); docker compose --profile test rm -f -v $(TEST_SERVICES)' EXIT; \
+	docker compose --profile test up -d --wait $(TEST_SERVICES); \
 	test_port="$${POSTGRES_TEST_PORT:-55439}"; \
 	restricted_port="$$(docker compose --profile test port postgres-restricted-test 5432)"; \
 	restricted_port="$${restricted_port##*:}"; \
+	s3_port="$$(docker compose --profile test port s3-test 7070)"; \
+	s3_port="$${s3_port##*:}"; \
 	RAG_TEST_DATABASE_URL="postgres://rag:rag@localhost:$${test_port}/rag?sslmode=disable" \
 	RAG_TEST_RESTRICTED_DATABASE_URL="postgres://rag:rag@localhost:$${restricted_port}/rag?sslmode=disable" \
-		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli
+	RAG_TEST_S3_ENDPOINT="http://127.0.0.1:$${s3_port}" \
+		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli ./internal/adapter/driven/s3
 
 COVENANT_DIR ?= ../app-covenant
 

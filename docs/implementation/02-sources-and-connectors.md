@@ -85,8 +85,11 @@ no inheritance of native source permissions, and no file upload.
 - What the first batch offers:
   - S3: the object key is the stable identifier, with the version identifier
     when the bucket keeps versions. The entity tag and the modification time
-    are change indicators, not a fingerprint. Whether a checksum an object
-    carries counts as a reliable fingerprint is settled in #15.
+    are change indicators, not a fingerprint. A checksum an object carries is
+    not a reliable fingerprint either (#15): not every service or object has
+    one, its algorithm varies per object, and an object uploaded in parts may
+    carry a composite of its part checksums rather than a checksum of its
+    content. S3 declares no optional capability.
   - SMB: the path is the identifier unless #16 finds a file identifier that
     survives a rename. The modification time and the size are the change
     indicators. SMB offers no fingerprint, no incremental changes, and no
@@ -118,6 +121,50 @@ no inheritance of native source permissions, and no file upload.
 - S3 endpoints use HTTPS; plain HTTP is accepted outside production only.
   SMB starts at version 2; #16 settles signing and encryption.
 - A connection test runs within the request, under a bounded timeout.
+
+### S3-compatible connector
+
+Settled in #15; the adapter is `internal/adapter/driven/s3`.
+
+- The client library is the AWS SDK for Go v2, its `service/s3` module
+  only. It is the reference implementation of the protocol, signs with
+  SigV4, and returns typed error codes the connection test classifies. The
+  connector builds each client from explicit options: it never imports the
+  SDK `config` module, so no AWS environment variable, profile, shared file,
+  or instance metadata reaches it. The client sends every request through
+  the guarded HTTP client, without retries, logging, or the default
+  checksums many S3-compatible services refuse. The SDK stays inside the
+  adapter. Writing SigV4, key escaping, and XML parsing in RAG was rejected:
+  a defect there would be a security defect.
+- The connector follows no redirect, so a signed request never reaches
+  another location. It refuses a plain HTTP endpoint in production before
+  any request, as a failed test.
+- Requests use path-style addressing, which needs no DNS name per bucket,
+  and sign for the region of the source, `us-east-1` when it names none.
+- The connection test lists one key below the prefix, then reads its
+  metadata, which needs the read permission. An empty bucket or prefix
+  proves the listing only. Discovery and reads need `s3:ListBucket` and
+  `s3:GetObject`.
+- Discovery lists one page of keys below the prefix, taken literally, and
+  passes the continuation token through as the cursor. It reads the metadata
+  of each key, because only that answer carries the version identifier and
+  the content type: one request per object, bounded by the page length.
+  Listing versions was rejected: it returns every past version and delete
+  marker, needs another permission, and S3-compatible services support it
+  unevenly. A key ending in `/` is a folder marker and is skipped.
+- An item is the full key as identifier, the key below the prefix as path,
+  and its last segment as name. Its version is the version identifier when
+  the bucket keeps versions, and the entity tag otherwise.
+- A read streams the current object at a key below the prefix: the port
+  names an item, not a version.
+- The local test server is versitygw, a Go S3 gateway under the Apache 2.0
+  license, on its POSIX backend with versioning, in the `test` profile of
+  `compose.yaml`. `make test-integration` runs it on loopback and proves
+  signatures, pagination, and versions against a real server. Garage does
+  not implement bucket versioning, and SeaweedFS runs master, volume, and
+  filer servers behind its S3 gateway. The error paths run under
+  `make test` against an in-process fake on a loopback network listed for
+  the tests.
 
 ### Credential storage
 
@@ -179,7 +226,9 @@ no inheritance of native source permissions, and no file upload.
 | Suspension of a source owner: whether its sources keep synchronizing | Epic 3 review (#20) |
 | The database role and the process that run background connector work | Epic 3 review (#20) |
 | Inheriting native permissions from sources | A later extension |
-| Client libraries and local test servers. MinIO no longer publishes community images; Garage, SeaweedFS, versitygw, and Samba are candidates. | #15 and #16 |
+| The SMB client library and local test server. Samba is a candidate. | #16 |
+| Reading the exact version an earlier discovery reported, which needs the port to name a version | Epic 3 review (#20) |
+| Endpoints behind a private certificate authority | A later review, when a deployment requires it |
 
 ## Exit criteria
 
