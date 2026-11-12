@@ -309,12 +309,12 @@ Settled in #18.
 | Google Drive and other hosted drives | Post-MVP, #17 |
 | An external key manager or KMS as the key provider. The key identifiers leave room for it. | A later review, when a deployment requires it |
 | Export of sources, without their credentials | #59, with the epic 9 review |
-| The removal of the catalog and index content of a removed source | Epic 3 review (#20) |
-| Suspension of a source owner: whether its sources keep synchronizing | Epic 3 review (#20) |
-| The database role and the process that run background connector work | Epic 3 review (#20) |
+| The removal of the catalog and index content of a removed source | Settled by the [epic 3 review](03-synchronization-and-catalog.md#source-removal): a durable cleanup |
+| Suspension of a source owner: whether its sources keep synchronizing | Settled by the [epic 3 review](03-synchronization-and-catalog.md#scheduling): synchronization pauses |
+| The database role and the process that run background connector work | Settled by the [epic 3 review](03-synchronization-and-catalog.md#run-identity): the worker, as `rag_app` |
 | Inheriting native permissions from sources | A later extension |
 | Kerberos authentication to SMB shares, and an operator setting that refuses an SMB share without encryption | A later review, when a deployment requires it |
-| Reading the exact version an earlier discovery reported, which needs the port to name a version | Epic 3 review (#20) |
+| Reading the exact version an earlier discovery reported, which needs the port to name a version | Deferred by the [epic 3 review](03-synchronization-and-catalog.md#change-detection) to a later review |
 | Endpoints behind a private certificate authority | A later review, when a deployment requires it |
 
 ## Exit criteria

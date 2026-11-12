@@ -60,6 +60,10 @@ domain, member, and collection rules on every call.
 - Never treat an entity tag as a content hash by default. Use each provider's
   own capabilities: inventories, version information, incremental change
   feeds, or cursors when available.
+- In the MVP, a periodic full discovery is the only detection path: the first
+  connectors push no change event. A document leaves the catalog, with its
+  index content, only after two complete discoveries omit it. See the
+  [epic 3 review](implementation/03-synchronization-and-catalog.md).
 
 ### Indexing
 
@@ -141,7 +145,8 @@ which full-text search and snippets need. See the
   search engine creating its own tables inside a tenant index schema.
 - Synchronization and indexing are resumable, idempotent, and observable. An
   unreachable source never deletes its catalog; a deletion is confirmed by a
-  reliable discovery.
+  reliable discovery. Synchronization runs in the worker process as the data
+  plane role, never as the database owner.
 - Tenant and organization isolation covers metadata, tasks, indexes, and
   results, including tables created or used by third-party libraries. The
   existing row-level security does not protect new tables automatically. The

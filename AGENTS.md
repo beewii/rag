@@ -17,7 +17,7 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 - Collections are the unit of access, distinct from sources and indexes. Every search, retrieval, and API or MCP response enforces tenant isolation and collection grants through the same core services.
 - Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables. Index storage is one PostgreSQL schema per tenant without RLS: the index adapter enforces the organization scope on every write and every search.
 - Keep connector, embedding, and search contracts in the consuming core context; never mix vectors from different model profiles.
-- Make synchronization and indexing resumable, idempotent, and observable; an unreachable source never deletes its catalog.
+- Make synchronization and indexing resumable, idempotent, and observable; an unreachable source never deletes its catalog, and a document leaves it only after two complete discoveries omit it (`docs/implementation/03-synchronization-and-catalog.md`).
 - Store source credentials only encrypted, under a key held outside the database, and keep them out of logs, responses, and audit facts (`docs/implementation/02-sources-and-connectors.md`). Keep access tokens out of storage, logs, and responses; verify tokens received from Chat without persisting them.
 
 ## Change rules
