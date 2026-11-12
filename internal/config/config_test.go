@@ -392,6 +392,36 @@ func TestSourceAllowedPrefixes(t *testing.T) {
 	}
 }
 
+func TestSourceTimeouts(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.SourceTestTimeout != 10*time.Second || cfg.SourceDialTimeout != 5*time.Second {
+		t.Fatalf("source timeouts = %v, %v, want 10s and 5s", cfg.SourceTestTimeout, cfg.SourceDialTimeout)
+	}
+	t.Setenv(Prefix+"SOURCE_TEST_TIMEOUT", "20s")
+	t.Setenv(Prefix+"SOURCE_DIAL_TIMEOUT", "20s")
+	if _, err := Load(); err != nil {
+		t.Fatalf("Load() error = %v, want the upper bounds accepted", err)
+	}
+	for _, tc := range []struct{ test, dial, want string }{
+		{"0s", "5s", "source test timeout"},
+		{"-1s", "5s", "source test timeout"},
+		{"21s", "5s", "source test timeout"},
+		{"10s", "0s", "source dial timeout"},
+		{"10s", "-1s", "source dial timeout"},
+		{"10s", "11s", "source dial timeout"},
+	} {
+		t.Setenv(Prefix+"SOURCE_TEST_TIMEOUT", tc.test)
+		t.Setenv(Prefix+"SOURCE_DIAL_TIMEOUT", tc.dial)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Load() with test=%s dial=%s error = %v, want %q", tc.test, tc.dial, err, tc.want)
+		}
+	}
+}
+
 func TestSourceCredentialKeys(t *testing.T) {
 	clearAuthEnvironment(t)
 	cfg, err := Load()

@@ -85,6 +85,8 @@ type Config struct {
 	AuthRateLimitGlobal              int           `env:"AUTH_RATE_LIMIT_GLOBAL" envDefault:"6000"`
 	TrustedProxies                   []string      `env:"TRUSTED_PROXIES" envDefault:""`
 	SourceAllowedNetworks            []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
+	SourceTestTimeout                time.Duration `env:"SOURCE_TEST_TIMEOUT" envDefault:"10s"`
+	SourceDialTimeout                time.Duration `env:"SOURCE_DIAL_TIMEOUT" envDefault:"5s"`
 	// The source credential keys are plain strings, so that no parse error
 	// of the environment library can echo their value.
 	SourceCredentialKey         string `env:"SOURCE_CREDENTIAL_KEY" envDefault:""`
@@ -401,6 +403,15 @@ func (c Config) Validate() error {
 	}
 	if _, err := c.SourceAllowedPrefixes(); err != nil {
 		errs = append(errs, err)
+	}
+	// A connection test runs within the request: the bound keeps it, the
+	// recording of its result and the page inside the 30-second write
+	// timeout of the public server.
+	if c.SourceTestTimeout <= 0 || c.SourceTestTimeout > 20*time.Second {
+		errs = append(errs, errors.New("source test timeout must be positive and at most 20 seconds"))
+	}
+	if c.SourceDialTimeout <= 0 || c.SourceDialTimeout > c.SourceTestTimeout {
+		errs = append(errs, errors.New("source dial timeout must be positive and at most the source test timeout"))
 	}
 	if _, _, err := c.SourceCredentialKeys(); err != nil {
 		errs = append(errs, err)

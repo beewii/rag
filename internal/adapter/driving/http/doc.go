@@ -48,6 +48,19 @@
 // manage_teams organization permission. Team and team-membership writes follow
 // their own ownership keys, so one may stay writable while the other is managed.
 //
+// When Options.Sources is set, /o/{organizationSlug}/sources routes require the
+// manage_sources organization permission, reads and confirmations included,
+// and never the console write gate: sources are local in every mode. They
+// accept URL-encoded forms only, so no route reads a file. Adding a source
+// validates the location and the credential before any write, declares the
+// source, attaches its credential, and tests it on request; a source whose
+// credential failed to attach is completed from its page. Credential fields
+// are always rendered empty, and no view state holds a credential. Forms
+// carry the version of the source they were rendered from, with full
+// precision, so a stale form is a conflict. Errors of the sources context are
+// shown as message keys, never as their English text, and logged with
+// identifiers only. Removal goes through a confirmation page.
+//
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from
 // github.com/axadrn/shadcn-templ/v2/components and composed in views. The

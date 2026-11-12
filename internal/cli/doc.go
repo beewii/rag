@@ -29,6 +29,9 @@
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.
+// serve composes the sources use cases: the S3 and SMB connectors over the
+// network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
+// a key is configured, and the source store, before any listener starts.
 // source-credentials rotate builds the credential keyring from the RAG_*
 // keys and re-encrypts every source credential under the current one through
 // the owner connection, one credential per transaction. It prints counts

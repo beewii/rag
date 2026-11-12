@@ -2,11 +2,13 @@ package httpadapter
 
 import (
 	"context"
+	"time"
 
 	"github.com/a-h/templ"
 
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -53,6 +55,53 @@ type teamState struct {
 }
 
 func (s teamState) Path() string { return teamPath(s.Organization, s.Team.Slug) }
+
+type sourcesState struct {
+	Shell        appshell.Props
+	Organization tenantdomain.Organization
+	Sources      []sourcedomain.Source
+}
+
+// newSourceState is the Add source page. An empty Provider shows the choice
+// of the providers the deployment serves.
+type newSourceState struct {
+	Shell                appshell.Props
+	Organization         tenantdomain.Organization
+	Providers            []sourcedomain.Provider
+	Provider             sourcedomain.Provider
+	CredentialsAvailable bool
+	Form                 sourceForm
+	// Error is the message key of a refused submission, FieldErrors the keys
+	// of the fields the adapter checks itself.
+	Error       string
+	FieldErrors map[string]string
+}
+
+// sourceState is the page of one source, and its removal confirmation.
+// ErrorSection names the form a refused action came from.
+type sourceState struct {
+	Shell                appshell.Props
+	Organization         tenantdomain.Organization
+	Source               sourcedomain.Source
+	CredentialsAvailable bool
+	Form                 sourceForm
+	Error                string
+	ErrorSection         string
+	FieldErrors          map[string]string
+}
+
+func (s sourceState) Path() string { return sourcePath(s.Organization, s.Source.ID) }
+
+// Version is the optimistic version a form of the page is based on, with the
+// full precision of the stored timestamp.
+func (s sourceState) Version() string { return s.Source.UpdatedAt.UTC().Format(time.RFC3339Nano) }
+
+func (s sourceState) ErrorFor(section string) string {
+	if s.ErrorSection == section {
+		return s.Error
+	}
+	return ""
+}
 
 // candidateLabel names an organization member in the add-member list. A
 // suspended organization membership can still join a team, so it is marked.

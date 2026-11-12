@@ -58,6 +58,10 @@ func (s *Sources) Providers() []domain.Provider {
 	return providers
 }
 
+// CredentialsAvailable reports whether the deployment holds a credential key,
+// without which no credential can be saved or used.
+func (s *Sources) CredentialsAvailable() bool { return s.keyring != nil }
+
 func (s *Sources) List(ctx context.Context, scope domain.Scope) ([]domain.Source, error) {
 	if err := scope.Validate(); err != nil {
 		return nil, err

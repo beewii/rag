@@ -183,8 +183,8 @@ contract each provider adapter implements, as
 [the epic 2 review](docs/implementation/02-sources-and-connectors.md) decided;
 `internal/adapter/driven/netguard` is the dialer every connector uses, and
 `internal/adapter/driven/s3` and `internal/adapter/driven/smb` are the
-connectors of the first batch. The screens land with the following issues,
-so sources have no command-line wiring yet either.
+connectors of the first batch. `serve` composes them with the source store
+and the credential keyring, and the HTTP adapter serves the Sources screens.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -254,6 +254,7 @@ Tenant routes:
 | `GET /o/{organizationSlug}/` | authenticated organization landing page |
 | `GET` and `POST /o/{organizationSlug}/members` | organization member list and changes, for `org:owner` and `org:admin` |
 | `GET` and `POST /o/{organizationSlug}/teams`, `/teams/{teamSlug}`, plus `POST .../status`, `.../delete`, `.../members` and `.../members/{userID}/delete` | flat teams of organization members, for `org:owner` and `org:admin` |
+| `GET` and `POST /o/{organizationSlug}/sources`, `GET .../sources/new`, `GET` and `POST .../sources/{sourceID}`, plus `POST .../credential`, `.../test`, `.../status`, and `GET` and `POST .../delete` | sources of the organization: declare, test, edit, replace the credential, disable, remove, for `org:owner` and `org:admin` |
 | `GET /admin` | tenant console: organizations, for `tenant:owner` |
 | `GET` and `POST /admin/organizations` and `/admin/organizations/{organizationSlug}/status` | create and suspend organizations |
 | `GET` and `POST /admin/organizations/{organizationSlug}/members` | supervise one organization's memberships |
@@ -283,7 +284,15 @@ Sources connect an organization to external document systems. They are local
 to RAG in both modes, and `manage_sources` (held by `org:owner` and
 `org:admin`) manages them; a member sees no source configuration. The sources
 context checks no permission itself: the HTTP adapter does, before any use
-case.
+case. No source route takes the console write gate, so `RAG_RESOURCE_OWNERSHIP`
+never makes them read-only. Adding a source validates the location and the
+credential before any write, then declares the source and attaches the
+credential in two transactions, and tests the connection when asked: a
+credential that fails to attach leaves a saved source whose page asks for it.
+A credential is entered, replaced, never shown again, and no form accepts a
+file. A connection test runs within the request, bounded by
+`RAG_SOURCE_TEST_TIMEOUT`. Without `RAG_SOURCE_CREDENTIAL_KEY` the screens say
+so and refuse to save or use a credential.
 
 An `admin:platform` may supply their own verified principal email as the first
 owner during standalone tenant creation. That exact account is linked at
@@ -434,6 +443,8 @@ Important variables:
 | `RAG_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
 | `RAG_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
 | `RAG_SOURCE_ALLOWED_NETWORKS` | empty (connectors reach public addresses only; loopback may be listed outside production) |
+| `RAG_SOURCE_TEST_TIMEOUT` | `10s`; positive, at most `20s`, so a connection test fits the 30-second write timeout of the server |
+| `RAG_SOURCE_DIAL_TIMEOUT` | `5s`; positive, at most `RAG_SOURCE_TEST_TIMEOUT` |
 | `RAG_SOURCE_CREDENTIAL_KEY` | empty (credentials can be neither saved nor used); `id:base64` of 32 bytes |
 | `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS` | empty; comma-separated `id:base64` keys that only open credentials during a rotation |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
