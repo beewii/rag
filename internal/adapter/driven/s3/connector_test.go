@@ -281,6 +281,73 @@ func TestDiscoverKeepsKeysAsTheyAre(t *testing.T) {
 	}
 }
 
+func TestDiscoverDecodesOnlyEncodedKeys(t *testing.T) {
+	// A control character is a valid key that XML cannot carry, even as a
+	// character reference: only an encoded listing returns it.
+	keys := []string{"ctl\x01.txt", "plus+sign.txt", "per%41cent.txt", "with space.txt"}
+	for _, raw := range []bool{false, true} {
+		fake := newFakeS3(t)
+		fake.raw = raw
+		for _, key := range keys[1:] {
+			fake.put(key, fakeObject{body: key})
+		}
+		if !raw {
+			fake.put(keys[0], fakeObject{body: keys[0]})
+		}
+		connector := newConnector(t, loopback)
+		page, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+		if err != nil {
+			t.Fatalf("raw %v: %v", raw, err)
+		}
+		var got []string
+		for _, item := range page.Items {
+			got = append(got, item.ID)
+		}
+		want := slices.Clone(keys)
+		if raw {
+			want = want[1:]
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("raw %v: keys = %q, want %q", raw, got, want)
+		}
+		if !raw {
+			reader, err := connector.Open(context.Background(), fake.source(""), testCredential(), keys[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, err := io.ReadAll(reader)
+			_ = reader.Close()
+			if err != nil || string(content) != keys[0] {
+				t.Fatalf("read %q = %q, %v", keys[0], content, err)
+			}
+		}
+	}
+}
+
+func TestDiscoverPathIsTheKeyBelowThePrefix(t *testing.T) {
+	cases := []struct{ prefix, key, path string }{
+		{"docs/", "docs/a.txt", "a.txt"},
+		{"docs/", "docs//a.txt", "/a.txt"},
+		{"docs", "docs/a.txt", "a.txt"},
+		{"docs", "docs2/a.txt", "2/a.txt"},
+		{"", "/a.txt", "/a.txt"},
+		{"docs/report.pdf", "docs/report.pdf", "report.pdf"},
+	}
+	for _, tc := range cases {
+		fake := newFakeS3(t)
+		fake.put(tc.key, fakeObject{body: "content"})
+		page, err := newConnector(t, loopback).Discover(context.Background(), fake.source(tc.prefix), testCredential(), "", 10)
+		if err != nil || len(page.Items) != 1 {
+			t.Fatalf("%q below %q: page = %+v, %v", tc.key, tc.prefix, page, err)
+		}
+		if got := page.Items[0]; got.ID != tc.key || got.Path != tc.path {
+			t.Errorf("%q below %q: id %q, path %q, want path %q", tc.key, tc.prefix, got.ID, got.Path, tc.path)
+		}
+	}
+}
+
 func TestDiscoverSkipsAnObjectDeletedSinceTheListing(t *testing.T) {
 	fake := newFakeS3(t)
 	fake.put("a.txt", fakeObject{body: "alpha"})
@@ -300,7 +367,8 @@ func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 	}{
 		{name: "denied listing", operation: "list", answer: scripted{status: 403, body: s3Error("AccessDenied", "denied")}, want: "s3 discover: permission_missing"},
 		{name: "failed metadata", operation: "head", answer: scripted{status: 500}, want: "s3 discover: failed"},
-		{name: "truncated without a token", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a.txt</Key></Contents></ListBucketResult>`}, want: errTruncated.Error()},
+		{name: "truncated without a token", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a.txt</Key></Contents></ListBucketResult>`}, want: errListing.Error()},
+		{name: "undecodable key", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>a%zz</Key></Contents></ListBucketResult>`}, want: errListing.Error()},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

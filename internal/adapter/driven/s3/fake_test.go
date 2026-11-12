@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,6 +65,8 @@ type fakeS3 struct {
 	objects  map[string]fakeObject
 	answers  map[string]scripted
 	requests []request
+	// raw makes the listing ignore encoding-type, as some services do.
+	raw bool
 	// stream, when set, makes GetObject send the first half of the object,
 	// close stream, and hold the rest until the request ends.
 	stream chan struct{}
@@ -177,6 +180,7 @@ type listResult struct {
 	Prefix                string        `xml:"Prefix"`
 	KeyCount              int           `xml:"KeyCount"`
 	MaxKeys               int           `xml:"MaxKeys"`
+	EncodingType          string        `xml:"EncodingType,omitempty"`
 	IsTruncated           bool          `xml:"IsTruncated"`
 	NextContinuationToken string        `xml:"NextContinuationToken,omitempty"`
 	Contents              []listContent `xml:"Contents"`
@@ -201,13 +205,21 @@ func (f *fakeS3) list(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(keys)
 	result := listResult{Name: testBucket, Prefix: prefix, MaxKeys: maxKeys}
+	encode := query.Get("encoding-type") == "url" && !f.raw
+	if encode {
+		result.EncodingType, result.Prefix = "url", url.QueryEscape(prefix)
+	}
 	if len(keys) > maxKeys {
 		keys = keys[:maxKeys]
 		result.IsTruncated, result.NextContinuationToken = true, "token:"+keys[maxKeys-1]
 	}
 	for _, key := range keys {
 		object := f.objects[key]
-		result.Contents = append(result.Contents, listContent{Key: key, LastModified: testModified.Format(time.RFC3339), ETag: object.etag, Size: len(object.body)})
+		listed := key
+		if encode {
+			listed = url.QueryEscape(key)
+		}
+		result.Contents = append(result.Contents, listContent{Key: listed, LastModified: testModified.Format(time.RFC3339), ETag: object.etag, Size: len(object.body)})
 	}
 	f.mu.Unlock()
 	result.KeyCount = len(result.Contents)

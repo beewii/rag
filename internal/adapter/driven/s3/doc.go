@@ -16,7 +16,9 @@
 //
 // Discovery lists the keys below the prefix, taken literally as S3 does, one
 // page per call, and passes the continuation token of the provider through
-// as the cursor. It reads the metadata of each key, because only that answer
+// as the cursor. A listing asks for URL-encoded keys, since S3 accepts keys
+// that XML cannot carry, and decodes them only when the answer says it
+// encoded them. It reads the metadata of each key, because only that answer
 // carries the version identifier and the content type. A key ending in "/" is
 // a folder marker and is skipped, as is a key deleted between the listing and
 // its metadata. The item identifier is the full object key, its path the key

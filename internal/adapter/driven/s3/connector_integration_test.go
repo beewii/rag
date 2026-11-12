@@ -146,6 +146,7 @@ func TestServerDiscoveryAndRead(t *testing.T) {
 		"docs/b/c.txt":        "charlie",
 		"docs/d e+f.txt":      "delta",
 		"docs/été/ノート.txt":    "echo",
+		"docs/ctl\x01%41.txt": "foxtrot",
 		"docs/g.txt":          "golf",
 		"elsewhere/other.txt": "outside",
 	}
@@ -172,8 +173,9 @@ func TestServerDiscoveryAndRead(t *testing.T) {
 			t.Errorf("read %s = %q, %v", item.ID, content, err)
 		}
 	}
-	want := []string{"docs/a.txt", "docs/b/c.txt", "docs/d e+f.txt", "docs/g.txt", "docs/été/ノート.txt"}
+	want := []string{"docs/a.txt", "docs/b/c.txt", "docs/ctl\x01%41.txt", "docs/d e+f.txt", "docs/g.txt", "docs/été/ノート.txt"}
 	slices.Sort(keys)
+	slices.Sort(want)
 	if !slices.Equal(keys, want) {
 		t.Fatalf("keys = %q, want %q", keys, want)
 	}

@@ -146,7 +146,9 @@ Settled in #15; the adapter is `internal/adapter/driven/s3`.
   proves the listing only. Discovery and reads need `s3:ListBucket` and
   `s3:GetObject`.
 - Discovery lists one page of keys below the prefix, taken literally, and
-  passes the continuation token through as the cursor. It reads the metadata
+  passes the continuation token through as the cursor. It asks for
+  URL-encoded keys, since S3 accepts keys that XML cannot carry, and decodes
+  them only when the answer says it encoded them. It reads the metadata
   of each key, because only that answer carries the version identifier and
   the content type: one request per object, bounded by the page length.
   Listing versions was rejected: it returns every past version and delete

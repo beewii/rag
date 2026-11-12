@@ -12,6 +12,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/beewii/rag/internal/adapter/driven/netguard"
 	"github.com/beewii/rag/internal/core/sources/domain"
@@ -27,7 +28,9 @@ var (
 	errPlainHTTP  = errors.New("s3: plain HTTP endpoints are refused in production")
 	errPageLength = fmt.Errorf("s3 discover: the page length must be between 1 and %d", domain.MaxPageLength)
 	errItem       = errors.New("s3 open: the item is not an object below the source prefix")
-	errTruncated  = errors.New("s3 discover: truncated listing without a continuation token")
+	// errListing reports a listing that breaks the protocol: a truncated
+	// answer without a continuation token, or a key that does not decode.
+	errListing = errors.New("s3: malformed listing")
 )
 
 // Connector reaches S3-compatible object storage. It holds no credential:
@@ -61,18 +64,14 @@ func (c *Connector) Test(ctx context.Context, source domain.Source, secret domai
 	if err != nil {
 		return domain.TestFailed
 	}
-	listing, err := api.ListObjectsV2(ctx, &awss3.ListObjectsV2Input{
-		Bucket:  aws.String(source.S3.Bucket),
-		Prefix:  prefix(source),
-		MaxKeys: aws.Int32(1),
-	})
+	keys, _, err := list(ctx, api, source, "", 1)
 	if err != nil {
 		return classify(err)
 	}
-	if len(listing.Contents) == 0 {
+	if len(keys) == 0 {
 		return domain.TestSucceeded
 	}
-	_, err = api.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: aws.String(source.S3.Bucket), Key: listing.Contents[0].Key})
+	_, err = api.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: aws.String(source.S3.Bucket), Key: aws.String(keys[0])})
 	// The listing proved the credential: a key deleted since proves nothing
 	// more.
 	if err != nil && !notFound(err) {
@@ -90,26 +89,15 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 	if err != nil {
 		return domain.Page{}, err
 	}
-	input := &awss3.ListObjectsV2Input{
-		Bucket:  aws.String(source.S3.Bucket),
-		Prefix:  prefix(source),
-		MaxKeys: aws.Int32(int32(limit)),
+	keys, next, err := list(ctx, api, source, cursor, limit)
+	if errors.Is(err, errListing) {
+		return domain.Page{}, err
 	}
-	if cursor != "" {
-		input.ContinuationToken = aws.String(cursor)
-	}
-	listing, err := api.ListObjectsV2(ctx, input)
 	if err != nil {
 		return domain.Page{}, failure("discover", err)
 	}
-	var page domain.Page
-	if aws.ToBool(listing.IsTruncated) {
-		if page.Next = aws.ToString(listing.NextContinuationToken); page.Next == "" {
-			return domain.Page{}, errTruncated
-		}
-	}
-	for _, object := range listing.Contents {
-		key := aws.ToString(object.Key)
+	page := domain.Page{Next: next}
+	for _, key := range keys {
 		if !below(source, key) {
 			continue
 		}
@@ -174,11 +162,43 @@ func (c *Connector) api(source domain.Source, secret domain.Credential) (*awss3.
 	}), nil
 }
 
-func prefix(source domain.Source) *string {
-	if source.S3.Prefix == "" {
-		return nil
+// list returns one page of the keys below the prefix and the continuation
+// token of the next one. It asks for URL-encoded keys, since S3 accepts keys
+// that XML cannot carry, and decodes them only when the answer says it
+// encoded them: a service that ignores the request sends them as they are.
+func list(ctx context.Context, api *awss3.Client, source domain.Source, cursor string, limit int) ([]string, string, error) {
+	input := &awss3.ListObjectsV2Input{
+		Bucket:       aws.String(source.S3.Bucket),
+		MaxKeys:      aws.Int32(int32(limit)),
+		EncodingType: types.EncodingTypeUrl,
 	}
-	return aws.String(source.S3.Prefix)
+	if source.S3.Prefix != "" {
+		input.Prefix = aws.String(source.S3.Prefix)
+	}
+	if cursor != "" {
+		input.ContinuationToken = aws.String(cursor)
+	}
+	listing, err := api.ListObjectsV2(ctx, input)
+	if err != nil {
+		return nil, "", err
+	}
+	keys := make([]string, 0, len(listing.Contents))
+	for _, object := range listing.Contents {
+		key := aws.ToString(object.Key)
+		if listing.EncodingType == types.EncodingTypeUrl {
+			if key, err = url.QueryUnescape(key); err != nil {
+				return nil, "", errListing
+			}
+		}
+		keys = append(keys, key)
+	}
+	next := ""
+	if aws.ToBool(listing.IsTruncated) {
+		if next = aws.ToString(listing.NextContinuationToken); next == "" {
+			return nil, "", errListing
+		}
+	}
+	return keys, next, nil
 }
 
 // below accepts the key of an object below the prefix of the source, and
@@ -189,7 +209,12 @@ func below(source domain.Source, key string) bool {
 
 func item(prefix, key string, head *awss3.HeadObjectOutput) domain.Item {
 	name := key[strings.LastIndex(key, "/")+1:]
-	path := strings.TrimPrefix(strings.TrimPrefix(key, prefix), "/")
+	path := strings.TrimPrefix(key, prefix)
+	// Below a prefix without a final slash, the slash that follows it
+	// separates the prefix from the path.
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		path = strings.TrimPrefix(path, "/")
+	}
 	if path == "" {
 		path = name
 	}
@@ -210,8 +235,16 @@ func item(prefix, key string, head *awss3.HeadObjectOutput) domain.Item {
 	}
 }
 
-// body classifies the errors of a read, which may name the endpoint.
+// body classifies the errors of a read and of its end, which may name the
+// endpoint.
 type body struct{ io.ReadCloser }
+
+func (b body) Close() error {
+	if err := b.ReadCloser.Close(); err != nil {
+		return failure("read", err)
+	}
+	return nil
+}
 
 func (b body) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
