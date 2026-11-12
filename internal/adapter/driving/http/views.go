@@ -5,6 +5,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
@@ -26,13 +27,14 @@ type organizationsState struct {
 }
 
 type organizationState struct {
+	Shell          appshell.Props
 	Access         tenantdomain.OrganizationAccess
-	Administrative bool
 	CanManage      bool
 	CanManageTeams bool
 }
 
 type teamsState struct {
+	Shell        appshell.Props
 	Organization tenantdomain.Organization
 	Teams        []tenantdomain.Team
 	Writable     bool
@@ -41,6 +43,7 @@ type teamsState struct {
 // teamState splits writability because teams and their memberships can have
 // different owners.
 type teamState struct {
+	Shell           appshell.Props
 	Organization    tenantdomain.Organization
 	Team            tenantdomain.Team
 	Members         []tenantdomain.TeamMember
@@ -75,6 +78,9 @@ type adminAccountsState struct {
 }
 
 type membersState struct {
+	// Shell is unset on the tenant console, which supervises an organization
+	// without opening it.
+	Shell        appshell.Props
 	Organization tenantdomain.Organization
 	Members      []tenantdomain.OrganizationMember
 	Writable     bool

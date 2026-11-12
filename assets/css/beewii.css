@@ -1,0 +1,414 @@
+/* BeeWii Design System v2 - theme for shadcn-templ v2 (base-nova).
+   Generated from tokens.json, as in beewii/console. Layer 1: palette (a brand
+   pack overrides --palette-* only). Layer 2: opaque roles. Layer 3:
+   translucent veils written with color-mix() so they follow any palette
+   override. Import after tailwindcss and the shadcn-templ stylesheets. The
+   dark roles follow the operating system setting through
+   prefers-color-scheme. */
+
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("../fonts/SchibstedGrotesk-Latin-Variable.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: italic;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("../fonts/SchibstedGrotesk-Latin-Variable-Italic.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/GeistMono-Latin-Variable.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Quicksand";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("../fonts/Quicksand-Variable.woff2") format("woff2-variations");
+}
+
+:root {
+  --palette-neutral-0: oklch(1 0 0);
+  --palette-neutral-25: oklch(0.985 0.002 265);
+  --palette-neutral-50: oklch(0.975 0.003 265);
+  --palette-neutral-100: oklch(0.955 0.004 265);
+  --palette-neutral-200: oklch(0.9 0.006 265);
+  --palette-neutral-300: oklch(0.84 0.008 265);
+  --palette-neutral-400: oklch(0.72 0.01 265);
+  --palette-neutral-500: oklch(0.62 0.012 265);
+  --palette-neutral-550: oklch(0.56 0.012 265);
+  --palette-neutral-600: oklch(0.5 0.014 265);
+  --palette-neutral-700: oklch(0.4 0.014 265);
+  --palette-neutral-800: oklch(0.3 0.012 265);
+  --palette-neutral-900: oklch(0.2 0.01 265);
+  --palette-neutral-950: oklch(0.15 0.008 265);
+  --palette-ink-sidebar: oklch(0.968 0.007 265);
+  --palette-dark-950: oklch(0.175 0.004 265);
+  --palette-dark-900: oklch(0.205 0.004 265);
+  --palette-dark-850: oklch(0.232 0.005 265);
+  --palette-dark-800: oklch(0.255 0.005 265);
+  --palette-dark-750: oklch(0.275 0.006 265);
+  /* Brand blue, from beewii.fr (beewii/wordpress-theme). */
+  --palette-brand-50: #eef4ff;
+  --palette-brand-100: #d8e7ff;
+  --palette-brand-200: #b7d3ff;
+  --palette-brand-300: #85b4ff;
+  --palette-brand-400: #4d8df8;
+  --palette-brand-500: #1a6cec;
+  --palette-brand-600: #0a5bd4;
+  --palette-brand-700: #0a49ab;
+  --palette-brand-800: #0c3d86;
+  --palette-brand-900: #062a78;
+  --palette-brand-950: #041d52;
+  --palette-azure-500: #0a6fde;
+  --palette-honey-50: oklch(0.975 0.03 90);
+  --palette-honey-300: oklch(0.86 0.14 85);
+  --palette-honey-500: oklch(0.78 0.16 75);
+  --palette-honey-700: oklch(0.55 0.12 65);
+  --palette-honey-200: oklch(0.9 0.09 88);
+  --palette-success-300: oklch(0.82 0.13 155);
+  --palette-success-500: oklch(0.66 0.155 155);
+  --palette-success-600: oklch(0.53 0.13 155);
+  --palette-success-700: oklch(0.47 0.115 155);
+  --palette-warning-300: oklch(0.84 0.11 70);
+  --palette-warning-500: oklch(0.74 0.16 62);
+  --palette-warning-600: oklch(0.64 0.16 55);
+  --palette-warning-700: oklch(0.52 0.135 50);
+  --palette-danger-300: oklch(0.8 0.1 22);
+  --palette-danger-500: oklch(0.66 0.2 25);
+  --palette-danger-600: oklch(0.57 0.215 26);
+  --palette-danger-700: oklch(0.5 0.19 27);
+  --palette-info-300: oklch(0.82 0.09 235);
+  --palette-info-500: oklch(0.68 0.13 235);
+  --palette-info-600: oklch(0.55 0.12 238);
+  --palette-info-700: oklch(0.49 0.11 240);
+  --palette-teal-300: oklch(0.82 0.1 190);
+  --palette-teal-600: oklch(0.56 0.095 190);
+  --palette-teal-700: oklch(0.47 0.08 190);
+  --palette-rose-300: oklch(0.82 0.09 5);
+  --palette-rose-600: oklch(0.58 0.19 5);
+  --palette-rose-700: oklch(0.5 0.18 5);
+  --palette-violet-300: oklch(0.82 0.08 300);
+  --palette-violet-600: oklch(0.56 0.17 300);
+  --palette-violet-700: oklch(0.48 0.16 300);
+  --palette-amber-300: oklch(0.86 0.12 80);
+  --palette-amber-600: oklch(0.66 0.14 70);
+  --palette-amber-700: oklch(0.52 0.12 60);
+  --palette-font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --palette-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --palette-font-brand: "Quicksand", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  --radius: 0.5rem;
+  --font-sans: var(--palette-font-sans);
+  --font-heading: var(--palette-font-sans);
+  --font-mono: var(--palette-font-mono);
+  --font-brand: var(--palette-font-brand);
+  --background: var(--palette-neutral-0);
+  --foreground: var(--palette-neutral-900);
+  --surface: var(--palette-neutral-50);
+  --surface-foreground: var(--palette-neutral-900);
+  --card: var(--palette-neutral-0);
+  --card-foreground: var(--palette-neutral-900);
+  --popover: var(--palette-neutral-0);
+  --popover-foreground: var(--palette-neutral-900);
+  --primary: var(--palette-neutral-900);
+  --primary-hover: var(--palette-neutral-800);
+  --primary-foreground: var(--palette-neutral-0);
+  --brand: var(--palette-brand-600);
+  --brand-hover: var(--palette-brand-700);
+  --brand-foreground: var(--palette-neutral-0);
+  --brand-strong: var(--palette-brand-700);
+  --brand-ink: var(--palette-brand-900);
+  --brand-gradient: linear-gradient(150deg, var(--palette-brand-900) 0%, var(--palette-brand-700) 45%, var(--palette-azure-500) 100%);
+  --brand-soft: color-mix(in oklch, var(--palette-brand-600) 10%, transparent);
+  --brand-border: color-mix(in oklch, var(--palette-brand-600) 24%, transparent);
+  --secondary: color-mix(in oklch, var(--palette-neutral-900) 5.5%, transparent);
+  --secondary-hover: color-mix(in oklch, var(--palette-neutral-900) 9%, transparent);
+  --secondary-foreground: var(--palette-neutral-900);
+  --muted: var(--palette-neutral-100);
+  --muted-foreground: var(--palette-neutral-600);
+  --raised: var(--palette-neutral-0);
+  --accent: color-mix(in oklch, var(--palette-neutral-900) 5%, transparent);
+  --accent-foreground: var(--palette-neutral-900);
+  --hover: color-mix(in oklch, var(--palette-neutral-900) 5%, transparent);
+  --pressed: color-mix(in oklch, var(--palette-neutral-900) 9%, transparent);
+  --selected: color-mix(in oklch, var(--palette-brand-600) 10%, transparent);
+  --selected-foreground: var(--palette-brand-700);
+  --success: var(--palette-success-600);
+  --success-strong: var(--palette-success-700);
+  --success-soft: color-mix(in oklch, var(--palette-success-600) 11%, transparent);
+  --success-border: color-mix(in oklch, var(--palette-success-600) 26%, transparent);
+  --success-foreground: var(--palette-neutral-0);
+  --warning: var(--palette-warning-600);
+  --warning-strong: var(--palette-warning-700);
+  --warning-soft: color-mix(in oklch, var(--palette-warning-600) 13%, transparent);
+  --warning-border: color-mix(in oklch, var(--palette-warning-600) 26%, transparent);
+  --warning-foreground: var(--palette-neutral-950);
+  --destructive: var(--palette-danger-600);
+  --destructive-strong: var(--palette-danger-700);
+  --destructive-soft: color-mix(in oklch, var(--palette-danger-600) 10%, transparent);
+  --destructive-border: color-mix(in oklch, var(--palette-danger-600) 26%, transparent);
+  --destructive-foreground: var(--palette-neutral-0);
+  --info: var(--palette-info-600);
+  --info-strong: var(--palette-info-700);
+  --info-soft: color-mix(in oklch, var(--palette-info-600) 10%, transparent);
+  --info-border: color-mix(in oklch, var(--palette-info-600) 26%, transparent);
+  --info-foreground: var(--palette-neutral-0);
+  --destructive-hover: var(--palette-danger-700);
+  --highlight: color-mix(in oklch, var(--palette-honey-500) 32%, transparent);
+  --highlight-foreground: var(--palette-neutral-900);
+  --border: color-mix(in oklch, var(--palette-neutral-900) 9%, transparent);
+  --border-strong: color-mix(in oklch, var(--palette-neutral-900) 15%, transparent);
+  --input: var(--palette-neutral-500);
+  --ring: var(--palette-brand-600);
+  --ring-soft: color-mix(in oklch, var(--palette-brand-600) 22%, transparent);
+  --sidebar: var(--palette-ink-sidebar);
+  --sidebar-foreground: var(--palette-neutral-900);
+  --sidebar-primary: var(--palette-brand-600);
+  --sidebar-primary-foreground: var(--palette-neutral-0);
+  --sidebar-accent: color-mix(in oklch, var(--palette-neutral-900) 5.5%, transparent);
+  --sidebar-accent-foreground: var(--palette-neutral-900);
+  --sidebar-border: color-mix(in oklch, var(--palette-neutral-900) 7%, transparent);
+  --sidebar-ring: var(--palette-brand-600);
+  --code: var(--palette-neutral-25);
+  --code-foreground: var(--palette-neutral-900);
+  --code-highlight: color-mix(in oklch, var(--palette-brand-600) 8%, transparent);
+  --code-number: var(--palette-neutral-600);
+  --selection: var(--palette-brand-100);
+  --selection-foreground: var(--palette-neutral-900);
+  --overlay: color-mix(in oklch, var(--palette-neutral-950) 40%, transparent);
+  --chart-1: var(--palette-brand-600);
+  --chart-2: var(--palette-teal-600);
+  --chart-3: var(--palette-amber-600);
+  --chart-4: var(--palette-rose-600);
+  --chart-5: var(--palette-neutral-500);
+  --tint-blue-soft: color-mix(in oklch, var(--palette-brand-600) 13%, transparent);
+  --tint-blue-strong: var(--palette-brand-700);
+  --tint-teal-soft: color-mix(in oklch, var(--palette-teal-600) 13%, transparent);
+  --tint-teal-strong: var(--palette-teal-700);
+  --tint-amber-soft: color-mix(in oklch, var(--palette-amber-600) 13%, transparent);
+  --tint-amber-strong: var(--palette-amber-700);
+  --tint-rose-soft: color-mix(in oklch, var(--palette-rose-600) 13%, transparent);
+  --tint-rose-strong: var(--palette-rose-700);
+  --tint-violet-soft: color-mix(in oklch, var(--palette-violet-600) 13%, transparent);
+  --tint-violet-strong: var(--palette-violet-700);
+  --tint-slate-soft: color-mix(in oklch, var(--palette-neutral-700) 13%, transparent);
+  --tint-slate-strong: var(--palette-neutral-800);
+  --shadow-xs: 0 1px 2px 0 rgba(17, 19, 28, 0.05);
+  --shadow-sm: 0 1px 2px 0 rgba(17, 19, 28, 0.04), 0 1px 3px 0 rgba(17, 19, 28, 0.06);
+  --shadow-composer: 0 1px 2px 0 rgba(17, 19, 28, 0.04), 0 8px 24px -8px rgba(17, 19, 28, 0.12);
+  --shadow-md: 0 0 0 1px rgba(17, 19, 28, 0.06), 0 4px 8px -2px rgba(17, 19, 28, 0.06), 0 12px 28px -6px rgba(17, 19, 28, 0.14);
+  --shadow-lg: 0 0 0 1px rgba(17, 19, 28, 0.06), 0 24px 56px -12px rgba(17, 19, 28, 0.25);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: var(--palette-dark-900);
+    --foreground: var(--palette-neutral-100);
+    --surface: var(--palette-dark-950);
+    --surface-foreground: var(--palette-neutral-100);
+    --card: var(--palette-dark-850);
+    --card-foreground: var(--palette-neutral-100);
+    --popover: var(--palette-dark-800);
+    --popover-foreground: var(--palette-neutral-100);
+    --primary: var(--palette-neutral-100);
+    --primary-hover: var(--palette-neutral-200);
+    --primary-foreground: var(--palette-neutral-950);
+    --brand: var(--palette-brand-400);
+    --brand-hover: var(--palette-brand-300);
+    --brand-foreground: var(--palette-neutral-950);
+    --brand-strong: var(--palette-brand-300);
+    --brand-ink: var(--palette-brand-200);
+    --brand-soft: color-mix(in oklch, var(--palette-brand-400) 16%, transparent);
+    --brand-border: color-mix(in oklch, var(--palette-brand-400) 32%, transparent);
+    --secondary: color-mix(in oklch, var(--palette-neutral-0) 7%, transparent);
+    --secondary-hover: color-mix(in oklch, var(--palette-neutral-0) 11%, transparent);
+    --secondary-foreground: var(--palette-neutral-100);
+    --muted: var(--palette-dark-750);
+    --muted-foreground: var(--palette-neutral-400);
+    --raised: color-mix(in oklch, var(--palette-neutral-0) 10%, transparent);
+    --accent: color-mix(in oklch, var(--palette-neutral-0) 6%, transparent);
+    --accent-foreground: var(--palette-neutral-100);
+    --hover: color-mix(in oklch, var(--palette-neutral-0) 6%, transparent);
+    --pressed: color-mix(in oklch, var(--palette-neutral-0) 10%, transparent);
+    --selected: color-mix(in oklch, var(--palette-brand-400) 16%, transparent);
+    --selected-foreground: var(--palette-brand-300);
+    --success: var(--palette-success-500);
+    --success-strong: var(--palette-success-300);
+    --success-soft: color-mix(in oklch, var(--palette-success-500) 16%, transparent);
+    --success-border: color-mix(in oklch, var(--palette-success-500) 32%, transparent);
+    --success-foreground: var(--palette-neutral-950);
+    --warning: var(--palette-warning-500);
+    --warning-strong: var(--palette-warning-300);
+    --warning-soft: color-mix(in oklch, var(--palette-warning-500) 16%, transparent);
+    --warning-border: color-mix(in oklch, var(--palette-warning-500) 32%, transparent);
+    --destructive: var(--palette-danger-500);
+    --destructive-strong: var(--palette-danger-300);
+    --destructive-soft: color-mix(in oklch, var(--palette-danger-500) 17%, transparent);
+    --destructive-border: color-mix(in oklch, var(--palette-danger-500) 32%, transparent);
+    --destructive-foreground: var(--palette-neutral-950);
+    --info: var(--palette-info-500);
+    --info-strong: var(--palette-info-300);
+    --info-soft: color-mix(in oklch, var(--palette-info-500) 16%, transparent);
+    --info-border: color-mix(in oklch, var(--palette-info-500) 32%, transparent);
+    --info-foreground: var(--palette-neutral-950);
+    --destructive-hover: var(--palette-danger-300);
+    --highlight: color-mix(in oklch, var(--palette-honey-500) 22%, transparent);
+    --highlight-foreground: var(--palette-neutral-100);
+    --border: color-mix(in oklch, var(--palette-neutral-0) 9%, transparent);
+    --border-strong: color-mix(in oklch, var(--palette-neutral-0) 15%, transparent);
+    --input: var(--palette-neutral-550);
+    --ring: var(--palette-brand-400);
+    --ring-soft: color-mix(in oklch, var(--palette-brand-400) 30%, transparent);
+    --sidebar: var(--palette-dark-950);
+    --sidebar-foreground: var(--palette-neutral-100);
+    --sidebar-primary: var(--palette-brand-400);
+    --sidebar-primary-foreground: var(--palette-neutral-950);
+    --sidebar-accent: color-mix(in oklch, var(--palette-neutral-0) 6%, transparent);
+    --sidebar-accent-foreground: var(--palette-neutral-100);
+    --sidebar-border: color-mix(in oklch, var(--palette-neutral-0) 7%, transparent);
+    --sidebar-ring: var(--palette-brand-400);
+    --code: var(--palette-dark-950);
+    --code-foreground: var(--palette-neutral-100);
+    --code-highlight: color-mix(in oklch, var(--palette-brand-400) 12%, transparent);
+    --code-number: var(--palette-neutral-400);
+    --selection: var(--palette-brand-900);
+    --selection-foreground: var(--palette-neutral-0);
+    --overlay: color-mix(in oklch, var(--palette-neutral-950) 60%, transparent);
+    --chart-1: var(--palette-brand-400);
+    --chart-2: var(--palette-teal-300);
+    --chart-3: var(--palette-amber-300);
+    --chart-4: var(--palette-rose-300);
+    --chart-5: var(--palette-neutral-400);
+    --tint-blue-soft: color-mix(in oklch, var(--palette-brand-400) 18%, transparent);
+    --tint-blue-strong: var(--palette-brand-300);
+    --tint-teal-soft: color-mix(in oklch, var(--palette-teal-600) 18%, transparent);
+    --tint-teal-strong: var(--palette-teal-300);
+    --tint-amber-soft: color-mix(in oklch, var(--palette-amber-600) 18%, transparent);
+    --tint-amber-strong: var(--palette-amber-300);
+    --tint-rose-soft: color-mix(in oklch, var(--palette-rose-600) 18%, transparent);
+    --tint-rose-strong: var(--palette-rose-300);
+    --tint-violet-soft: color-mix(in oklch, var(--palette-violet-600) 18%, transparent);
+    --tint-violet-strong: var(--palette-violet-300);
+    --tint-slate-soft: color-mix(in oklch, var(--palette-neutral-550) 18%, transparent);
+    --tint-slate-strong: var(--palette-neutral-200);
+    --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+    --shadow-sm: inset 0 1px 0 0 rgba(255, 255, 255, 0.04), 0 1px 3px 0 rgba(0, 0, 0, 0.4);
+    --shadow-composer: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+    --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 28px -6px rgba(0, 0, 0, 0.7);
+    --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 24px 56px -12px rgba(0, 0, 0, 0.8);
+    color-scheme: dark;
+  }
+}
+
+/* Tailwind utilities for the BeeWii roles the upstream @theme inline block
+   does not declare (bg-brand-soft, text-success-strong, bg-hover...). */
+@theme inline {
+  --color-primary-hover: var(--primary-hover);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-selected: var(--selected);
+  --color-selected-foreground: var(--selected-foreground);
+  --color-success: var(--success);
+  --color-success-strong: var(--success-strong);
+  --color-success-soft: var(--success-soft);
+  --color-success-border: var(--success-border);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-strong: var(--warning-strong);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-destructive-strong: var(--destructive-strong);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-border: var(--destructive-border);
+  --color-info: var(--info);
+  --color-info-strong: var(--info-strong);
+  --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
+  --color-info-foreground: var(--info-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-border-strong: var(--border-strong);
+  --color-ring-soft: var(--ring-soft);
+  --color-overlay: var(--overlay);
+  --color-tint-blue-soft: var(--tint-blue-soft);
+  --color-tint-blue-strong: var(--tint-blue-strong);
+  --color-tint-teal-soft: var(--tint-teal-soft);
+  --color-tint-teal-strong: var(--tint-teal-strong);
+  --color-tint-amber-soft: var(--tint-amber-soft);
+  --color-tint-amber-strong: var(--tint-amber-strong);
+  --color-tint-rose-soft: var(--tint-rose-soft);
+  --color-tint-rose-strong: var(--tint-rose-strong);
+  --color-tint-violet-soft: var(--tint-violet-soft);
+  --color-tint-violet-strong: var(--tint-violet-strong);
+  --color-tint-slate-soft: var(--tint-slate-soft);
+  --color-tint-slate-strong: var(--tint-slate-strong);
+  --color-brand-ink: var(--brand-ink);
+  --font-brand: var(--font-brand);
+}
+
+:root {
+  --control-xs: 24px;
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+  --control-xl: 40px;
+  --touch-target: 44px;
+  --icon-xs: 12px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+  --row-compact: 32px;
+  --row-standard: 40px;
+  --row-comfortable: 52px;
+  --nav-item: 34px;
+  --header-height: 52px;
+  --sidebar-width: 260px;
+  --sidebar-width-icon: 52px;
+  --sidebar-width-mobile: 300px;
+  --content-max: 1200px;
+  --content-form: 720px;
+  --content-reading: 768px;
+  --dialog-sm: 400px;
+  --dialog-md: 520px;
+  --dialog-lg: 640px;
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-overlay: 40;
+  --z-popover: 50;
+  --z-toast: 60;
+  --duration-instant: 0ms;
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 220ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-linear: linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

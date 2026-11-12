@@ -164,7 +164,7 @@ internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              RAG_* configuration
 internal/i18n/                                embedded message catalogs and language negotiation
-assets/                                       embedded CSS and HTMX
+assets/                                       embedded CSS, fonts, HTMX, and the shadcn-templ bundle
 docs/                                         extension and operational guidance
 ```
 
@@ -301,15 +301,30 @@ status. Every initiating host, including the base origin, consumes its own
 handoff and creates its own hostname-bound session. Redirect origins use
 configuration, never raw `Host`.
 
+The interface follows the Apps BeeWii v2 design system: the theme in
+`assets/css/beewii.css` comes from the same lineage as the one of beewii/console,
+with self-hosted fonts and their SIL Open Font License texts in
+`assets/fonts/`, and its light or dark roles follow
+the operating system setting. Organization pages render inside the application
+shell of the MVP design canvas (`components/appshell`): a side navigation with
+the organization switcher, the navigation groups the viewer may open, and the
+account menu, and a top bar with the breadcrumb and the language selector. The
+organization chooser, the tenant console, and the notices keep a centered
+layout. Without JavaScript, a fallback navigation keeps every navigation
+destination, the organization chooser, and the sign-out reachable. The content security policy refuses inline style
+attributes, so the theme supplies the widths the sidebar primitive would set
+in one.
+
 Views compose shadcn-templ primitives imported from
 `github.com/axadrn/shadcn-templ/v2`, which tracks the latest release: upgrade
 it together with `github.com/a-h/templ` through
 `go get github.com/axadrn/shadcn-templ/v2@latest`, and CI warns through
-`make shadcn-templ-latest` when a newer release exists. The imported primitives
-ship no JavaScript, so the layout loads only HTMX. Edit `.templ` and
-`assets/css/globals.css`, then use repository generation targets; do not edit
-generated templ or compiled CSS. `make assets` copies HTMX from the pinned npm
-package into `assets/vendor/`, which is not committed.
+`make shadcn-templ-latest` when a newer release exists. Edit `.templ`,
+`assets/css/globals.css`, and `assets/css/beewii.css`, then use repository
+generation targets; do not edit generated templ or compiled CSS. `make assets`
+copies HTMX from the pinned npm package into `assets/vendor/` and builds the
+component JavaScript bundle of the module into `assets/js/`, neither of which is
+committed. The layout loads both.
 
 ## Database roles and configuration
 

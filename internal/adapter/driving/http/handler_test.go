@@ -324,6 +324,19 @@ func TestLayoutReferencesOnlyServedAssets(t *testing.T) {
 			t.Errorf("%s status=%d", reference[1], rec.Code)
 		}
 	}
+	stylesheet := request(t, handler, http.MethodGet, "http://app.localhost:8080/assets/css/output.css", nil).Body.String()
+	fonts := regexp.MustCompile(`url\("?\.\./fonts/([^")]+)"?\)`).FindAllStringSubmatch(stylesheet, -1)
+	if len(fonts) == 0 {
+		t.Fatal("the stylesheet references no self-hosted font")
+	}
+	for _, font := range fonts {
+		if rec := request(t, handler, http.MethodGet, "http://app.localhost:8080/assets/fonts/"+font[1], nil); rec.Code != http.StatusOK {
+			t.Errorf("font %s status=%d", font[1], rec.Code)
+		}
+	}
+	if strings.Contains(stylesheet, "url(http") || strings.Contains(stylesheet, "url(//") {
+		t.Error("the stylesheet loads a resource from another origin")
+	}
 }
 
 func TestBaseOriginSharesApplicationRoutesAndPlatformIsModeBound(t *testing.T) {

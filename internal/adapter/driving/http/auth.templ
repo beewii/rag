@@ -15,7 +15,7 @@ templ signInPage(state signInState) {
 }
 templ signInMain(state signInState) {
 	<title>{ t(ctx, "sign_in.title") }</title>
-	<main id="main-content" class="flex min-h-screen items-center justify-center bg-zinc-50 px-5 py-10 text-zinc-950">
+	<main id="main-content" class="flex min-h-screen items-center justify-center bg-surface px-5 py-10 text-foreground">
 		<div class="w-full max-w-sm">
 			<div class="mb-4 flex justify-end">
 				@localeswitch.LocaleSwitch(localeSwitch(ctx))
@@ -37,7 +37,7 @@ templ signInMain(state signInState) {
 						}
 					}
 					if len(state.Providers) == 0 {
-						<p class="text-sm leading-6 text-zinc-600">{ t(ctx, "sign_in.configure_provider") }</p>
+						<p class="text-sm leading-6 text-muted-foreground">{ t(ctx, "sign_in.configure_provider") }</p>
 					} else {
 						<div class="grid gap-3">
 							for _, provider := range state.Providers {
@@ -61,8 +61,8 @@ templ tenantsPage(state tenantsState) {
 
 templ tenantsMain(state tenantsState) {
 	<title>{ t(ctx, "tenants.title") }</title>
-	<main id="main-content" class="mx-auto max-w-3xl px-5 py-12 text-zinc-950 sm:px-8">
-		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5">
+	<main id="main-content" class="mx-auto max-w-3xl px-5 py-12 text-foreground sm:px-8">
+		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
 			<h1 class="text-2xl font-semibold">{ t(ctx, "tenants.title") }</h1>
 			<div class="flex flex-wrap items-center gap-4">
 				if state.PlatformAdmin {
@@ -72,14 +72,14 @@ templ tenantsMain(state tenantsState) {
 			</div>
 		</div>
 		if len(state.Tenants) == 0 {
-			<p class="mt-8 text-zinc-600">{ t(ctx, "tenants.empty") }</p>
+			<p class="mt-8 text-muted-foreground">{ t(ctx, "tenants.empty") }</p>
 		} else {
-			<ul class="mt-6 divide-y divide-zinc-200 border-y border-zinc-200">
+			<ul class="mt-6 divide-y divide-border border-y border-border">
 				for _, tenant := range state.Tenants {
 					<li class="flex flex-wrap items-center justify-between gap-4 py-4">
 						<div>
 							<p class="font-medium">{ tenant.TenantName }</p>
-							<p class="mt-1 text-sm text-zinc-600">{ tenant.TenantSlug }</p>
+							<p class="mt-1 text-sm text-muted-foreground">{ tenant.TenantSlug }</p>
 						</div>
 						<form method="post" action={ "/tenants/" + tenant.TenantID + "/select" } hx-boost="false">
 							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "tenants.open") } }
@@ -101,11 +101,11 @@ templ authFailurePage(messageKey, returnURL string) {
 }
 templ authFailureMain(messageKey, returnURL string) {
 	<title>{ t(ctx, "auth_failure.title") }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, "auth_failure.heading") }</h1>
-		<p class="mt-3 leading-7 text-zinc-600">{ t(ctx, messageKey) }</p>
+		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, messageKey) }</p>
 		if returnURL != "" {
-			<p class="mt-8"><a href={ returnURL } class="font-medium underline underline-offset-4 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "auth_failure.return") }</a></p>
+			<p class="mt-8"><a href={ returnURL } class="font-medium underline underline-offset-4 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{ t(ctx, "auth_failure.return") }</a></p>
 		}
 	</main>
 }

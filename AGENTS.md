@@ -44,10 +44,11 @@ Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/ou
 
 - Prefer a shadcn-templ primitive from `github.com/axadrn/shadcn-templ/v2/components/...` before creating an equivalent application component.
 - shadcn-templ v2 tracks the latest stable release. The module moved from `github.com/templui/templui/v2` to `github.com/axadrn/shadcn-templ/v2` at `v2.0.0-beta.2`; never import the legacy path. Upgrade with `go get github.com/axadrn/shadcn-templ/v2@latest`. Its generated code is tied to a templ version, so bump `github.com/a-h/templ` in the same change: Dependabot groups both modules in one pull request, and CI warns through `make shadcn-templ-latest` when `go.mod` is behind.
-- Keep theme changes in the Tailwind sources (`assets/css/globals.css`). The `<body>` carries the active style class (`style-nova`).
+- Keep theme changes in the Tailwind sources (`assets/css/globals.css` and the Apps BeeWii v2 theme `assets/css/beewii.css` it imports). The `<body>` carries the active style class (`style-nova`).
 - Primitives render `cn-*` classes, not plain utilities: `make assets` runs `scripts/vendor-templui-assets.sh` to copy the module stylesheets and component templates into `assets/css/templui/` (build-time only), which `globals.css` imports and scans. Re-run it after a module bump.
+- The module does not ship its component JS bundle: the same script builds it with `go tool shadcn-templ bundle` into `assets/js/` under the name `bundleSrc` renders, and the binary embeds and serves it from `/assets/js/`. Render `@components.Scripts()` exactly once, from the shared layout.
 - Put application-owned components in a dedicated subpackage of the driving adapter and compose shadcn-templ primitives rather than copying them.
-- The imported primitives ship no JavaScript, and the module provides no JS bundle: do not render the module's `components.Scripts()`, which points at a file the application does not serve. A primitive with browser behavior requires the CLI workflow (`shadcn-templ add`, then `shadcn-templ bundle`) and serving the generated bundle under `/assets/js/`.
+- The content security policy refuses inline style attributes: a value a primitive sets in a `style` attribute belongs in the theme, as the sidebar widths do.
 
 ## Development and verification
 

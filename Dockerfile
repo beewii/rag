@@ -12,7 +12,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
 RUN npm ci
-COPY assets/css/globals.css ./assets/css/globals.css
+COPY assets/css/globals.css assets/css/beewii.css ./assets/css/
 COPY --from=gomod /src/assets/css/templui ./assets/css/templui
 COPY internal ./internal
 RUN npm run assets:vendor && npm run css:build
@@ -32,6 +32,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=assets /src/assets/css/output.css ./assets/css/output.css
 COPY --from=assets /src/assets/vendor/htmx.min.js ./assets/vendor/htmx.min.js
+COPY --from=gomod /src/assets/js ./assets/js
 RUN make generate
 
 ARG VERSION=dev

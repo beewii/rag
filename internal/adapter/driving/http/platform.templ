@@ -11,8 +11,8 @@ templ platformPage(state platformState) {
 
 templ platformMain(state platformState) {
 	<title>{ t(ctx, "platform.title") }</title>
-	<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 text-zinc-950 sm:px-8">
-		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-5">
+	<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 text-foreground sm:px-8">
+		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
 			<h1 class="text-2xl font-semibold">{ t(ctx, "platform.title") }</h1>
 			<div class="flex flex-wrap items-center gap-4">
 				<a href="/tenants" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "platform.tenant_selector") }</a>
@@ -22,31 +22,31 @@ templ platformMain(state platformState) {
 		if state.Create {
 			<section aria-labelledby="create-tenant-title" class="py-8">
 				<h2 id="create-tenant-title" class="text-lg font-semibold">{ t(ctx, "platform.create.title") }</h2>
-				<p id="initial-organization-help" class="mt-2 text-sm text-zinc-600">{ t(ctx, "platform.create.help") }</p>
-				<form method="post" action="/platform/tenants" hx-boost="false" aria-describedby="initial-organization-help" class="mt-4 grid gap-4 border border-zinc-200 bg-white p-4 sm:grid-cols-2">
-					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2" name="name" required maxlength="200"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2" name="slug" required maxlength="63" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "platform.create.domain") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2" name="domain" maxlength="253"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "platform.create.owner_email") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2" type="email" name="owner_email" required maxlength="320"/></label>
+				<p id="initial-organization-help" class="mt-2 text-sm text-muted-foreground">{ t(ctx, "platform.create.help") }</p>
+				<form method="post" action="/platform/tenants" hx-boost="false" aria-describedby="initial-organization-help" class="mt-4 grid gap-4 border border-border bg-card p-4 sm:grid-cols-2">
+					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2" name="name" required maxlength="200"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2" name="slug" required maxlength="63" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "platform.create.domain") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2" name="domain" maxlength="253"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "platform.create.owner_email") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2" type="email" name="owner_email" required maxlength="320"/></label>
 					<div class="sm:col-span-2">@button.Button(button.Props{Type:button.TypeSubmit}) { { t(ctx, "platform.create.title") } }</div>
 				</form>
 			</section>
 		}
-		<section aria-labelledby="tenant-list-title" class="border-t border-zinc-200 py-8">
+		<section aria-labelledby="tenant-list-title" class="border-t border-border py-8">
 			<h2 id="tenant-list-title" class="text-lg font-semibold">{ t(ctx, "platform.tenants.title") }</h2>
 			if len(state.Tenants) == 0 {
-				<p class="mt-4 text-zinc-600">{ t(ctx, "platform.tenants.empty") }</p>
+				<p class="mt-4 text-muted-foreground">{ t(ctx, "platform.tenants.empty") }</p>
 			} else {
 				<div class="mt-4 overflow-x-auto">
 					<table class="w-full border-collapse text-left text-sm">
-						<thead><tr class="border-b border-zinc-300"><th scope="col" class="py-3 pr-4 font-medium">{ t(ctx, "platform.tenants.tenant") }</th><th scope="col" class="py-3 pr-4 font-medium">{ t(ctx, "platform.tenants.domain") }</th><th scope="col" class="py-3 pr-4 font-medium">{ t(ctx, "platform.tenants.access_email") }</th><th scope="col" class="py-3 font-medium">{ t(ctx, "platform.tenants.actions") }</th></tr></thead>
+						<thead><tr class="border-b border-input"><th scope="col" class="py-3 pr-4 font-medium">{ t(ctx, "platform.tenants.tenant") }</th><th scope="col" class="py-3 pr-4 font-medium">{ t(ctx, "platform.tenants.domain") }</th><th scope="col" class="py-3 pr-4 font-medium">{ t(ctx, "platform.tenants.access_email") }</th><th scope="col" class="py-3 font-medium">{ t(ctx, "platform.tenants.actions") }</th></tr></thead>
 						<tbody>
 							for _, tenant := range state.Tenants {
-								<tr class="border-b border-zinc-200 align-top">
-									<td class="py-4 pr-4"><span class="font-medium">{ tenant.Name }</span><br/><span class="text-zinc-600">{ tenant.Slug } &middot; { t(ctx, "status."+string(tenant.Status)) }</span></td>
+								<tr class="border-b border-border align-top">
+									<td class="py-4 pr-4"><span class="font-medium">{ tenant.Name }</span><br/><span class="text-muted-foreground">{ tenant.Slug } &middot; { t(ctx, "status."+string(tenant.Status)) }</span></td>
 									<td class="py-4 pr-4">
 										if tenant.Domain == "" {
-											<span class="text-zinc-500">{ t(ctx, "platform.tenants.no_domain") }</span>
+											<span class="text-muted-foreground">{ t(ctx, "platform.tenants.no_domain") }</span>
 										} else {
 											{ tenant.Domain }
 										}
