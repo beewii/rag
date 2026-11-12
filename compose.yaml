@@ -85,6 +85,28 @@ services:
       timeout: 3s
       retries: 30
 
+  # Samba of the SMB connector tests: one account with a fixed test-only
+  # password, shares on tmpfs, laid out by scripts/smb/entrypoint.test.sh.
+  smb-test:
+    image: dockurr/samba:4.23.10@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae
+    profiles: ["test"]
+    environment:
+      USER: rag-test
+      PASS: rag-test-password
+    entrypoint: ["/sbin/tini", "--", "/bin/sh", "/etc/samba/rag-test-entrypoint.sh"]
+    ports:
+      - "127.0.0.1:${SMB_TEST_PORT:-55445}:445"
+    volumes:
+      - type: tmpfs
+        target: /shared
+      - ./scripts/smb/smb.test.conf:/etc/samba/smb.conf:ro
+      - ./scripts/smb/entrypoint.test.sh:/etc/samba/rag-test-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD", "smbclient", "-L", "localhost", "-U", "rag-test%rag-test-password", "-m", "SMB3"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
   mailpit:
     image: axllent/mailpit:v1.30.0@sha256:0059ef81e492a7192af3816281eed6859eb078bd7bdc58b76757c13e10e53a7d
     environment:

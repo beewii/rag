@@ -107,7 +107,7 @@ test:
 
 # -count=1 because the result depends on servers the Go test cache cannot see,
 # -p 1 because the database packages use the same two clusters.
-TEST_SERVICES := postgres-test postgres-restricted-test s3-test
+TEST_SERVICES := postgres-test postgres-restricted-test s3-test smb-test
 
 test-integration:
 	@set -euo pipefail; \
@@ -118,10 +118,13 @@ test-integration:
 	restricted_port="$${restricted_port##*:}"; \
 	s3_port="$$(docker compose --profile test port s3-test 7070)"; \
 	s3_port="$${s3_port##*:}"; \
+	smb_port="$$(docker compose --profile test port smb-test 445)"; \
+	smb_port="$${smb_port##*:}"; \
 	RAG_TEST_DATABASE_URL="postgres://rag:rag@localhost:$${test_port}/rag?sslmode=disable" \
 	RAG_TEST_RESTRICTED_DATABASE_URL="postgres://rag:rag@localhost:$${restricted_port}/rag?sslmode=disable" \
 	RAG_TEST_S3_ENDPOINT="http://127.0.0.1:$${s3_port}" \
-		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli ./internal/adapter/driven/s3
+	RAG_TEST_SMB_ADDRESS="127.0.0.1:$${smb_port}" \
+		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli ./internal/adapter/driven/s3 ./internal/adapter/driven/smb
 
 COVENANT_DIR ?= ../app-covenant
 

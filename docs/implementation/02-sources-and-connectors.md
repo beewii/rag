@@ -90,10 +90,11 @@ no inheritance of native source permissions, and no file upload.
     one, its algorithm varies per object, and an object uploaded in parts may
     carry a composite of its part checksums rather than a checksum of its
     content. S3 declares no optional capability.
-  - SMB: the path is the identifier unless #16 finds a file identifier that
-    survives a rename. The modification time and the size are the change
-    indicators. SMB offers no fingerprint, no incremental changes, and no
-    change events; the adapter does not invent them.
+  - SMB: the path is the identifier (#16). SMB exposes no file identifier a
+    later call could reopen after a rename, so a rename is a removal and an
+    addition. The modification time and the size are the change indicators.
+    SMB offers no fingerprint, no incremental changes, and no change events;
+    the adapter does not invent them.
 
 ### Network access
 
@@ -119,7 +120,8 @@ no inheritance of native source permissions, and no file upload.
   dialer would check the proxy and not the endpoint. A redirect is followed
   only through the same dialer.
 - S3 endpoints use HTTPS; plain HTTP is accepted outside production only.
-  SMB starts at version 2; #16 settles signing and encryption.
+  SMB negotiates version 2.0.2 or later, requires signing, and encrypts when
+  the server or the share requires it (#16).
 - A connection test runs within the request, under a bounded timeout.
 
 ### S3-compatible connector
@@ -169,6 +171,53 @@ Settled in #15; the adapter is `internal/adapter/driven/s3`.
   filer servers behind its S3 gateway. The error paths run under
   `make test` against an in-process fake on a loopback network listed for
   the tests.
+
+### SMB connector
+
+Settled in #16; the adapter is `internal/adapter/driven/smb`.
+
+- The client library is `github.com/cloudsoda/go-smb2`, under the BSD
+  2-Clause license, pinned at a commit: the fork of
+  `github.com/hirochachacha/go-smb2` that rclone uses. Its last release,
+  v1.1.0 (2022), trusts the offsets of a directory listing and can panic on
+  the answer of a hostile server, which would stop RAG; the fork bounds them,
+  accepts the unsigned interim answers a slow server sends under required
+  signing, and is maintained. It speaks SMB 2.0.2 to 3.1.1 and never SMB 1. Its Kerberos code is compiled in
+  and unused. Writing SMB, NTLM, signing, and encryption in RAG was rejected
+  for the same reason as SigV4.
+- The connector dials each TCP connection with the guarded dialer and hands
+  it to the library, which never dials on its own. One call is one
+  connection, one session, and one share; nothing is kept between calls. A
+  canceled context closes the connection, which ends a stalled request.
+- Authentication is NTLM with the account of the credential. Signing is
+  required on every session, so a server that cannot sign is refused, as is a
+  guest session. Encryption applies when the server or the share requires
+  it; a signed session without encryption protects integrity, not
+  confidentiality.
+- The connection test lists the source directory and opens the first file a
+  discovery would return. A tree without a file proves the listing only.
+- Discovery walks the tree below the source directory depth first, each
+  directory sorted by name, and returns regular files only: links, junctions,
+  other reparse points, and names that could leave a directory are skipped.
+  The cursor encodes the path of the last file of a page, bound to the share
+  and the source directory, so a page resumes after it, and skips the
+  directories the walk has passed, even when files were added before it. The
+  walk is live, not a snapshot. A directory that cannot be listed fails its
+  page.
+- The library follows a link the server reports by opening its target. The
+  connector refuses every handle opened under another name than the one it
+  asked for, so no walk and no read goes through a link. A link the server
+  resolves itself is invisible to a client: the permissions of the account on
+  the share remain the boundary.
+- An item is its path in the share as identifier, its path below the source
+  directory, and its name. Its version is the last write time and the size.
+  No content type is reported.
+- The local test server is Samba, in the `dockurr/samba` image pinned by
+  digest, with the test configuration in `scripts/smb/`: signing mandatory,
+  SMB 2.0.2 at least, no link leaving a share, and an encrypted share.
+  `make test-integration` runs it on loopback and proves every outcome of the
+  connection test, discovery, encryption, and cancellation against it. The
+  other paths run under `make test` against an in-memory share.
 
 ### Credential storage
 
@@ -230,7 +279,7 @@ Settled in #15; the adapter is `internal/adapter/driven/s3`.
 | Suspension of a source owner: whether its sources keep synchronizing | Epic 3 review (#20) |
 | The database role and the process that run background connector work | Epic 3 review (#20) |
 | Inheriting native permissions from sources | A later extension |
-| The SMB client library and local test server. Samba is a candidate. | #16 |
+| Kerberos authentication to SMB shares, and an operator setting that refuses an SMB share without encryption | A later review, when a deployment requires it |
 | Reading the exact version an earlier discovery reported, which needs the port to name a version | Epic 3 review (#20) |
 | Endpoints behind a private certificate authority | A later review, when a deployment requires it |
 
