@@ -7,5 +7,6 @@
 // navigation already filtered by permission from its caller, so it depends on
 // no catalog, decides no access, and holds no state. The sidebar and the menus
 // need the shadcn-templ bundle; without JavaScript, a fallback navigation
-// keeps every destination and the sign-out reachable.
+// keeps every navigation destination, the organization chooser, and the
+// sign-out reachable.
 package appshell

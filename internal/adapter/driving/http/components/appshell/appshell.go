@@ -1,7 +1,11 @@
 package appshell
 
 import (
+	"bytes"
+	"context"
 	"hash/fnv"
+	"io"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -77,6 +81,10 @@ type Labels struct {
 	ToggleSidebar       string
 	Breadcrumb          string
 	Fallback            string
+	// MobileTitle and MobileDescription name the sheet the sidebar opens in
+	// below the md breakpoint.
+	MobileTitle       string
+	MobileDescription string
 }
 
 // Initials returns up to two letters that stand for a name in a tile.
@@ -101,4 +109,37 @@ func Tint(name string) string {
 	sum := fnv.New32a()
 	_, _ = sum.Write([]byte(name))
 	return tints[sum.Sum32()%uint32(len(tints))]
+}
+
+// The sidebar primitive gives its mobile sheet an English title and
+// description that no prop replaces. The sheet renders before the children of
+// the sidebar, so the first match is always the primitive's own.
+var (
+	sheetTitle       = regexp.MustCompile(`(data-slot="sheet-title"[^>]*>)Sidebar(</h2>)`)
+	sheetDescription = regexp.MustCompile(`(data-slot="sheet-description"[^>]*>)Displays the mobile sidebar\.(</p>)`)
+)
+
+// mobileLabels renders its children with the sheet title and description
+// replaced by translated ones.
+func mobileLabels(title, description string) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		children := templ.GetChildren(ctx)
+		var rendered bytes.Buffer
+		if err := children.Render(templ.ClearChildren(ctx), &rendered); err != nil {
+			return err
+		}
+		html := replaceFirst(sheetTitle, rendered.String(), templ.EscapeString(title))
+		html = replaceFirst(sheetDescription, html, templ.EscapeString(description))
+		_, err := io.WriteString(w, html)
+		return err
+	})
+}
+
+// replaceFirst replaces the text between the two groups of the first match.
+func replaceFirst(pattern *regexp.Regexp, html, text string) string {
+	match := pattern.FindStringSubmatchIndex(html)
+	if match == nil {
+		return html
+	}
+	return html[:match[3]] + text + html[match[4]:]
 }

@@ -164,3 +164,19 @@ func TestPagesWithoutAnOrganizationKeepTheCenteredLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestShellTranslatesTheMobileSheetOfTheSidebar(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	auth.identity.Locale = "fr"
+	body := shellRequest(t, newTestHandler(auth, tenancy, true), "/o/main/", false).Body.String()
+	for _, english := range []string{">Sidebar</h2>", "Displays the mobile sidebar."} {
+		if strings.Contains(body, english) {
+			t.Errorf("the French page still names the sheet %q", english)
+		}
+	}
+	for _, french := range []string{`data-slot="sheet-title"`, ">Navigation principale</h2>", ">Affiche la navigation de l&#39;organisation.</p>"} {
+		if !strings.Contains(body, french) {
+			t.Errorf("the French page lacks %q", french)
+		}
+	}
+}

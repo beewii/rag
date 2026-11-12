@@ -303,14 +303,15 @@ configuration, never raw `Host`.
 
 The interface follows the Apps BeeWii v2 design system: the theme in
 `assets/css/beewii.css` comes from the same lineage as the one of beewii/console,
-with self-hosted fonts in `assets/fonts/`, and its light or dark roles follow
+with self-hosted fonts and their SIL Open Font License texts in
+`assets/fonts/`, and its light or dark roles follow
 the operating system setting. Organization pages render inside the application
 shell of the MVP design canvas (`components/appshell`): a side navigation with
 the organization switcher, the navigation groups the viewer may open, and the
 account menu, and a top bar with the breadcrumb and the language selector. The
 organization chooser, the tenant console, and the notices keep a centered
-layout. Without JavaScript, a fallback navigation keeps every destination and
-the sign-out reachable. The content security policy refuses inline style
+layout. Without JavaScript, a fallback navigation keeps every navigation
+destination, the organization chooser, and the sign-out reachable. The content security policy refuses inline style
 attributes, so the theme supplies the widths the sidebar primitive would set
 in one.
 

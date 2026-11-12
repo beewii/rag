@@ -16,6 +16,7 @@
   "shell.account": "Menu du compte",
   "shell.toggle_sidebar": "Afficher ou masquer la navigation",
   "shell.breadcrumb": "Fil d'Ariane",
+  "shell.mobile_description": "Affiche la navigation de l'organisation.",
   "action.sign_out": "Se déconnecter",
   "action.suspend": "Suspendre",
   "action.reactivate": "Réactiver",

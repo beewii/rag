@@ -16,6 +16,7 @@
   "shell.account": "Account menu",
   "shell.toggle_sidebar": "Show or hide the navigation",
   "shell.breadcrumb": "Breadcrumb",
+  "shell.mobile_description": "Shows the navigation of the organization.",
   "action.sign_out": "Sign out",
   "action.suspend": "Suspend",
   "action.reactivate": "Reactivate",

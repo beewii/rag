@@ -22,30 +22,32 @@ var tints = []string{
 // side navigation.
 templ Shell(p Props) {
 	@sidebar.Provider(sidebar.ProviderProps{ID: p.SidebarID, DisableDefaultOpen: p.Collapsed}) {
-		@sidebar.Sidebar(sidebar.Props{Collapsible: sidebar.CollapsibleIcon}) {
-			@sidebar.Header() {
-				@switcher(p)
-			}
-			@sidebar.Content() {
-				<nav aria-label={ p.Labels.Navigation }>
-					for _, group := range p.Groups {
-						if len(group.Items) > 0 {
-							@sidebar.Group() {
-								@sidebar.GroupLabel() {
-									{ group.Label }
-								}
-								@sidebar.Menu() {
-									for _, item := range group.Items {
-										@navItem(item)
+		@mobileLabels(p.Labels.MobileTitle, p.Labels.MobileDescription) {
+			@sidebar.Sidebar(sidebar.Props{Collapsible: sidebar.CollapsibleIcon}) {
+				@sidebar.Header() {
+					@switcher(p)
+				}
+				@sidebar.Content() {
+					<nav aria-label={ p.Labels.Navigation }>
+						for _, group := range p.Groups {
+							if len(group.Items) > 0 {
+								@sidebar.Group() {
+									@sidebar.GroupLabel() {
+										{ group.Label }
+									}
+									@sidebar.Menu() {
+										for _, item := range group.Items {
+											@navItem(item)
+										}
 									}
 								}
 							}
 						}
-					}
-				</nav>
-			}
-			@sidebar.Footer() {
-				@accountMenu(p)
+					</nav>
+				}
+				@sidebar.Footer() {
+					@accountMenu(p)
+				}
 			}
 		}
 		@sidebar.Inset(sidebar.InsetProps{ID: "main-content", Class: "min-w-0 bg-background"}) {
@@ -129,7 +131,7 @@ templ accountMenu(p Props) {
 					@icon.ChevronsUpDown(icon.Props{Class: "ml-auto", Attributes: templ.Attributes{"aria-hidden": "true"}})
 				}
 				@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Class: "min-w-56"}) {
-					<form method="post" action="/sign-out" hx-boost="false">
+					<form method="post" action="/sign-out" hx-boost="false" role="none">
 						<button type="submit" role="menuitem" tabindex="-1" data-slot="dropdown-menu-item" data-variant="default" class="cn-dropdown-menu-item group/dropdown-menu-item relative flex w-full cursor-default items-center outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0">
 							@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							{ p.Labels.SignOut }

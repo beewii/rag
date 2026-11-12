@@ -16,6 +16,7 @@
   "shell.account": "Menú de la cuenta",
   "shell.toggle_sidebar": "Mostrar u ocultar la navegación",
   "shell.breadcrumb": "Ruta de navegación",
+  "shell.mobile_description": "Muestra la navegación de la organización.",
   "action.sign_out": "Cerrar sesión",
   "action.suspend": "Suspender",
   "action.reactivate": "Reactivar",

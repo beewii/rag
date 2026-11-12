@@ -48,6 +48,8 @@ func (h *handler) organizationShell(r *http.Request, access tenantdomain.Organiz
 			ToggleSidebar:       t(ctx, "shell.toggle_sidebar"),
 			Breadcrumb:          t(ctx, "shell.breadcrumb"),
 			Fallback:            t(ctx, "shell.fallback"),
+			MobileTitle:         t(ctx, "shell.navigation"),
+			MobileDescription:   t(ctx, "shell.mobile_description"),
 		},
 	}
 	organizations, err := h.tenancy.ListAccessibleOrganizations(ctx, tenant.ID, identity.ID)
