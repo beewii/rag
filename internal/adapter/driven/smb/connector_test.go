@@ -199,8 +199,16 @@ func TestDiscoverRefusesBeforeAnyMount(t *testing.T) {
 			t.Errorf("limit %d: err = %v", limit, err)
 		}
 	}
-	encode := func(value string) string { return base64.RawURLEncoding.EncodeToString([]byte(value)) }
-	for _, cursor := range []string{"%%%", encode("other/a.txt"), encode("docs/../a.txt"), encode("docs/a\\b"), encode("docs/a:b"), encode("docs"), encode("docs2/a.txt")} {
+	location := *source("docs").SMB
+	encode := func(value string) string { return encodeCursor(location, value) }
+	elsewhere := location
+	elsewhere.Share = "other"
+	cursors := []string{
+		"%%%", base64.RawURLEncoding.EncodeToString([]byte("docs/a.txt")), encode(""),
+		encode("other/a.txt"), encode("docs/../a.txt"), encode("docs/a\\b"), encode("docs/a:b"), encode("docs"), encode("docs2/a.txt"),
+		encodeCursor(elsewhere, "docs/a.txt"),
+	}
+	for _, cursor := range cursors {
 		if _, err := connector.Discover(context.Background(), source("docs"), credential(), cursor, 10); !errors.Is(err, errCursor) {
 			t.Errorf("cursor %q: err = %v", cursor, err)
 		}
@@ -342,6 +350,64 @@ func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 	}
 }
 
+func TestDiscoverBindsItsCursorToTheSource(t *testing.T) {
+	fake := tree()
+	connector := fake.connector(t)
+	first, err := connector.Discover(context.Background(), source(""), credential(), "", 1)
+	if err != nil || first.Next == "" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	other := source("")
+	other.SMB.Share = "other"
+	if _, err := connector.Discover(context.Background(), other, credential(), first.Next, 1); !errors.Is(err, errCursor) {
+		t.Fatalf("cursor of the share root on another share = %v", err)
+	}
+	if _, err := connector.Discover(context.Background(), source("docs"), credential(), first.Next, 1); !errors.Is(err, errCursor) {
+		t.Fatalf("cursor of the share root on a directory = %v", err)
+	}
+}
+
+func TestPathsAreBoundedInUTF16Units(t *testing.T) {
+	if !below("", strings.Repeat("ノ", maxPathLength)) || below("", strings.Repeat("a", maxPathLength+1)) || below("", strings.Repeat("😀", maxPathLength/2+1)) {
+		t.Fatal("the bound does not count UTF-16 code units")
+	}
+	fake := tree()
+	fake.files["docs/"+strings.Repeat("z", maxPathLength)] = "too long"
+	if got := ids(discoverPages(t, fake.connector(t), "docs", 100)); !slices.Equal(got, walkOrder) {
+		t.Fatalf("files = %q", got)
+	}
+}
+
+func TestLinksNeverLeaveTheSource(t *testing.T) {
+	fake := tree()
+	fake.files["private/secret.txt"] = "secret"
+	connector := fake.connector(t)
+	// After discovery, a file is replaced by a link, and a directory on the
+	// way to another file too.
+	fake.links["docs/b/c.txt"] = "private/secret.txt"
+	fake.links["docs/g"] = "private"
+	fake.files["private/h.txt"] = "secret"
+	for _, id := range []string{"docs/b/c.txt", "docs/g/h.txt"} {
+		if _, err := connector.Open(context.Background(), source("docs"), credential(), id); !errors.Is(err, errItem) {
+			t.Errorf("open %q = %v, want errItem", id, err)
+		}
+	}
+	if fake.mounts != fake.closes {
+		t.Fatalf("mounts = %d, closes = %d", fake.mounts, fake.closes)
+	}
+	// Discovery skips links; a source directory reached through one fails.
+	if got := ids(discoverPages(t, connector, "docs", 100)); slices.Contains(got, "docs/b/c.txt") || slices.Contains(got, "docs/g/h.txt") {
+		t.Fatalf("files = %q", got)
+	}
+	fake.links["docs"] = "private"
+	if got := connector.Test(context.Background(), source("docs"), credential()); got != domain.TestFailed {
+		t.Fatalf("linked source directory: outcome = %s", got)
+	}
+	if _, err := connector.Discover(context.Background(), source("docs"), credential(), "", 10); err == nil || err.Error() != "smb discover: failed" {
+		t.Fatalf("linked source directory: discover = %v", err)
+	}
+}
+
 func TestOpenStreamsAFileBelowTheSource(t *testing.T) {
 	fake := tree()
 	connector := fake.connector(t)
@@ -353,8 +419,8 @@ func TestOpenStreamsAFileBelowTheSource(t *testing.T) {
 	if err != nil || string(content) != "content of docs/b/c.txt" {
 		t.Fatalf("read = %q, %v", content, err)
 	}
-	if err := reader.Close(); err != nil {
-		t.Fatal(err)
+	if err := reader.Close(); err != nil || fake.closes != 1 {
+		t.Fatalf("close = %v, closes = %d", err, fake.closes)
 	}
 	if err := reader.Close(); err != nil || fake.closes != 1 {
 		t.Fatalf("second close = %v, closes = %d", err, fake.closes)
@@ -380,6 +446,25 @@ func TestOpenRefusesAnItemOutsideTheSource(t *testing.T) {
 	}
 	if _, err := connector.Open(context.Background(), domain.Source{Provider: domain.ProviderSMB}, credential(), "docs/a.txt"); !errors.Is(err, errNotSMB) || !strings.HasPrefix(err.Error(), "smb open: ") {
 		t.Fatalf("source without a location = %v", err)
+	}
+}
+
+func TestCloseNeverWaitsForTheServer(t *testing.T) {
+	fake := tree()
+	reader, err := fake.connector(t).Open(context.Background(), source("docs"), credential(), "docs/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.stall = true
+	closed := make(chan error, 1)
+	go func() { closed <- reader.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil || fake.closes != 1 {
+			t.Fatalf("close = %v, closes = %d", err, fake.closes)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("close waits for the server")
 	}
 }
 

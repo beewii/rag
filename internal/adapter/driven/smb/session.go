@@ -2,7 +2,6 @@ package smb
 
 import (
 	"context"
-	"io/fs"
 	"net"
 	"strconv"
 	"strings"
@@ -55,8 +54,6 @@ type mountedShare struct {
 	share *smb2.Share
 	end   func()
 }
-
-func (m *mountedShare) ReadDir(name string) ([]fs.FileInfo, error) { return m.share.ReadDir(name) }
 
 func (m *mountedShare) Open(name string) (file, error) {
 	opened, err := m.share.Open(name)

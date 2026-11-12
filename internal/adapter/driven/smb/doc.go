@@ -21,9 +21,17 @@
 // each directory sorted by name, and returns the regular files only: links,
 // junctions and other reparse points are skipped, as are entries whose name
 // could leave the directory. The cursor encodes the path of the last file of
-// a page, so a page resumes after it even when files were added before it;
-// the walk is live, not a snapshot. A directory that cannot be listed fails
-// its page, which is never partial.
+// a page, bound to the share and the directory of the source, so a page
+// resumes after it even when files were added before it; the walk is live,
+// not a snapshot. A directory that cannot be listed fails its page, which is
+// never partial. Paths are bounded as SMB bounds them, in UTF-16 code units,
+// which also bounds the depth of the walk.
+//
+// The library follows a link the server reports by opening its target. The
+// connector refuses every handle opened under another name than the one it
+// asked for, so neither a walk nor a read goes through a link, wherever it
+// leads. A link the server resolves itself is invisible to a client: the
+// permissions of the account on the share remain the boundary.
 //
 // The item identifier is the path of the file in the share: SMB exposes no
 // identifier a later call could reopen after a rename, so a rename is a
@@ -34,7 +42,8 @@
 // listing of changes, and no change events the connector could rely on.
 //
 // A read streams one regular file below the directory of the source, never
-// writes it to a local file, and ends when its context is canceled. Errors
+// writes it to a local file, and ends when its context is canceled. Closing
+// it closes the connection without waiting for the server. Errors
 // name the operation and a classified reason only, never a host, a share, a
 // path, a server message or a credential, and unwrap to a context error
 // alone. See docs/implementation/02-sources-and-connectors.md.

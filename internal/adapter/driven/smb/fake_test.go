@@ -45,24 +45,28 @@ func (i fakeInfo) IsDir() bool        { return i.mode.IsDir() }
 func (i fakeInfo) Sys() any           { return nil }
 
 // fakeShare is an in-memory share: files and their content, directories
-// implied by the paths, entries of other types, and scripted errors per
-// operation and path.
+// implied by the paths, entries of other types, links the share follows as
+// the library does, by opening their target under its own name, and
+// scripted errors per operation and path.
 type fakeShare struct {
 	mu     sync.Mutex
 	files  map[string]string
 	others map[string]fs.FileMode
+	links  map[string]string
 	errs   map[string]error
 	mounts int
 	closes int
 	listed []string
-	// block, when set, makes a read of a file return its first half, then
-	// wait for the context of its mount.
+	// block makes a read return the first half of a file, then wait for the
+	// context of the mount.
 	block bool
+	// stall makes the close of a file wait forever, as a stalled server.
+	stall bool
 	ctx   context.Context
 }
 
 func newFakeShare() *fakeShare {
-	return &fakeShare{files: map[string]string{}, others: map[string]fs.FileMode{}, errs: map[string]error{}}
+	return &fakeShare{files: map[string]string{}, others: map[string]fs.FileMode{}, links: map[string]string{}, errs: map[string]error{}}
 }
 
 // connector returns a connector that mounts this share.
@@ -87,51 +91,37 @@ func (f *fakeShare) close() {
 	f.closes++
 }
 
-func (f *fakeShare) ReadDir(name string) ([]fs.FileInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.listed = append(f.listed, name)
-	if err := f.errs["list "+name]; err != nil {
-		return nil, err
-	}
-	children := map[string]fs.FileInfo{}
-	found := name == ""
-	add := func(full string, info func(child string, nested bool) fs.FileInfo) {
-		rest, ok := strings.CutPrefix(full, name+"/")
-		if name == "" {
-			rest, ok = full, true
-		}
-		if !ok {
-			return
-		}
-		found = true
-		child, _, nested := strings.Cut(rest, "/")
-		children[child] = info(child, nested)
-	}
-	for full, content := range f.files {
-		add(full, func(child string, nested bool) fs.FileInfo {
-			if nested {
-				return fakeInfo{name: child, mode: fs.ModeDir | 0o755}
+// resolve follows the links on the way to name.
+func (f *fakeShare) resolve(name string) string {
+	for range 8 {
+		segments := strings.Split(name, "/")
+		followed := false
+		for i := range segments {
+			if target, ok := f.links[strings.Join(segments[:i+1], "/")]; ok {
+				name = path.Join(append([]string{target}, segments[i+1:]...)...)
+				followed = true
+				break
 			}
-			return fakeInfo{name: child, size: int64(len(content)), mode: 0o644}
-		})
+		}
+		if !followed {
+			return name
+		}
 	}
-	for full, mode := range f.others {
-		add(full, func(child string, nested bool) fs.FileInfo {
-			if nested {
-				return fakeInfo{name: child, mode: fs.ModeDir | 0o755}
-			}
-			return fakeInfo{name: child, mode: mode}
-		})
+	return name
+}
+
+func (f *fakeShare) isDir(name string) bool {
+	for full := range f.files {
+		if name == "" || strings.HasPrefix(full, name+"/") {
+			return true
+		}
 	}
-	if !found {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	for full := range f.others {
+		if strings.HasPrefix(full, name+"/") {
+			return true
+		}
 	}
-	var entries []fs.FileInfo
-	for _, info := range children {
-		entries = append(entries, info)
-	}
-	return entries, nil
+	return false
 }
 
 func (f *fakeShare) Open(name string) (file, error) {
@@ -140,28 +130,78 @@ func (f *fakeShare) Open(name string) (file, error) {
 	if err := f.errs["open "+name]; err != nil {
 		return nil, err
 	}
+	name = f.resolve(name)
+	opened := &fakeFile{share: f, name: name, Reader: strings.NewReader(""), info: fakeInfo{name: path.Base(name)}}
 	if mode, ok := f.others[name]; ok {
-		return &fakeFile{info: fakeInfo{name: path.Base(name), mode: mode}, Reader: strings.NewReader("")}, nil
+		opened.info.mode = mode
+		return opened, nil
+	}
+	if f.isDir(name) {
+		opened.info.mode, opened.dir = fs.ModeDir|0o755, true
+		return opened, nil
 	}
 	content, ok := f.files[name]
 	if !ok {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
-	opened := &fakeFile{info: fakeInfo{name: path.Base(name), size: int64(len(content)), mode: 0o644}, Reader: strings.NewReader(content), readErr: f.errs["read "+name]}
+	opened.info.size, opened.info.mode = int64(len(content)), 0o644
+	opened.Reader, opened.readErr = strings.NewReader(content), f.errs["read "+name]
 	if f.block {
-		opened.Reader = strings.NewReader(content[:len(content)/2])
-		opened.ctx = f.ctx
+		opened.Reader, opened.ctx = strings.NewReader(content[:len(content)/2]), f.ctx
 	}
 	return opened, nil
 }
 
+func (f *fakeShare) readdir(name string) ([]fs.FileInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.listed = append(f.listed, name)
+	if err := f.errs["list "+name]; err != nil {
+		return nil, err
+	}
+	children := map[string]fs.FileInfo{}
+	add := func(full string, leaf fs.FileInfo) {
+		rest := full
+		if name != "" {
+			var ok bool
+			if rest, ok = strings.CutPrefix(full, name+"/"); !ok {
+				return
+			}
+		}
+		child, _, nested := strings.Cut(rest, "/")
+		if nested {
+			children[child] = fakeInfo{name: child, mode: fs.ModeDir | 0o755}
+		} else if leaf != nil {
+			children[child] = leaf
+		}
+	}
+	for full, content := range f.files {
+		add(full, fakeInfo{name: path.Base(full), size: int64(len(content)), mode: 0o644})
+	}
+	for full, mode := range f.others {
+		add(full, fakeInfo{name: path.Base(full), mode: mode})
+	}
+	for full := range f.links {
+		add(full, fakeInfo{name: path.Base(full), mode: fs.ModeSymlink})
+	}
+	var entries []fs.FileInfo
+	for _, info := range children {
+		entries = append(entries, info)
+	}
+	return entries, nil
+}
+
 type fakeFile struct {
 	*strings.Reader
+	share   *fakeShare
+	name    string
+	dir     bool
 	info    fakeInfo
 	readErr error
 	ctx     context.Context
-	closed  int
 }
+
+func (f *fakeFile) Name() string { return f.name }
 
 func (f *fakeFile) Read(p []byte) (int, error) {
 	if f.readErr != nil {
@@ -175,8 +215,17 @@ func (f *fakeFile) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func (f *fakeFile) Readdir(int) ([]fs.FileInfo, error) {
+	if !f.dir {
+		return nil, &fs.PathError{Op: "readdir", Path: f.name, Err: fs.ErrInvalid}
+	}
+	return f.share.readdir(f.name)
+}
+
 func (f *fakeFile) Close() error {
-	f.closed++
+	if !f.dir && f.share.stall {
+		select {}
+	}
 	return nil
 }
 

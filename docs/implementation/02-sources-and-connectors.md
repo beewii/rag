@@ -199,10 +199,16 @@ Settled in #16; the adapter is `internal/adapter/driven/smb`.
 - Discovery walks the tree below the source directory depth first, each
   directory sorted by name, and returns regular files only: links, junctions,
   other reparse points, and names that could leave a directory are skipped.
-  The cursor encodes the path of the last file of a page, so a page resumes
-  after it, and skips the directories the walk has passed, even when files
-  were added before it. The walk is live, not a snapshot. A directory that
-  cannot be listed fails its page.
+  The cursor encodes the path of the last file of a page, bound to the share
+  and the source directory, so a page resumes after it, and skips the
+  directories the walk has passed, even when files were added before it. The
+  walk is live, not a snapshot. A directory that cannot be listed fails its
+  page.
+- The library follows a link the server reports by opening its target. The
+  connector refuses every handle opened under another name than the one it
+  asked for, so no walk and no read goes through a link. A link the server
+  resolves itself is invisible to a client: the permissions of the account on
+  the share remain the boundary.
 - An item is its path in the share as identifier, its path below the source
   directory, and its name. Its version is the last write time and the size.
   No content type is reported.

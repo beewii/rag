@@ -207,6 +207,28 @@ func TestServerVersionFollowsTheFile(t *testing.T) {
 	}
 }
 
+func TestServerLinksNeverLeaveTheSource(t *testing.T) {
+	s := newServer(t)
+	connector := newConnector(t, loopback)
+	// The server reports links/escape as a link to ../outside, which the
+	// library would follow.
+	page, err := connector.Discover(context.Background(), s.source("docs", "links"), account(serverUser, serverPassword), "", 10)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != "links/inside.txt" {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	// The library either follows the link, under another name the connector
+	// refuses, or fails on the answer that reports it: nothing is read.
+	if reader, err := connector.Open(context.Background(), s.source("docs", "links"), account(serverUser, serverPassword), "links/escape/visible.txt"); err == nil {
+		_ = reader.Close()
+		t.Fatal("a file was opened through the link")
+	} else if !errors.Is(err, errItem) && err.Error() != "smb open: failed" {
+		t.Fatalf("open through the link = %v", err)
+	}
+	if got := connector.Test(context.Background(), s.source("docs", "links/escape"), account(serverUser, serverPassword)); got != domain.TestFailed {
+		t.Fatalf("source directory reached through the link: outcome = %s", got)
+	}
+}
+
 func TestServerReadEndsWithItsContext(t *testing.T) {
 	s := newServer(t)
 	s.put(t, "big.bin", string(make([]byte, 4<<20)))
