@@ -91,11 +91,14 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   changed and unchanged entries, and the run that saw them. A failed,
   cancelled, timed-out or partial run, and an unreachable source, mark
   nothing missed and remove nothing.
-- When a run completes a reliable discovery, the entries it did not see are
-  marked missed. An entry already missed by the previous reliable discovery,
+- When a run completes a reliable discovery, the entries it did not see,
+  those whose last run that saw them is not this one, are marked missed; no
+  run keeps a list of what it saw. An entry already missed by the previous reliable discovery,
   and not seen by this one, leaves the catalog. An entry seen again loses
   the marker. The two discoveries are two distinct completed runs, and the
   second starts after the first ended, since a source has one run at a time.
+  A run resumed after a lease expiry, or restarted from the first page after
+  a refused cursor, is still one run and one discovery.
   Two are needed because the SMB walk is live, not a snapshot: a file moved
   during one walk can be missed by it.
 - A reliable discovery of an empty source is a valid result: it marks every
@@ -113,8 +116,8 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   due at once; it never starts a second run.
 - A disabled source is not synchronized and keeps its catalog. A suspended
   tenant or organization pauses the synchronization of its sources: no new
-  run starts, a run in progress stops at its next page, and the catalog and
-  cursors are kept. Polling resumes on reactivation. A deleted owner is
+  run starts, a run in progress stops at its next page and ends cancelled,
+  and the catalog is kept. Polling resumes on reactivation with a new run. A deleted owner is
   refused by the write barrier and purged.
 - A failed run makes its source due again after an exponential backoff,
   starting at one minute and capped at `RAG_SYNC_MAX_BACKOFF`, with jitter. A
@@ -145,7 +148,8 @@ rules.
   and organization, its trigger (`scheduled` or `manual`), its state
   (`queued`, `running`, `succeeded`, `failed`, `cancelled`), its start, end
   and heartbeat times, its counters (items seen, new, changed, unchanged,
-  missed, removed), and, when it failed, a classified reason in the style of
+  newly missed, which counts the entries this run marked missed for the
+  first time, and removed), and, when it failed, a classified reason in the style of
   the connection test outcome. It never records a provider message or a
   credential.
 - While a run is in progress, it keeps the cursor of its last committed page,
