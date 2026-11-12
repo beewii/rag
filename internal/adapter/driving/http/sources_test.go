@@ -398,6 +398,9 @@ func TestCreateSourceRefusesInvalidInputBeforeAnyWrite(t *testing.T) {
 		if len(sources.calls) != 0 {
 			t.Errorf("%s: calls = %v, want no write", name, sources.calls)
 		}
+		if count := strings.Count(rec.Body.String(), "RAG_SOURCE_CREDENTIAL_KEY"); count > 1 {
+			t.Errorf("%s: the missing key is announced %d times", name, count)
+		}
 		assertNoCredential(t, name, rec)
 	}
 
@@ -465,28 +468,29 @@ func TestSourceActions(t *testing.T) {
 		calls  []string
 		want   []string
 	}{
-		"edit":                  {item, edit(), nil, http.StatusSeeOther, []string{"edit"}, nil},
-		"edit conflict":         {item, edit(), map[string]error{"edit": sourcedomain.ErrConflict}, http.StatusConflict, []string{"edit"}, []string{"Another source of this organization already uses this name.", `value="Contracts 2026"`}},
-		"edit invalid":          {item, edit(), map[string]error{"edit": sourcedomain.ErrInvalidSource}, http.StatusBadRequest, []string{"edit"}, []string{"Check the name and the location"}},
-		"edit owner deleted":    {item, edit(), map[string]error{"edit": sourcedomain.ErrOwnerDeleted}, http.StatusConflict, []string{"edit"}, []string{"This organization is being deleted"}},
-		"edit without version":  {item, url.Values{"name": {"x"}}, nil, http.StatusBadRequest, nil, nil},
-		"credential":            {item + "/credential", credential, nil, http.StatusSeeOther, []string{"credential:" + httpSourceID}, nil},
-		"credential invalid":    {item + "/credential", url.Values{"version": {version}, "access_key_id": {testAccessKey}}, nil, http.StatusBadRequest, []string{"credential:" + httpSourceID}, []string{"Check the credential"}},
-		"credential stale":      {item + "/credential", credential, map[string]error{"credential:" + httpSourceID: sourcedomain.ErrConflict}, http.StatusConflict, []string{"credential:" + httpSourceID}, []string{"This source changed since the page was opened."}},
-		"credential no key":     {item + "/credential", credential, map[string]error{"credential:" + httpSourceID: sourcedomain.ErrCredentialUnavailable}, http.StatusServiceUnavailable, []string{"credential:" + httpSourceID}, []string{"RAG_SOURCE_CREDENTIAL_KEY"}},
-		"test":                  {item + "/test", url.Values{}, nil, http.StatusSeeOther, []string{"test:" + httpSourceID}, nil},
-		"test missing":          {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrCredentialMissing}, http.StatusConflict, []string{"test:" + httpSourceID}, []string{"No credential is saved for this source. Save one"}},
-		"test unreadable":       {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrCredentialUnreadable}, http.StatusConflict, []string{"test:" + httpSourceID}, []string{"can no longer be opened"}},
-		"test no key":           {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrCredentialUnavailable}, http.StatusServiceUnavailable, []string{"test:" + httpSourceID}, []string{"RAG_SOURCE_CREDENTIAL_KEY"}},
-		"test provider":         {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrProviderUnavailable}, http.StatusConflict, []string{"test:" + httpSourceID}, []string{"does not serve the provider"}},
-		"test unexpected":       {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: errors.New("boom")}, http.StatusInternalServerError, []string{"test:" + httpSourceID}, nil},
-		"disable":               {item + "/status", url.Values{"state": {"disabled"}}, nil, http.StatusSeeOther, []string{"state:" + httpSourceID}, nil},
-		"unknown state":         {item + "/status", url.Values{"state": {"paused"}}, nil, http.StatusBadRequest, nil, nil},
-		"remove unconfirmed":    {item + "/delete", url.Values{}, nil, http.StatusBadRequest, nil, []string{"Confirm the removal"}},
-		"remove":                {item + "/delete", url.Values{"confirm": {"yes"}}, nil, http.StatusSeeOther, []string{"remove:" + httpSourceID}, nil},
-		"unknown source":        {"/o/main/sources/00000000-0000-0000-0000-000000000999/test", url.Values{}, map[string]error{"test:00000000-0000-0000-0000-000000000999": sourcedomain.ErrNotFound}, http.StatusNotFound, []string{"test:00000000-0000-0000-0000-000000000999"}, nil},
-		"invalid source id":     {"/o/main/sources/not-an-id/test", url.Values{}, nil, http.StatusNotFound, nil, nil},
-		"unknown source edited": {"/o/main/sources/00000000-0000-0000-0000-000000000999", edit(), nil, http.StatusNotFound, nil, nil},
+		"edit":                     {item, edit(), nil, http.StatusSeeOther, []string{"edit"}, nil},
+		"edit conflict":            {item, edit(), map[string]error{"edit": sourcedomain.ErrConflict}, http.StatusConflict, []string{"edit"}, []string{"Another source of this organization already uses this name.", `value="Contracts 2026"`}},
+		"edit invalid":             {item, edit(), map[string]error{"edit": sourcedomain.ErrInvalidSource}, http.StatusBadRequest, []string{"edit"}, []string{"Check the name and the location"}},
+		"edit owner deleted":       {item, edit(), map[string]error{"edit": sourcedomain.ErrOwnerDeleted}, http.StatusConflict, []string{"edit"}, []string{"This organization is being deleted"}},
+		"edit without version":     {item, url.Values{"name": {"x"}}, nil, http.StatusBadRequest, nil, nil},
+		"edit on the zero version": {item, url.Values{"version": {"0001-01-01T00:00:00Z"}, "name": {"x"}}, nil, http.StatusBadRequest, nil, nil},
+		"credential":               {item + "/credential", credential, nil, http.StatusSeeOther, []string{"credential:" + httpSourceID}, nil},
+		"credential invalid":       {item + "/credential", url.Values{"version": {version}, "access_key_id": {testAccessKey}}, nil, http.StatusBadRequest, []string{"credential:" + httpSourceID}, []string{"Check the credential"}},
+		"credential stale":         {item + "/credential", credential, map[string]error{"credential:" + httpSourceID: sourcedomain.ErrConflict}, http.StatusConflict, []string{"credential:" + httpSourceID}, []string{"This source changed since the page was opened."}},
+		"credential no key":        {item + "/credential", credential, map[string]error{"credential:" + httpSourceID: sourcedomain.ErrCredentialUnavailable}, http.StatusServiceUnavailable, []string{"credential:" + httpSourceID}, []string{"RAG_SOURCE_CREDENTIAL_KEY"}},
+		"test":                     {item + "/test", url.Values{}, nil, http.StatusSeeOther, []string{"test:" + httpSourceID}, nil},
+		"test missing":             {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrCredentialMissing}, http.StatusConflict, []string{"test:" + httpSourceID}, []string{"No credential is saved for this source. Save one"}},
+		"test unreadable":          {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrCredentialUnreadable}, http.StatusConflict, []string{"test:" + httpSourceID}, []string{"can no longer be opened"}},
+		"test no key":              {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrCredentialUnavailable}, http.StatusServiceUnavailable, []string{"test:" + httpSourceID}, []string{"RAG_SOURCE_CREDENTIAL_KEY"}},
+		"test provider":            {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: sourcedomain.ErrProviderUnavailable}, http.StatusConflict, []string{"test:" + httpSourceID}, []string{"does not serve the provider"}},
+		"test unexpected":          {item + "/test", url.Values{}, map[string]error{"test:" + httpSourceID: errors.New("boom")}, http.StatusInternalServerError, []string{"test:" + httpSourceID}, nil},
+		"disable":                  {item + "/status", url.Values{"state": {"disabled"}}, nil, http.StatusSeeOther, []string{"state:" + httpSourceID}, nil},
+		"unknown state":            {item + "/status", url.Values{"state": {"paused"}}, nil, http.StatusBadRequest, nil, nil},
+		"remove unconfirmed":       {item + "/delete", url.Values{}, nil, http.StatusBadRequest, nil, []string{"Confirm the removal"}},
+		"remove":                   {item + "/delete", url.Values{"confirm": {"yes"}}, nil, http.StatusSeeOther, []string{"remove:" + httpSourceID}, nil},
+		"unknown source":           {"/o/main/sources/00000000-0000-0000-0000-000000000999/test", url.Values{}, map[string]error{"test:00000000-0000-0000-0000-000000000999": sourcedomain.ErrNotFound}, http.StatusNotFound, []string{"test:00000000-0000-0000-0000-000000000999"}, nil},
+		"invalid source id":        {"/o/main/sources/not-an-id/test", url.Values{}, nil, http.StatusNotFound, nil, nil},
+		"unknown source edited":    {"/o/main/sources/00000000-0000-0000-0000-000000000999", edit(), nil, http.StatusNotFound, nil, nil},
 	} {
 		sources := newFakeSources()
 		for call, err := range tc.errs {

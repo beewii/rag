@@ -310,10 +310,11 @@ func (h *handler) editFailure(w http.ResponseWriter, r *http.Request, form sourc
 }
 
 // sourceVersion reads the version a form is based on. It is only ever
-// produced by the page, so a malformed one is an invalid request.
+// produced by the page, which never renders the zero time, so a malformed or
+// zero one is an invalid request.
 func sourceVersion(r *http.Request) (time.Time, bool) {
 	version, err := time.Parse(time.RFC3339Nano, r.PostForm.Get("version"))
-	return version, err == nil
+	return version, err == nil && !version.IsZero()
 }
 
 func (h *handler) editSource(w http.ResponseWriter, r *http.Request) {
