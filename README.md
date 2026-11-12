@@ -39,7 +39,8 @@ make setup
 make dev
 ```
 
-`make dev` recreates generated assets, starts PostgreSQL and Mailpit, ensures
+`make dev` recreates generated assets, starts PostgreSQL, Mailpit, and the
+development S3 and SMB servers, ensures
 the four development database roles, applies migrations, and starts the HTTP
 server, Tailwind watcher, and access-email worker. It deliberately provisions
 no tenant: the first standalone journey uses the platform console. Set
@@ -60,6 +61,21 @@ browsers and operating systems.
 |---|---|
 | Shared application and OIDC callbacks | <http://localhost:8080> |
 | Mailpit | <http://localhost:8025> |
+
+The Sources screens can connect the two development servers, which start with
+sample files. RAG dials them on loopback, which `.env.dist` lists in
+`RAG_SOURCE_ALLOWED_NETWORKS`, and a credential needs a key: set
+`RAG_SOURCE_CREDENTIAL_KEY` in `.env` to the output of
+`printf 'dev:%s\n' "$(openssl rand -base64 32)"`. The values below are
+development-only.
+
+| Source | Location | Credential |
+|---|---|---|
+| S3-compatible (versitygw) | endpoint `http://127.0.0.1:7070`, bucket `documents` | `rag-dev-access` / `rag-dev-secret` |
+| SMB file share (Samba) | server `127.0.0.1`, port `1445`, share `documents` | `rag-dev` / `rag-dev-password` |
+
+Their files live in the `s3_data` and `smb_data` volumes; `docker compose down
+-v` resets them to the samples.
 
 For GitHub development, register exactly
 `http://localhost:8080/oauth/github/callback`. Google uses
