@@ -181,6 +181,8 @@ func (h *handler) renderNewSource(w http.ResponseWriter, r *http.Request, status
 // request. The two writes are separate transactions: a credential that fails
 // to attach leaves a saved source without one, which its page reports and
 // whose credential form completes, so a retry never declares it twice.
+// Attaching the credential advances the version of the source; every form is
+// rendered from the source page, which reads the version anew.
 func (h *handler) createSource(w http.ResponseWriter, r *http.Request) {
 	if !h.parseSourceRequest(w, r) {
 		return
@@ -192,6 +194,11 @@ func (h *handler) createSource(w http.ResponseWriter, r *http.Request) {
 	}
 	form := sourceFormFromRequest(r, state.Provider)
 	state.Form = form
+	if !state.CredentialsAvailable {
+		state.Error = "sources.error.credential_unavailable"
+		h.renderNewSource(w, r, http.StatusServiceUnavailable, state)
+		return
+	}
 	draft, fields := form.source()
 	if len(fields) > 0 {
 		state.FieldErrors, state.Error = fields, "sources.error.invalid_source"
@@ -208,11 +215,6 @@ func (h *handler) createSource(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		state.Error = "sources.error.invalid_credential"
 		h.renderNewSource(w, r, http.StatusBadRequest, state)
-		return
-	}
-	if !state.CredentialsAvailable {
-		state.Error = "sources.error.credential_unavailable"
-		h.renderNewSource(w, r, http.StatusServiceUnavailable, state)
 		return
 	}
 	scope, actor := sourceScope(r), sourceActor(r)
@@ -266,25 +268,43 @@ func (h *handler) renderSource(w http.ResponseWriter, r *http.Request, status in
 }
 
 // sourceActionFailure shows a refused action on the page of its source, read
-// again so the page reflects the stored state. form keeps what the person
-// typed in the edit form; nil shows the stored values.
-func (h *handler) sourceActionFailure(w http.ResponseWriter, r *http.Request, operation, section string, form *sourceForm, fields map[string]string, err error) {
+// again so the page reflects the stored state and its current version.
+func (h *handler) sourceActionFailure(w http.ResponseWriter, r *http.Request, operation, section string, err error) {
 	status, key, ok := sourceFailureKey(err)
-	if !ok || errors.Is(err, sourcedomain.ErrNotFound) {
+	if !ok {
 		h.sourceFailure(w, r, operation, err)
 		return
-	}
-	if section == sourceSectionEdit && errors.Is(err, sourcedomain.ErrConflict) {
-		key = "sources.error.edit_conflict"
 	}
 	item, readErr := h.sourceConsole.Source(r.Context(), sourceScope(r), r.PathValue("sourceID"))
 	if readErr != nil {
 		h.sourceFailure(w, r, "read source", readErr)
 		return
 	}
-	state := sourceState{Source: item, Form: sourceFormFrom(item), Error: key, ErrorSection: section, FieldErrors: fields}
-	if form != nil {
-		state.Form = *form
+	h.renderSource(w, r, status, sourceState{Source: item, Form: sourceFormFrom(item), Error: key, ErrorSection: section})
+}
+
+// editFailure shows a refused edit. A source changed since the form was
+// rendered shows its stored configuration and version, so the change is
+// applied again on what is stored. Otherwise the form keeps what the person
+// typed with the version it was based on, so a retry still fails if the source
+// changes meanwhile; a conflict on that version is a name already taken.
+func (h *handler) editFailure(w http.ResponseWriter, r *http.Request, form sourceForm, version time.Time, fields map[string]string, err error) {
+	status, key, ok := sourceFailureKey(err)
+	if !ok {
+		h.sourceFailure(w, r, "edit source", err)
+		return
+	}
+	item, readErr := h.sourceConsole.Source(r.Context(), sourceScope(r), r.PathValue("sourceID"))
+	if readErr != nil {
+		h.sourceFailure(w, r, "read source", readErr)
+		return
+	}
+	state := sourceState{Source: item, Form: sourceFormFrom(item), Error: key, ErrorSection: sourceSectionEdit}
+	if !errors.Is(err, sourcedomain.ErrConflict) || item.UpdatedAt.Equal(version) {
+		state.Form, state.FormVersion, state.FieldErrors = form, version, fields
+		if errors.Is(err, sourcedomain.ErrConflict) {
+			state.Error = "sources.error.name_taken"
+		}
 	}
 	h.renderSource(w, r, status, state)
 }
@@ -315,12 +335,12 @@ func (h *handler) editSource(w http.ResponseWriter, r *http.Request) {
 	form := sourceFormFromRequest(r, current.Provider)
 	change, fields := form.source()
 	if len(fields) > 0 {
-		h.sourceActionFailure(w, r, "edit source", sourceSectionEdit, &form, fields, sourcedomain.ErrInvalidSource)
+		h.editFailure(w, r, form, version, fields, sourcedomain.ErrInvalidSource)
 		return
 	}
 	change.ID, change.UpdatedAt = id, version
 	if _, err := h.sourceConsole.Edit(r.Context(), scope, sourceActor(r), change); err != nil {
-		h.sourceActionFailure(w, r, "edit source", sourceSectionEdit, &form, nil, err)
+		h.editFailure(w, r, form, version, nil, err)
 		return
 	}
 	http.Redirect(w, r, sourcePath(organizationAccessFromRequest(r).Organization, id), http.StatusSeeOther)
@@ -343,7 +363,7 @@ func (h *handler) replaceSourceCredential(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if _, err := h.sourceConsole.SetCredential(r.Context(), scope, sourceActor(r), id, version, credentialFromRequest(r, current.Provider)); err != nil {
-		h.sourceActionFailure(w, r, "replace source credential", sourceSectionCredential, nil, nil, err)
+		h.sourceActionFailure(w, r, "replace source credential", sourceSectionCredential, err)
 		return
 	}
 	http.Redirect(w, r, sourcePath(organizationAccessFromRequest(r).Organization, id), http.StatusSeeOther)
@@ -357,7 +377,7 @@ func (h *handler) testSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.sourceConsole.TestConnection(r.Context(), sourceScope(r), id); err != nil {
-		h.sourceActionFailure(w, r, "test source", sourceSectionTest, nil, nil, err)
+		h.sourceActionFailure(w, r, "test source", sourceSectionTest, err)
 		return
 	}
 	http.Redirect(w, r, sourcePath(organizationAccessFromRequest(r).Organization, id), http.StatusSeeOther)
@@ -374,7 +394,7 @@ func (h *handler) setSourceState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.sourceConsole.SetState(r.Context(), sourceScope(r), sourceActor(r), id, state); err != nil {
-		h.sourceActionFailure(w, r, "change source state", sourceSectionStatus, nil, nil, err)
+		h.sourceActionFailure(w, r, "change source state", sourceSectionStatus, err)
 		return
 	}
 	http.Redirect(w, r, sourcePath(organizationAccessFromRequest(r).Organization, id), http.StatusSeeOther)

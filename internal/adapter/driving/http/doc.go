@@ -55,9 +55,11 @@
 // validates the location and the credential before any write, declares the
 // source, attaches its credential, and tests it on request; a source whose
 // credential failed to attach is completed from its page. Credential fields
-// are always rendered empty, and no view state holds a credential. Forms
-// carry the version of the source they were rendered from, with full
-// precision, so a stale form is a conflict. Errors of the sources context are
+// are always rendered empty, and no view state holds a credential. The edit
+// and credential forms carry the version of the source they were rendered
+// from, with full precision, so a stale form is a conflict; a refused edit
+// keeps the typed values with that version. State changes and removal carry
+// no version, as their use cases take none. Errors of the sources context are
 // shown as message keys, never as their English text, and logged with
 // identifiers only. Removal goes through a confirmation page.
 //

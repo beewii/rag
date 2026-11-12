@@ -85,9 +85,12 @@ type sourceState struct {
 	Source               sourcedomain.Source
 	CredentialsAvailable bool
 	Form                 sourceForm
-	Error                string
-	ErrorSection         string
-	FieldErrors          map[string]string
+	// FormVersion is the version a kept edit form was based on; zero means
+	// the version of Source.
+	FormVersion  time.Time
+	Error        string
+	ErrorSection string
+	FieldErrors  map[string]string
 }
 
 func (s sourceState) Path() string { return sourcePath(s.Organization, s.Source.ID) }
@@ -95,6 +98,15 @@ func (s sourceState) Path() string { return sourcePath(s.Organization, s.Source.
 // Version is the optimistic version a form of the page is based on, with the
 // full precision of the stored timestamp.
 func (s sourceState) Version() string { return s.Source.UpdatedAt.UTC().Format(time.RFC3339Nano) }
+
+// EditVersion is the version of the edit form: the one its kept values were
+// based on, so a stale form stays a conflict.
+func (s sourceState) EditVersion() string {
+	if s.FormVersion.IsZero() {
+		return s.Version()
+	}
+	return s.FormVersion.UTC().Format(time.RFC3339Nano)
+}
 
 func (s sourceState) ErrorFor(section string) string {
 	if s.ErrorSection == section {

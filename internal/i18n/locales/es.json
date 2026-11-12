@@ -234,7 +234,6 @@
   "sources.error.invalid_credential": "Revise la credencial: falta un valor o no es válido.",
   "sources.error.port": "Introduzca un puerto entre 1 y 65535.",
   "sources.error.name_taken": "Otra fuente de esta organización ya usa este nombre.",
-  "sources.error.edit_conflict": "Esta fuente cambió desde que se abrió la página, u otra fuente ya usa este nombre. Revísela e inténtelo de nuevo.",
   "sources.error.conflict": "Esta fuente cambió desde que se abrió la página. Revísela e inténtelo de nuevo.",
   "sources.error.owner_deleted": "Esta organización se está eliminando: sus fuentes ya no pueden cambiar.",
   "sources.error.provider_unavailable": "Este despliegue no admite el proveedor de esta fuente.",

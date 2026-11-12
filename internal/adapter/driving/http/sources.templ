@@ -192,7 +192,7 @@ templ sourceCredentialFields(provider sourcedomain.Provider, prefix string) {
 }
 
 templ sourceField(props sourceFieldProps) {
-	<div class="grid gap-2">
+	<div class="grid content-start gap-2">
 		@label.Label(label.Props{For: props.ID}) { { props.Label } }
 		@input.Input(input.Props{ID: props.ID, Name: props.Name, Type: props.inputType(), Value: props.Value, Required: props.Required, Attributes: props.attributes()})
 		if props.Hint != "" {
@@ -252,7 +252,7 @@ templ sourceMain(state sourceState) {
 				if key := state.ErrorFor(sourceSectionEdit); key != "" {
 					@sourceAlert(key, sourceFormErrorID)
 				}
-				<input type="hidden" name="version" value={ state.Version() }/>
+				<input type="hidden" name="version" value={ state.EditVersion() }/>
 				@sourceLocationFields(state.Form, state.FieldErrors)
 				<div>
 					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "sources.edit.save") } }

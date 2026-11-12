@@ -380,6 +380,8 @@ func TestCreateSourceRefusesInvalidInputBeforeAnyWrite(t *testing.T) {
 			[]string{"Check the credential"}},
 		"no credential key": {func() url.Values { return s3Form(sourceIntentTest) }, false, http.StatusServiceUnavailable,
 			[]string{"RAG_SOURCE_CREDENTIAL_KEY", `value="Invoices"`}},
+		"no credential key before an invalid credential": {func() url.Values { f := s3Form(sourceIntentTest); f.Del("secret_access_key"); return f }, false, http.StatusServiceUnavailable,
+			[]string{"RAG_SOURCE_CREDENTIAL_KEY"}},
 		"unknown provider": {func() url.Values { f := s3Form(sourceIntentTest); f.Set("provider", "ftp"); return f }, true, http.StatusBadRequest, nil},
 	} {
 		sources := newFakeSources()
@@ -464,7 +466,7 @@ func TestSourceActions(t *testing.T) {
 		want   []string
 	}{
 		"edit":                  {item, edit(), nil, http.StatusSeeOther, []string{"edit"}, nil},
-		"edit conflict":         {item, edit(), map[string]error{"edit": sourcedomain.ErrConflict}, http.StatusConflict, []string{"edit"}, []string{"This source changed since the page was opened, or another source", `value="Contracts 2026"`}},
+		"edit conflict":         {item, edit(), map[string]error{"edit": sourcedomain.ErrConflict}, http.StatusConflict, []string{"edit"}, []string{"Another source of this organization already uses this name.", `value="Contracts 2026"`}},
 		"edit invalid":          {item, edit(), map[string]error{"edit": sourcedomain.ErrInvalidSource}, http.StatusBadRequest, []string{"edit"}, []string{"Check the name and the location"}},
 		"edit owner deleted":    {item, edit(), map[string]error{"edit": sourcedomain.ErrOwnerDeleted}, http.StatusConflict, []string{"edit"}, []string{"This organization is being deleted"}},
 		"edit without version":  {item, url.Values{"name": {"x"}}, nil, http.StatusBadRequest, nil, nil},
@@ -526,6 +528,62 @@ func TestSourceActions(t *testing.T) {
 	}
 	if rec := getSource(t, handler, "/o/main/sources/not-an-id", false); rec.Code != http.StatusNotFound {
 		t.Errorf("invalid identifier page status = %d", rec.Code)
+	}
+}
+
+// A refused edit never re-stamps typed values with the stored version: a
+// stale form shows the stored configuration, and kept values keep the version
+// they were based on.
+func TestRefusedEditKeepsTheVersionOfTheTypedValues(t *testing.T) {
+	item := "/o/main/sources/" + httpSourceID
+	stale := sourceVersionAt.Add(-time.Second).Format(time.RFC3339Nano)
+	current := sourceVersionAt.Format(time.RFC3339Nano)
+	form := func(version, port string) url.Values {
+		return url.Values{"version": {version}, "name": {"Contracts 2026"}, "endpoint": {"https://s3.example.com"}, "bucket": {"contracts"}, "port": {port}}
+	}
+	for name, tc := range map[string]struct {
+		form    url.Values
+		err     error
+		status  int
+		want    []string
+		without []string
+	}{
+		"invalid on a stale version": {form(stale, ""), sourcedomain.ErrInvalidSource, http.StatusBadRequest,
+			[]string{`name="version" value="` + stale + `"`, `value="Contracts 2026"`, "Check the name and the location"}, nil},
+		"stale version": {form(stale, ""), sourcedomain.ErrConflict, http.StatusConflict,
+			[]string{`name="version" value="` + current + `"`, `value="Contracts"`, "This source changed since the page was opened."}, []string{`value="Contracts 2026"`}},
+		"name taken on the current version": {form(current, ""), sourcedomain.ErrConflict, http.StatusConflict,
+			[]string{`name="version" value="` + current + `"`, `value="Contracts 2026"`, "Another source of this organization already uses this name."}, nil},
+	} {
+		sources := newFakeSources()
+		sources.errs["edit"] = tc.err
+		rec := postSource(t, newSourceTestHandler(tenantdomain.OrganizationRoleAdmin, sources, nil, nil), item, tc.form)
+		if rec.Code != tc.status {
+			t.Errorf("%s: status = %d, want %d", name, rec.Code, tc.status)
+		}
+		body := rec.Body.String()
+		for _, fragment := range tc.want {
+			if !strings.Contains(body, fragment) {
+				t.Errorf("%s: response lacks %q", name, fragment)
+			}
+		}
+		for _, fragment := range tc.without {
+			if strings.Contains(body, fragment) {
+				t.Errorf("%s: response keeps %q", name, fragment)
+			}
+		}
+		// The credential form is empty, so it is always based on the stored version.
+		if !strings.Contains(body, `action="/o/main/sources/`+httpSourceID+`/credential"`) || strings.Count(body, `name="version" value="`+current+`"`) < 1 {
+			t.Errorf("%s: the credential form lost the stored version", name)
+		}
+	}
+
+	sources := newFakeSources()
+	sources.items[1].SMB.Port = 445
+	rec := postSource(t, newSourceTestHandler(tenantdomain.OrganizationRoleAdmin, sources, nil, nil), "/o/main/sources/"+httpSMBSourceID,
+		url.Values{"version": {stale}, "name": {"Shared drive"}, "host": {"files.example.com"}, "share": {"docs"}, "port": {"smb"}})
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(body, `name="version" value="`+stale+`"`) || !strings.Contains(body, "Enter a port between 1 and 65535.") || len(sources.calls) != 0 {
+		t.Fatalf("port error status=%d calls=%v", rec.Code, sources.calls)
 	}
 }
 

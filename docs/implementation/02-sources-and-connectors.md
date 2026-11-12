@@ -272,9 +272,12 @@ Settled in #18.
   so a retry never declares the source twice.
 - The source page edits the name and the location, replaces the credential,
   tests the connection, and disables or enables the source, each in its own
-  form. A form carries the version it was rendered from; a stale one is a
-  conflict. The provider of a source never changes. Removal goes through a
-  confirmation page.
+  form. The edit and credential forms carry the version they were rendered
+  from; a stale one is a conflict, and a refused edit keeps that version
+  with the values typed. Disabling, enabling, and removing carry none, as
+  their use cases take none: they act on the source as stored, whatever its
+  configuration. The provider of a source never changes. Removal goes
+  through a confirmation page.
 - Credential fields are always rendered empty, the routes accept
   URL-encoded forms only, and the screens show the classified outcome of the
   last test, never a provider message.

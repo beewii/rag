@@ -234,7 +234,6 @@
   "sources.error.invalid_credential": "Vérifiez l'identifiant : une valeur manque ou n'est pas valide.",
   "sources.error.port": "Saisissez un port entre 1 et 65535.",
   "sources.error.name_taken": "Une autre source de cette organisation utilise déjà ce nom.",
-  "sources.error.edit_conflict": "Cette source a changé depuis l'ouverture de la page, ou une autre source utilise déjà ce nom. Vérifiez-la et réessayez.",
   "sources.error.conflict": "Cette source a changé depuis l'ouverture de la page. Vérifiez-la et réessayez.",
   "sources.error.owner_deleted": "Cette organisation est en cours de suppression : ses sources ne peuvent plus changer.",
   "sources.error.provider_unavailable": "Ce déploiement ne prend pas en charge le fournisseur de cette source.",

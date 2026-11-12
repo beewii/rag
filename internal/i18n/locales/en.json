@@ -234,7 +234,6 @@
   "sources.error.invalid_credential": "Check the credential: a value is missing or not valid.",
   "sources.error.port": "Enter a port between 1 and 65535.",
   "sources.error.name_taken": "Another source of this organization already uses this name.",
-  "sources.error.edit_conflict": "This source changed since the page was opened, or another source already uses this name. Review it and try again.",
   "sources.error.conflict": "This source changed since the page was opened. Review it and try again.",
   "sources.error.owner_deleted": "This organization is being deleted: its sources can no longer change.",
   "sources.error.provider_unavailable": "This deployment does not serve the provider of this source.",
