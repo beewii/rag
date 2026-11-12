@@ -63,6 +63,28 @@ services:
       timeout: 3s
       retries: 30
 
+  # S3-compatible server of the connector tests: one root account with fixed
+  # test-only keys, buckets on tmpfs, and versioning available.
+  s3-test:
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    profiles: ["test"]
+    environment:
+      ROOT_ACCESS_KEY_ID: rag-test-access
+      ROOT_SECRET_ACCESS_KEY: rag-test-secret
+    command: ["--quiet", "posix", "--versioning-dir", "/data/versions", "/data/root"]
+    ports:
+      - "127.0.0.1:${S3_TEST_PORT:-55441}:7070"
+    volumes:
+      - type: tmpfs
+        target: /data/root
+      - type: tmpfs
+        target: /data/versions
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7070"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
   mailpit:
     image: axllent/mailpit:v1.30.0@sha256:0059ef81e492a7192af3816281eed6859eb078bd7bdc58b76757c13e10e53a7d
     environment:

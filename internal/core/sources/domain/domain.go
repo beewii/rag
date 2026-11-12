@@ -378,7 +378,8 @@ type Item struct {
 	// ID is the stable identifier of the item in the source.
 	ID   string
 	Name string
-	// Path is the path or key of the item below the source location.
+	// Path locates the item in the source, relative to the folder of the
+	// source location: an S3 prefix need not end at a folder.
 	Path string
 	Size int64
 	// ContentType is empty when the provider does not report one.

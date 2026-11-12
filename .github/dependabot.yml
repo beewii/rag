@@ -18,6 +18,11 @@ updates:
         patterns:
           - "github.com/a-h/templ"
           - "github.com/axadrn/shadcn-templ/v2"
+      # The AWS SDK modules are released together and require each other.
+      aws-sdk:
+        applies-to: version-updates
+        patterns:
+          - "github.com/aws/*"
       indirect-minor-and-patch:
         applies-to: version-updates
         update-types:
@@ -28,6 +33,7 @@ updates:
         exclude-patterns:
           - "github.com/a-h/templ"
           - "github.com/axadrn/shadcn-templ/v2"
+          - "github.com/aws/*"
           - "github.com/caarlos0/env/v11"
           - "github.com/coreos/go-oidc/v3"
           - "github.com/golang-migrate/migrate/v4"

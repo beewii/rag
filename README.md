@@ -120,13 +120,15 @@ make docker-build
 make verify
 ```
 
-`make test-integration` owns two isolated Compose services with tmpfs data
-directories and fixed test-only roles, and always removes them. In
+`make test-integration` owns three isolated Compose services with tmpfs data
+directories and fixed test-only credentials, and always removes them. In
 `postgres-test`, `rag` is the bootstrap superuser, which the main suite
 uses for owner fixtures. In `postgres-restricted-test`, `rag` owns the
 database as a `NOSUPERUSER NOBYPASSRLS` role, as in production, and focused
 tests check principal resolution and orphan purge under forced RLS, and the
-provisioning of tenant index schemas.
+provisioning of tenant index schemas. `s3-test` is a versitygw S3-compatible
+server on loopback, with versioning, which the S3 connector tests reach
+through `RAG_TEST_S3_ENDPOINT`.
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.
@@ -153,6 +155,7 @@ internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driven/amoxtli/              full-text index on amoxtli, one schema and pool per tenant
 internal/adapter/driven/netguard/             network policy and guarded dialer of source connectors
+internal/adapter/driven/s3/                   S3-compatible object storage connector
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -175,9 +178,10 @@ it has no command-line wiring; see
 `internal/core/sources` holds the sources of organizations and the connector
 contract each provider adapter implements, as
 [the epic 2 review](docs/implementation/02-sources-and-connectors.md) decided;
-`internal/adapter/driven/netguard` is the dialer every connector uses. The
-screens and the connectors land with the following issues, so sources have no
-command-line wiring yet either.
+`internal/adapter/driven/netguard` is the dialer every connector uses, and
+`internal/adapter/driven/s3` the first connector. The screens and the SMB
+connector land with the following issues, so sources have no command-line
+wiring yet either.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
