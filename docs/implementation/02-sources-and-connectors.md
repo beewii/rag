@@ -148,15 +148,17 @@ Settled in #15; the adapter is `internal/adapter/driven/s3`.
 - Discovery lists one page of keys below the prefix, taken literally, and
   passes the continuation token through as the cursor. It asks for
   URL-encoded keys, since S3 accepts keys that XML cannot carry, and decodes
-  them only when the answer says it encoded them. It reads the metadata
+  them only when the answer says it encoded them; on a service that ignores
+  the request, such a key fails its page. It reads the metadata
   of each key, because only that answer carries the version identifier and
   the content type: one request per object, bounded by the page length.
   Listing versions was rejected: it returns every past version and delete
   marker, needs another permission, and S3-compatible services support it
   unevenly. A key ending in `/` is a folder marker and is skipped.
-- An item is the full key as identifier, the key below the prefix as path,
-  and its last segment as name. Its version is the version identifier when
-  the bucket keeps versions, and the entity tag otherwise.
+- An item is the full key as identifier, the key after the last `/` of the
+  prefix as path, so that two keys never share a path, and its last segment
+  as name. Its version is the version identifier when the bucket keeps
+  versions, and the entity tag otherwise.
 - A read streams the current object at a key below the prefix: the port
   names an item, not a version.
 - The local test server is versitygw, a Go S3 gateway under the Apache 2.0

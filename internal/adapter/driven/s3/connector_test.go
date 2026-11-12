@@ -327,23 +327,30 @@ func TestDiscoverDecodesOnlyEncodedKeys(t *testing.T) {
 }
 
 func TestDiscoverPathIsTheKeyBelowThePrefix(t *testing.T) {
-	cases := []struct{ prefix, key, path string }{
-		{"docs/", "docs/a.txt", "a.txt"},
-		{"docs/", "docs//a.txt", "/a.txt"},
-		{"docs", "docs/a.txt", "a.txt"},
-		{"docs", "docs2/a.txt", "2/a.txt"},
-		{"", "/a.txt", "/a.txt"},
-		{"docs/report.pdf", "docs/report.pdf", "report.pdf"},
+	cases := []struct {
+		prefix string
+		// paths maps each key to its path.
+		paths map[string]string
+	}{
+		{"docs/", map[string]string{"docs/a.txt": "a.txt", "docs//a.txt": "/a.txt", "docs/b/c.txt": "b/c.txt"}},
+		{"docs", map[string]string{"docs/a.txt": "docs/a.txt", "docsa.txt": "docsa.txt", "docs2/a.txt": "docs2/a.txt"}},
+		{"docs/re", map[string]string{"docs/report.pdf": "report.pdf", "docs/re/a.txt": "re/a.txt"}},
+		{"docs/report.pdf", map[string]string{"docs/report.pdf": "report.pdf"}},
+		{"", map[string]string{"/a.txt": "/a.txt", "a.txt": "a.txt"}},
 	}
 	for _, tc := range cases {
 		fake := newFakeS3(t)
-		fake.put(tc.key, fakeObject{body: "content"})
-		page, err := newConnector(t, loopback).Discover(context.Background(), fake.source(tc.prefix), testCredential(), "", 10)
-		if err != nil || len(page.Items) != 1 {
-			t.Fatalf("%q below %q: page = %+v, %v", tc.key, tc.prefix, page, err)
+		for key := range tc.paths {
+			fake.put(key, fakeObject{body: "content"})
 		}
-		if got := page.Items[0]; got.ID != tc.key || got.Path != tc.path {
-			t.Errorf("%q below %q: id %q, path %q, want path %q", tc.key, tc.prefix, got.ID, got.Path, tc.path)
+		page, err := newConnector(t, loopback).Discover(context.Background(), fake.source(tc.prefix), testCredential(), "", 10)
+		if err != nil || len(page.Items) != len(tc.paths) {
+			t.Fatalf("below %q: page = %+v, %v", tc.prefix, page, err)
+		}
+		for _, item := range page.Items {
+			if want := tc.paths[item.ID]; item.Path != want {
+				t.Errorf("%q below %q: path %q, want %q", item.ID, tc.prefix, item.Path, want)
+			}
 		}
 	}
 }
@@ -367,8 +374,10 @@ func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 	}{
 		{name: "denied listing", operation: "list", answer: scripted{status: 403, body: s3Error("AccessDenied", "denied")}, want: "s3 discover: permission_missing"},
 		{name: "failed metadata", operation: "head", answer: scripted{status: 500}, want: "s3 discover: failed"},
-		{name: "truncated without a token", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a.txt</Key></Contents></ListBucketResult>`}, want: errListing.Error()},
-		{name: "undecodable key", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>a%zz</Key></Contents></ListBucketResult>`}, want: errListing.Error()},
+		{name: "truncated without a token", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a.txt</Key></Contents></ListBucketResult>`}, want: "s3 discover: malformed listing"},
+		{name: "undecodable key", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>a%zz</Key></Contents></ListBucketResult>`}, want: "s3 discover: malformed listing"},
+		// A service that ignores encoding-type cannot list such a key.
+		{name: "key XML cannot carry", operation: "list", answer: scripted{status: 200, body: `<ListBucketResult><Contents><Key>ctl&#x1;.txt</Key></Contents></ListBucketResult>`}, want: "s3 discover: failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

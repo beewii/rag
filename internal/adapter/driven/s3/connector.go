@@ -30,7 +30,7 @@ var (
 	errItem       = errors.New("s3 open: the item is not an object below the source prefix")
 	// errListing reports a listing that breaks the protocol: a truncated
 	// answer without a continuation token, or a key that does not decode.
-	errListing = errors.New("s3: malformed listing")
+	errListing = errors.New("malformed listing")
 )
 
 // Connector reaches S3-compatible object storage. It holds no credential:
@@ -91,7 +91,7 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 	}
 	keys, next, err := list(ctx, api, source, cursor, limit)
 	if errors.Is(err, errListing) {
-		return domain.Page{}, err
+		return domain.Page{}, fmt.Errorf("s3 discover: %w", err)
 	}
 	if err != nil {
 		return domain.Page{}, failure("discover", err)
@@ -209,15 +209,9 @@ func below(source domain.Source, key string) bool {
 
 func item(prefix, key string, head *awss3.HeadObjectOutput) domain.Item {
 	name := key[strings.LastIndex(key, "/")+1:]
-	path := strings.TrimPrefix(key, prefix)
-	// Below a prefix without a final slash, the slash that follows it
-	// separates the prefix from the path.
-	if prefix != "" && !strings.HasSuffix(prefix, "/") {
-		path = strings.TrimPrefix(path, "/")
-	}
-	if path == "" {
-		path = name
-	}
+	// The path starts after the folder of the prefix, which every listed key
+	// shares, so two keys never share a path.
+	path := key[strings.LastIndex(prefix, "/")+1:]
 	// A bucket that never kept versions reports none, and one that stopped
 	// reports "null" for the objects written since.
 	version := aws.ToString(head.VersionId)

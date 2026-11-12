@@ -18,13 +18,16 @@
 // page per call, and passes the continuation token of the provider through
 // as the cursor. A listing asks for URL-encoded keys, since S3 accepts keys
 // that XML cannot carry, and decodes them only when the answer says it
-// encoded them. It reads the metadata of each key, because only that answer
-// carries the version identifier and the content type. A key ending in "/" is
-// a folder marker and is skipped, as is a key deleted between the listing and
-// its metadata. The item identifier is the full object key, its path the key
-// below the prefix, and its name the last segment of the key. Its version is
-// the version identifier when the bucket keeps versions, and the entity tag
-// otherwise: either one tells that an object changed, never what it holds.
+// encoded them; a service that ignores the request cannot list such a key,
+// and its page fails. Discovery reads the metadata of each key, because only
+// that answer carries the version identifier and the content type. A key
+// ending in "/" is a folder marker and is skipped, as is a key deleted
+// between the listing and its metadata. The item identifier is the full
+// object key, its path the key after the last "/" of the prefix, the folder
+// every listed key shares, and its name the last segment of the key. Its
+// version is the version identifier when the bucket keeps versions, and the
+// entity tag otherwise: either one tells that an object changed, never what
+// it holds.
 //
 // No optional capability is declared. S3 offers no listing of changes since
 // a point in time, the change notifications of a bucket need infrastructure
