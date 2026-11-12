@@ -46,6 +46,7 @@ func TestTestClassifiesTheAnswer(t *testing.T) {
 	cases := []struct {
 		name   string
 		object bool
+		folder bool
 		list   *scripted
 		head   *scripted
 		want   domain.TestOutcome
@@ -53,6 +54,7 @@ func TestTestClassifiesTheAnswer(t *testing.T) {
 		requests int
 	}{
 		{name: "readable object", object: true, want: domain.TestSucceeded, requests: 2},
+		{name: "folder marker first", folder: true, want: domain.TestSucceeded, requests: 1},
 		{name: "empty prefix", want: domain.TestSucceeded, requests: 1},
 		{name: "unknown access key", list: &scripted{status: 403, body: s3Error("InvalidAccessKeyId", "unknown key")}, want: domain.TestCredentialRefused, requests: 1},
 		{name: "wrong secret", list: &scripted{status: 403, body: s3Error("SignatureDoesNotMatch", "bad signature")}, want: domain.TestCredentialRefused, requests: 1},
@@ -71,6 +73,10 @@ func TestTestClassifiesTheAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := newFakeS3(t)
 			if tc.object {
+				fake.put("docs/a.txt", fakeObject{body: "alpha"})
+			}
+			if tc.folder {
+				fake.put("docs/", fakeObject{})
 				fake.put("docs/a.txt", fakeObject{body: "alpha"})
 			}
 			if tc.list != nil {
@@ -176,6 +182,20 @@ func TestRequestsIgnoreTheEnvironment(t *testing.T) {
 				t.Errorf("region %q: authorization %q does not sign for the source", region, seen.authorization)
 			}
 		}
+	}
+}
+
+func TestDiscoverAndOpenNameTheirOperation(t *testing.T) {
+	fake := newFakeS3(t)
+	production := newConnector(t, netguard.Policy{Production: true, Allowed: loopback.Allowed})
+	if _, err := production.Discover(context.Background(), fake.source(""), testCredential(), "", 10); !errors.Is(err, errPlainHTTP) || !strings.HasPrefix(err.Error(), "s3 discover: ") {
+		t.Errorf("discover = %v", err)
+	}
+	if _, err := newConnector(t, loopback).Open(context.Background(), fake.source(""), domain.Credential{}, "a.txt"); !errors.Is(err, errNotS3) || !strings.HasPrefix(err.Error(), "s3 open: ") {
+		t.Errorf("open = %v", err)
+	}
+	if got := len(fake.seen()); got != 0 {
+		t.Fatalf("the fake received %d requests", got)
 	}
 }
 

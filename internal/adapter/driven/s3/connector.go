@@ -24,8 +24,8 @@ import (
 const defaultRegion = "us-east-1"
 
 var (
-	errNotS3      = errors.New("s3: not an S3 source with an S3 credential")
-	errPlainHTTP  = errors.New("s3: plain HTTP endpoints are refused in production")
+	errNotS3      = errors.New("not an S3 source with an S3 credential")
+	errPlainHTTP  = errors.New("plain HTTP endpoints are refused in production")
 	errPageLength = fmt.Errorf("s3 discover: the page length must be between 1 and %d", domain.MaxPageLength)
 	errItem       = errors.New("s3 open: the item is not an object below the source prefix")
 	// errListing reports a listing that breaks the protocol: a truncated
@@ -68,7 +68,9 @@ func (c *Connector) Test(ctx context.Context, source domain.Source, secret domai
 	if err != nil {
 		return classify(err)
 	}
-	if len(keys) == 0 {
+	// Discovery would skip a key outside the prefix or a folder marker: it
+	// proves no more than the listing.
+	if len(keys) == 0 || !below(source, keys[0]) {
 		return domain.TestSucceeded
 	}
 	_, err = api.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: aws.String(source.S3.Bucket), Key: aws.String(keys[0])})
@@ -87,7 +89,7 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 	}
 	api, err := c.api(source, secret)
 	if err != nil {
-		return domain.Page{}, err
+		return domain.Page{}, fmt.Errorf("s3 discover: %w", err)
 	}
 	keys, next, err := list(ctx, api, source, cursor, limit)
 	if errors.Is(err, errListing) {
@@ -117,7 +119,7 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 func (c *Connector) Open(ctx context.Context, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
 	api, err := c.api(source, secret)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("s3 open: %w", err)
 	}
 	if !below(source, itemID) {
 		return nil, errItem
