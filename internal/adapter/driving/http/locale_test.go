@@ -16,6 +16,7 @@ import (
 
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -184,7 +185,7 @@ func TestLocaleSwitchReturnsToTheCurrentPage(t *testing.T) {
 }
 
 // A key ending with a dot is a prefix completed at runtime and is skipped.
-var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in)\.[a-z0-9_.]*[a-z0-9_])"`)
+var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in|sources)\.[a-z0-9_.]*[a-z0-9_])"`)
 
 // TestMessageKeysExistInTheSourceCatalog keeps literal keys in sync with
 // locales/en.json. Keys built at runtime use the status., role. and
@@ -225,7 +226,7 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	// locale. keys belong to the selector and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {
@@ -240,6 +241,23 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	for _, role := range []string{string(tenantdomain.TenantRoleOwner), string(tenantdomain.TenantRoleMember), string(tenantdomain.OrganizationRoleOwner), string(tenantdomain.OrganizationRoleAdmin), string(tenantdomain.OrganizationRoleMember)} {
 		if _, ok := catalog["role."+role]; !ok {
 			t.Errorf("missing role %q", role)
+		}
+	}
+	for _, provider := range sourcedomain.Providers() {
+		for _, prefix := range []string{"sources.provider.", "sources.provider_hint."} {
+			if _, ok := catalog[prefix+string(provider)]; !ok {
+				t.Errorf("missing source provider key %q", prefix+string(provider))
+			}
+		}
+	}
+	for _, state := range []sourcedomain.State{sourcedomain.StateActive, sourcedomain.StateDisabled} {
+		if _, ok := catalog["sources.state."+string(state)]; !ok {
+			t.Errorf("missing source state %q", state)
+		}
+	}
+	for _, outcome := range sourcedomain.TestOutcomes() {
+		if _, ok := catalog["sources.outcome."+string(outcome)]; !ok {
+			t.Errorf("missing source test outcome %q", outcome)
 		}
 	}
 	for _, status := range []string{"pending", "processing", "sent", "failed", "not_queued"} {

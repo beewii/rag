@@ -18,6 +18,7 @@ const (
 	sectionNone    = ""
 	sectionMembers = "members"
 	sectionTeams   = "teams"
+	sectionSources = "sources"
 )
 
 // organizationShell gathers the chrome of a page of one organization. The
@@ -61,6 +62,11 @@ func (h *handler) organizationShell(r *http.Request, access tenantdomain.Organiz
 		shell.Switcher.Organizations = append(shell.Switcher.Organizations, appshell.Organization{Name: accessible.Name, Href: "/o/" + accessible.Slug + "/", Current: accessible.Slug == organization.Slug})
 	}
 
+	knowledge := appshell.Group{Label: t(ctx, "nav.group.knowledge")}
+	if h.sourceConsole != nil && access.Role.Permits(tenantdomain.PermissionManageSources) {
+		knowledge.Items = append(knowledge.Items, appshell.Item{Href: base + "/sources", Label: t(ctx, "sources.title"), Icon: icon.Database, Current: section == sectionSources})
+	}
+
 	var members appshell.Group
 	members.Label = t(ctx, "nav.group.organization")
 	if access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers) {
@@ -81,7 +87,7 @@ func (h *handler) organizationShell(r *http.Request, access tenantdomain.Organiz
 	if role.Permits(tenantdomain.PermissionViewAuditLog) {
 		console.Items = append(console.Items, appshell.Item{Href: "/admin/audit", Label: t(ctx, "console.audit"), Icon: icon.ScrollText})
 	}
-	shell.Groups = []appshell.Group{members, console}
+	shell.Groups = []appshell.Group{knowledge, members, console}
 	return shell
 }
 

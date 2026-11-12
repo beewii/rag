@@ -11,7 +11,10 @@
 // exposure; TrustedProxyPrefixes parses it for the HTTP adapter.
 // SourceAllowedNetworks, empty by default, lists the private networks, and
 // outside production the loopback networks, that source connectors may dial;
-// SourceAllowedPrefixes parses it with the same rules.
+// SourceAllowedPrefixes parses it with the same rules. SourceTestTimeout, 10
+// seconds by default and at most 20, bounds a connection test run within a
+// request; SourceDialTimeout, 5 seconds by default, bounds one connector dial
+// and never exceeds the test timeout.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate
