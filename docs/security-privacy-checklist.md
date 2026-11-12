@@ -156,6 +156,15 @@ RAG processes documents it does not own. See
 - [ ] Source metadata (name, endpoint, bucket or share, path prefix, account
       name of the credential) appears in the inventory, lives as long as its
       source, and stays out of logs, which carry source identifiers only.
+- [ ] The document catalog (names, paths or keys, size, type, modification
+      time, version) appears in the inventory as document-derived data. An
+      entry lives while its document is in the source, until two complete
+      discoveries omit it, its source is removed, or its owner is purged. Run
+      records hold identifiers, counters and classified reasons, and leave
+      under `RAG_SYNC_RUN_RETENTION`; the cursor of a run, which can hold a
+      path, is cleared when the run ends. Logs never carry a name, a path,
+      or a cursor. See the
+      [epic 3 review](implementation/03-synchronization-and-catalog.md).
 - [ ] Connectors dial only addresses the operator allows: link-local and
       metadata endpoints are always refused, loopback in production, and
       private networks unless listed.

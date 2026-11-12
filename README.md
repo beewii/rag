@@ -201,6 +201,9 @@ contract each provider adapter implements, as
 `internal/adapter/driven/s3` and `internal/adapter/driven/smb` are the
 connectors of the first batch. `serve` composes them with the source store
 and the credential keyring, and the HTTP adapter serves the Sources screens.
+The document catalog and its synchronization by the worker follow
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md)
+and are not implemented yet.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

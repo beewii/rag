@@ -60,7 +60,7 @@ External sources         RAG                                        Consumers
 | --- | --- | --- | --- |
 | 1 | Indexing foundation | Integrate amoxtli and vector-capable PostgreSQL into the multi-tenant foundation | - |
 | 2 | Sources and connectors | Declare a storage space; define an extensible connector contract | Sources, Add source |
-| 3 | Synchronization and catalog | Keep document metadata up to date, by polling and by provider events | Source catalog, Sync runs |
+| 3 | Synchronization and catalog | Keep document metadata up to date by polling; provider events come later | Source catalog, Sync runs |
 | 4 | Extraction | Obtain the text of documents, including through OCR | Document states, OCR badge |
 | 5 | Indexing | Split, embed, and index content; track the state of each document | Indexing |
 | 6 | Collections and access | Group documents and grant access to members and teams | Collections, Collection documents, Collection access |
@@ -87,7 +87,7 @@ not decisions: each one is reviewed and confirmed in the review of its epic.
 | --- | --- | --- |
 | 1 | Index isolation between tenants and organizations; database | Settled: [epic 1 review](01-indexing-foundation.md) |
 | 2 | Connectors of the first batch; storage of source credentials | Settled: [epic 2 review](02-sources-and-connectors.md) |
-| 3 | Change detection, provider notifications, removal rule | - |
+| 3 | Change detection, provider notifications, removal rule | Settled: [epic 3 review](03-synchronization-and-catalog.md) |
 | 4 | Supported formats, maturity of indecis-ocr, transient processing | - |
 | 5 | Source of embeddings; indexing profiles; work queue | External `indecis-serve` |
 | 6 | Access model (collection grants or identity-provider groups) | - |
