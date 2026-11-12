@@ -68,9 +68,9 @@ func (c *Connector) Test(ctx context.Context, source domain.Source, secret domai
 	if err != nil {
 		return classify(err)
 	}
-	// Discovery would skip a key outside the prefix or a folder marker: it
-	// proves no more than the listing.
-	if len(keys) == 0 || !below(source, keys[0]) {
+	// A folder marker is an object, readable under the same permission. A
+	// key outside the prefix is never read.
+	if len(keys) == 0 || !strings.HasPrefix(keys[0], source.S3.Prefix) {
 		return domain.TestSucceeded
 	}
 	_, err = api.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: aws.String(source.S3.Bucket), Key: aws.String(keys[0])})

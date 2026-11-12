@@ -54,7 +54,8 @@ func TestTestClassifiesTheAnswer(t *testing.T) {
 		requests int
 	}{
 		{name: "readable object", object: true, want: domain.TestSucceeded, requests: 2},
-		{name: "folder marker first", folder: true, want: domain.TestSucceeded, requests: 1},
+		{name: "folder marker first", folder: true, want: domain.TestSucceeded, requests: 2},
+		{name: "folder marker first, read denied", folder: true, head: &scripted{status: 403}, want: domain.TestPermissionMissing, requests: 2},
 		{name: "empty prefix", want: domain.TestSucceeded, requests: 1},
 		{name: "unknown access key", list: &scripted{status: 403, body: s3Error("InvalidAccessKeyId", "unknown key")}, want: domain.TestCredentialRefused, requests: 1},
 		{name: "wrong secret", list: &scripted{status: 403, body: s3Error("SignatureDoesNotMatch", "bad signature")}, want: domain.TestCredentialRefused, requests: 1},

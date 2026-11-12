@@ -142,7 +142,7 @@ Settled in #15; the adapter is `internal/adapter/driven/s3`.
 - Requests use path-style addressing, which needs no DNS name per bucket,
   and sign for the region of the source, `us-east-1` when it names none.
 - The connection test lists one key below the prefix, then reads its
-  metadata, which needs the read permission. An empty bucket or prefix
+  metadata, a folder marker included, which needs the read permission. An empty bucket or prefix
   proves the listing only. Discovery and reads need `s3:ListBucket` and
   `s3:GetObject`.
 - Discovery lists one page of keys below the prefix, taken literally, and

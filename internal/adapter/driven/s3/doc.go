@@ -11,8 +11,8 @@
 // none. The SDK neither retries nor logs: a retry belongs to the caller.
 //
 // The connection test lists one key below the prefix of the source, then
-// reads the metadata of that key, which needs the read permission. An empty
-// bucket or prefix proves the listing only.
+// reads the metadata of that key, a folder marker included, which needs the
+// read permission. An empty bucket or prefix proves the listing only.
 //
 // Discovery lists the keys below the prefix, taken literally as S3 does, one
 // page per call, and passes the continuation token of the provider through
