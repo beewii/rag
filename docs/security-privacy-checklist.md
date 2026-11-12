@@ -160,8 +160,9 @@ RAG processes documents it does not own. See
       time, version) appears in the inventory as document-derived data. An
       entry lives while its document is in the source, until two complete
       discoveries omit it, its source is removed, or its owner is purged. Run
-      records hold identifiers, counters and classified reasons only, and
-      leave under `RAG_SYNC_RUN_RETENTION`. Logs never carry a name, a path,
+      records hold identifiers, counters and classified reasons, and leave
+      under `RAG_SYNC_RUN_RETENTION`; the cursor of a run, which can hold a
+      path, is cleared when the run ends. Logs never carry a name, a path,
       or a cursor. See the
       [epic 3 review](implementation/03-synchronization-and-catalog.md).
 - [ ] Connectors dial only addresses the operator allows: link-local and

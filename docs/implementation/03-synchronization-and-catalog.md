@@ -38,10 +38,15 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
 - Every write takes the lifecycle write barrier and refuses a deleted owner
   (`LockLifecycleWrites`, `RequireLiveResource`). The catalog tables join
   `purge_product_resources`, which keeps its call to `purge_index_resources`.
-- An entry has one of these states, which later epics read: `new`,
-  `changed`, `unchanged`, `missing` (absent from one complete discovery), and
-  `failed` when its last change could not be processed. A removed entry
-  leaves the catalog.
+- An entry has a content state, which later epics read: `new`, `changed`,
+  `unchanged`, or `failed` when its last change could not be processed. It
+  also records the last run that saw it and whether the last complete
+  discovery missed it. Being missed is a marker, not a state: an entry seen
+  again keeps its content state, so a pending change is never lost. A
+  removed entry leaves the catalog.
+- An entry has its own identifier, a UUID. Epic 5 indexes it under that
+  identifier, which the index accepts; the provider identifier, which can
+  hold characters the index refuses, is never an index document identifier.
 
 ### Change detection
 
@@ -81,16 +86,20 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
 
 ### Removal rule
 
-- A discovery is reliable when it walked every page of the source without an
-  error. A failed, cancelled, timed-out or partial run, and an unreachable
-  source, remove nothing and change no entry state but their own run.
-- A reliable discovery that omits an entry marks it `missing`. The entry
-  leaves the catalog when the next reliable discovery omits it too; an entry
-  seen again returns to its previous state. Two discoveries are needed
-  because the SMB walk is live, not a snapshot: a file moved during one walk
-  can be missed by it.
+- A discovery is reliable when one run walked every page of the source
+  without an error. Each page records what it saw as it commits: new,
+  changed and unchanged entries, and the run that saw them. A failed,
+  cancelled, timed-out or partial run, and an unreachable source, mark
+  nothing missed and remove nothing.
+- When a run completes a reliable discovery, the entries it did not see are
+  marked missed. An entry already missed by the previous reliable discovery,
+  and not seen by this one, leaves the catalog. An entry seen again loses
+  the marker. The two discoveries are two distinct completed runs, and the
+  second starts after the first ended, since a source has one run at a time.
+  Two are needed because the SMB walk is live, not a snapshot: a file moved
+  during one walk can be missed by it.
 - A reliable discovery of an empty source is a valid result: it marks every
-  entry missing, and a second one removes them.
+  entry missed, and a second one removes them.
 - An entry leaves the catalog only after its index content is deleted
   (`Index.Delete` in the same tenant and organization scope), so a failure in
   between leaves an entry that the next run deletes again. Both deletions are
@@ -112,8 +121,11 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   successful run resets it. A source unreachable for days records one failed
   run per attempt and never loses its catalog.
 - One worker process runs at most `RAG_SYNC_CONCURRENCY` sources at once, and
-  at most `RAG_SYNC_TENANT_CONCURRENCY` sources of one tenant at once across
-  all worker processes, so one tenant cannot hold every slot.
+  at most `RAG_SYNC_TENANT_CONCURRENCY` sources of one tenant run at once
+  across all worker processes, so one tenant cannot hold every slot. A claim
+  takes a transaction-scoped advisory lock on its tenant and counts the
+  unexpired leases of that tenant in the schedule table before it leases a
+  source; a tenant at its cap is skipped until a lease ends.
 
 | Variable | Default | Rule |
 | --- | --- | --- |
@@ -133,16 +145,21 @@ rules.
   and organization, its trigger (`scheduled` or `manual`), its state
   (`queued`, `running`, `succeeded`, `failed`, `cancelled`), its start, end
   and heartbeat times, its counters (items seen, new, changed, unchanged,
-  missing, removed), the cursor of its last committed page, and, when it
-  failed, a classified reason in the style of the connection test outcome.
-  It never records a provider message, a credential, or a document name or
-  path.
+  missed, removed), and, when it failed, a classified reason in the style of
+  the connection test outcome. It never records a provider message or a
+  credential.
+- While a run is in progress, it keeps the cursor of its last committed page,
+  so that it can resume. A cursor is opaque but can hold a path, as the SMB
+  cursor does: it is document-derived data, cleared when the run ends, never
+  shown on a screen and never logged.
 - A run processes one discovery page at a time. The catalog changes of a page
   and the cursor after it are committed in one transaction, so a run is
   idempotent page by page.
 - A run whose worker stops, or whose lease expires, resumes from its last
   committed cursor. A cursor the provider refuses restarts the discovery from
   the first page; that run counts as reliable only if it then completes.
+- A run that ends, whatever its outcome, does not resume: a failed source
+  gets a new run after its backoff, which starts from the first page.
 - Run history is kept `RAG_SYNC_RUN_RETENTION`, 30 days by default, and pruned
   by the worker. A run records counters, not one outcome per document: the
   catalog holds the state of each document.
@@ -163,16 +180,20 @@ rules.
   that the lease is still its own, so a late worker cannot undo a newer run.
 - The worker opens a credential only for the source it synchronizes, for the
   connector call, through the keyring of the composition root, as the
-  connection test does. The worker therefore needs `RAG_SOURCE_CREDENTIAL_KEY`
-  and `RAG_SOURCE_ALLOWED_NETWORKS`. The plaintext never outlives the call.
+  connection test does. The worker therefore reads the same source
+  configuration as `serve`: `RAG_SOURCE_CREDENTIAL_KEY` and
+  `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS`, so a rotation in progress opens
+  every credential, `RAG_SOURCE_ALLOWED_NETWORKS`, and
+  `RAG_SOURCE_DIAL_TIMEOUT`. The plaintext never outlives the call.
 
 ### Source removal
 
 - Removing a source deletes its row and its credential at once, as epic 2
   decided, and records a cleanup task for it in the same transaction. The
-  cleanup deletes the index content of its entries and then the entries, a
-  page at a time, and is retried until done. Its runs and its schedule row go
-  with it.
+  worker claims the task with a lease, deletes the index content of its
+  entries and then the entries, a page at a time, and retries it with backoff
+  until done. Its runs and its schedule row go with it. #22 adds the task,
+  its claim and its retry.
 - A tenant or organization purge removes its catalog, runs, schedule rows and
   cleanup tasks through `purge_product_resources`, and its index content
   through `purge_index_resources`.
@@ -183,8 +204,9 @@ rules.
   path. They appear in the data inventory as document-derived data. The
   catalog keeps them while the document is in the source, until a confirmed
   removal, the removal of the source, or the purge of its owner.
-- Run records hold identifiers, counters, times and classified reasons only;
-  they leave under `RAG_SYNC_RUN_RETENTION` or with their source.
+- Run records hold identifiers, counters, times and classified reasons; the
+  cursor of a run in progress is cleared when it ends. They leave under
+  `RAG_SYNC_RUN_RETENTION` or with their source.
 - Logs carry source, run and entry identifiers and classified reasons only:
   never a name, a path, a cursor, a provider message or a credential.
 - The catalog is organization data: the Source catalog and Sync runs screens
@@ -215,13 +237,14 @@ rules.
   (#22).
 - An unchanged document is not marked changed; a change of version or size
   is (#23).
-- A failed, partial or unreachable discovery removes nothing; an entry leaves
-  the catalog after two reliable discoveries omit it, with its index content
-  (#23).
+- A failed, partial or unreachable discovery marks nothing missed and
+  removes nothing; an entry leaves the catalog after two completed reliable
+  discoveries omit it, with its index content (#23).
 - Removing a source deletes its catalog and index content through a cleanup
-  that survives a restart (#22, #23).
+  that survives a restart (#22).
 - Each run is visible with its state, counters, duration and classified
   reason, and an administrator browses the catalog of a source (#25).
-- Logs and run records hold no name, path, cursor, provider message or
-  credential.
+- Logs hold no name, path, cursor, provider message or credential; a run
+  holds no name, path, provider message or credential, and its cursor only
+  while it is in progress.
 - `make verify` and `make docker-build` pass.
