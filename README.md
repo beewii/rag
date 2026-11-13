@@ -204,8 +204,11 @@ and the credential keyring, and the HTTP adapter serves the Sources screens.
 The document catalog and its synchronization by the worker follow
 [the epic 3 review](docs/implementation/03-synchronization-and-catalog.md).
 `internal/core/sources/catalog` holds the catalog entry and its content
-states, and the persistence adapter stores it; nothing writes it yet, so it
-has no command-line wiring until the worker synchronizes sources.
+states, and the persistence adapter stores it.
+`internal/core/sources/synchronization` is the worker loop that keeps it up to
+date: it claims a due source under a lease, walks its discovery page by page,
+commits each page with its cursor, and cleans up the catalog and the index
+content of removed sources.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -431,6 +434,14 @@ each source, never their content. A purge of its tenant or organization
 removes it; see
 [the epic 3 review](docs/implementation/03-synchronization-and-catalog.md#catalog).
 
+Migration `000026` adds the synchronization schedule of sources, without
+row-level security and holding identifiers and times only, and their runs,
+under forced row-level security. Every existing source is due at once. Removing
+a source turns its schedule into the cleanup of the catalog it leaves. A purge
+removes schedules and runs. Rolling back discards run history and refuses
+while a cleanup is pending; see
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md#scheduling).
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -473,6 +484,12 @@ Important variables:
 | `RAG_SOURCE_DIAL_TIMEOUT` | `5s`; positive, at most `RAG_SOURCE_TEST_TIMEOUT` |
 | `RAG_SOURCE_CREDENTIAL_KEY` | empty (credentials can be neither saved nor used); `id:base64` of 32 bytes |
 | `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS` | empty; comma-separated `id:base64` keys that only open credentials during a rotation |
+| `RAG_SYNC_INTERVAL` | `1h`; 5 minutes to 24 hours between two runs of a source |
+| `RAG_SYNC_CONCURRENCY` | `4`; 1 to 64 sources one worker runs at once |
+| `RAG_SYNC_TENANT_CONCURRENCY` | `2`; 1 to `RAG_SYNC_CONCURRENCY` sources of one tenant all workers run at once |
+| `RAG_SYNC_LEASE` | `5m`; 1 to 30 minutes, longer than `RAG_SOURCE_DIAL_TIMEOUT` |
+| `RAG_SYNC_MAX_BACKOFF` | `6h`; 1 minute to 24 hours, the cap of the delay after a failed run |
+| `RAG_SYNC_RUN_RETENTION` | `720h`; 1 hour to 10 years of run history |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |
@@ -950,7 +967,10 @@ retained publication. The subscription applies to all seven resource families;
 there are no filters or subscription deletion endpoint.
 
 Run `rag worker` as a separate process. In every mode it processes access
-emails using `RAG_DATABASE_URL`, including mail queued before adoption.
+emails using `RAG_DATABASE_URL`, including mail queued before adoption, and
+synchronizes sources with the same connection, as `rag_app`. Synchronization
+reads the source configuration `serve` uses: the credential keys, including
+retired ones during a rotation, the allowed networks and the dial timeout.
 When `webhook_subscription` is owned by `control_plane`, it also runs webhook
 delivery using `RAG_WEBHOOK_DATABASE_URL`. Locally owned webhooks require an
 empty subscription store; detach explicitly before restarting that worker.

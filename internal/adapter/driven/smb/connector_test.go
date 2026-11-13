@@ -209,7 +209,7 @@ func TestDiscoverRefusesBeforeAnyMount(t *testing.T) {
 		encodeCursor(elsewhere, "docs/a.txt"),
 	}
 	for _, cursor := range cursors {
-		if _, err := connector.Discover(context.Background(), source("docs"), credential(), cursor, 10); !errors.Is(err, errCursor) {
+		if _, err := connector.Discover(context.Background(), source("docs"), credential(), cursor, 10); !errors.Is(err, errCursor) || !errors.Is(err, domain.ErrCursorRefused) {
 			t.Errorf("cursor %q: err = %v", cursor, err)
 		}
 	}

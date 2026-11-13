@@ -1,0 +1,126 @@
+package synchronization
+
+import (
+	"context"
+	"time"
+
+	"github.com/beewii/rag/internal/core/sources/catalog"
+	"github.com/beewii/rag/internal/core/sources/credential"
+	"github.com/beewii/rag/internal/core/sources/domain"
+)
+
+// Claim is the lease of one worker on one source.
+type Claim struct {
+	Scope    domain.Scope
+	SourceID string
+	// Token identifies the lease: every write of the claim requires it.
+	Token string
+	Lease time.Duration
+	// Failures counts the consecutive failed attempts before this claim.
+	Failures int
+	// Removed is a source removed since: the claim is its cleanup.
+	Removed bool
+}
+
+// Run is the run of a claimed source.
+type Run struct {
+	ID      string
+	Trigger Trigger
+	// Cursor is where the discovery resumes; empty starts it.
+	Cursor   string
+	Counters Counters
+}
+
+// Start is a run ready to walk its source.
+type Start struct {
+	Run    Run
+	Source domain.Source
+}
+
+// Page is one committed page of a run.
+type Page struct {
+	RunID string
+	// SourceVersion is the version of the source the page was discovered
+	// with.
+	SourceVersion time.Time
+	Entries       []catalog.Entry
+	// Next is the cursor after the page; empty ends the discovery.
+	Next     string
+	Counters Counters
+}
+
+// End is the final state of a run.
+type End struct {
+	RunID  string
+	State  State
+	Reason Reason
+	// Delay is when the source is due again; a pending manual trigger makes
+	// it due at once.
+	Delay time.Duration
+}
+
+// Store persists the schedule of sources, their runs and the cleanup of the
+// removed ones. Every write of a claim checks its lease, takes the lifecycle
+// write barrier, and fails with ErrLeaseLost, committing nothing, once the
+// lease is gone.
+type Store interface {
+	// Claim leases a due source for lease, skipping the tenants that already
+	// hold tenantLimit unexpired leases. Nothing due is ErrNothingDue.
+	Claim(ctx context.Context, lease time.Duration, tenantLimit int) (Claim, error)
+	// Begin resumes the run in progress of the claimed source, or starts one
+	// with the trigger the schedule holds, and renews the lease. A run whose
+	// source changed since it started restarts its discovery. A disabled
+	// source or a suspended owner is ErrInactive: Begin then ends its run in
+	// progress cancelled, makes the source due after interval and releases
+	// the lease. An absent source is domain.ErrNotFound and a deleted owner
+	// domain.ErrOwnerDeleted.
+	Begin(ctx context.Context, claim Claim, interval time.Duration) (Start, error)
+	// Commit writes the entries of a page, moves the cursor of the run and
+	// adds to its counters in one transaction, and renews the lease. A
+	// disabled source or a suspended owner is ErrInactive, and a source
+	// changed since SourceVersion ErrSourceChanged: neither commits anything.
+	Commit(ctx context.Context, claim Claim, page Page) error
+	// Restart clears the cursor and the counters of a run.
+	Restart(ctx context.Context, claim Claim, runID string) error
+	// Finish ends a run, clears its cursor, schedules the source and
+	// releases the lease. A failed run counts one more failure, a succeeded
+	// one clears them.
+	Finish(ctx context.Context, claim Claim, end End) error
+	// Release gives the lease back and makes the source due after delay,
+	// counting one more failure when failed. The run in progress stays
+	// resumable.
+	Release(ctx context.Context, claim Claim, delay time.Duration, failed bool) error
+	// Leftovers returns up to limit identifiers of the entries a removed
+	// source left.
+	Leftovers(ctx context.Context, claim Claim, limit int) ([]string, error)
+	// Forget deletes entries a removed source left.
+	Forget(ctx context.Context, claim Claim, entryIDs []string) error
+	// Close ends the cleanup of a removed source and drops its schedule.
+	Close(ctx context.Context, claim Claim) error
+	// Prune deletes the ended runs that ended before endedBefore.
+	Prune(ctx context.Context, endedBefore time.Time) (int, error)
+}
+
+// Triggers makes a source due at once.
+type Triggers interface {
+	// Trigger makes the source of the scope due now, and its next run
+	// manual. A source of another scope is domain.ErrNotFound, and a deleted
+	// owner domain.ErrOwnerDeleted.
+	Trigger(ctx context.Context, scope domain.Scope, sourceID string) error
+}
+
+// Catalog reads the entries a page already knows.
+type Catalog interface {
+	Lookup(ctx context.Context, scope domain.Scope, sourceID string, providerIDs []string) (map[string]catalog.Entry, error)
+}
+
+// Credentials loads the sealed credential of a source.
+type Credentials interface {
+	LoadCredential(ctx context.Context, scope domain.Scope, id string) (credential.Sealed, error)
+}
+
+// Index deletes the index content of a catalog entry, in the scope of its
+// organization. Deleting absent content succeeds.
+type Index interface {
+	Delete(ctx context.Context, scope domain.Scope, entryID string) error
+}

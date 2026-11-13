@@ -581,3 +581,67 @@ func TestProductionRejectsDirectProviders(t *testing.T) {
 		t.Fatalf("error=%v", err)
 	}
 }
+
+func TestSyncSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.SyncInterval != time.Hour || cfg.SyncConcurrency != 4 || cfg.SyncTenantConcurrency != 2 ||
+		cfg.SyncLease != 5*time.Minute || cfg.SyncMaxBackoff != 6*time.Hour || cfg.SyncRunRetention != 720*time.Hour {
+		t.Fatalf("sync defaults = %v %d %d %v %v %v", cfg.SyncInterval, cfg.SyncConcurrency, cfg.SyncTenantConcurrency, cfg.SyncLease, cfg.SyncMaxBackoff, cfg.SyncRunRetention)
+	}
+	bounds := []struct{ variable, low, high string }{
+		{"SYNC_INTERVAL", "5m", "24h"},
+		{"SYNC_CONCURRENCY", "2", "64"},
+		{"SYNC_LEASE", "1m", "30m"},
+		{"SYNC_MAX_BACKOFF", "1m", "24h"},
+		{"SYNC_RUN_RETENTION", "1h", "87600h"},
+	}
+	for _, tc := range bounds {
+		for _, value := range []string{tc.low, tc.high} {
+			t.Setenv(Prefix+tc.variable, value)
+			if _, err := Load(); err != nil {
+				t.Errorf("%s=%s: Load() error = %v, want the bound accepted", tc.variable, value, err)
+			}
+		}
+		t.Setenv(Prefix+tc.variable, tc.high)
+	}
+	t.Setenv(Prefix+"SYNC_TENANT_CONCURRENCY", "64")
+	if _, err := Load(); err != nil {
+		t.Errorf("tenant concurrency equal to concurrency: Load() error = %v", err)
+	}
+	for _, tc := range []struct{ variable, value, want string }{
+		{"SYNC_INTERVAL", "4m59s", "sync interval"},
+		{"SYNC_INTERVAL", "24h1s", "sync interval"},
+		{"SYNC_CONCURRENCY", "0", "sync concurrency"},
+		{"SYNC_CONCURRENCY", "65", "sync concurrency"},
+		{"SYNC_TENANT_CONCURRENCY", "0", "sync tenant concurrency"},
+		{"SYNC_LEASE", "59s", "sync lease"},
+		{"SYNC_LEASE", "30m1s", "sync lease"},
+		{"SYNC_MAX_BACKOFF", "59s", "sync max backoff"},
+		{"SYNC_MAX_BACKOFF", "24h1s", "sync max backoff"},
+		{"SYNC_RUN_RETENTION", "59m", "sync run retention"},
+		{"SYNC_RUN_RETENTION", "87601h", "sync run retention"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
+			t.Setenv(Prefix+tc.variable, tc.value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Load() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	t.Setenv(Prefix+"SYNC_CONCURRENCY", "4")
+	t.Setenv(Prefix+"SYNC_TENANT_CONCURRENCY", "5")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "sync tenant concurrency") {
+		t.Errorf("tenant concurrency above concurrency: Load() error = %v", err)
+	}
+	t.Setenv(Prefix+"SYNC_TENANT_CONCURRENCY", "2")
+	t.Setenv(Prefix+"SOURCE_TEST_TIMEOUT", "20s")
+	t.Setenv(Prefix+"SOURCE_DIAL_TIMEOUT", "20s")
+	t.Setenv(Prefix+"SYNC_LEASE", "1m")
+	if _, err := Load(); err != nil {
+		t.Errorf("lease longer than the dial timeout: Load() error = %v", err)
+	}
+}

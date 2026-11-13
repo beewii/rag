@@ -191,6 +191,11 @@ func (s *SourceStore) Create(ctx context.Context, scope domain.Scope, actor doma
 			return err
 		}
 		item = created
+		// A new source is due at once.
+		if _, err := tx.Exec(ctx, `INSERT INTO source_schedules (source_id, tenant_id, organization_id) VALUES ($1, $2, $3)`,
+			item.ID, scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
 		return recordSource(ctx, tx, scope, actor, item, domain.EventCreated)
 	})
 	if err != nil {
@@ -263,6 +268,9 @@ func (s *SourceStore) Update(ctx context.Context, scope domain.Scope, actor doma
 	return item, nil
 }
 
+// Delete removes a source, its credential and its runs, and turns its
+// schedule into the cleanup of the catalog entries it leaves, in one
+// transaction. Taking the lease back fences a worker still synchronizing it.
 func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
 	return s.writeSource(ctx, scope, "delete source", func(tx pgx.Tx) error {
 		deleted, err := scanSource(tx.QueryRow(ctx, `DELETE FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 RETURNING `+sourceColumns,
@@ -271,6 +279,17 @@ func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor doma
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO source_schedules (source_id, tenant_id, organization_id, removed_at) VALUES ($1, $2, $3, now())
+			ON CONFLICT (source_id) DO UPDATE SET next_due_at = now(), manual = false, failures = 0,
+				lease_token = NULL, lease_expires_at = NULL, removed_at = now()`,
+			id, scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM source_runs WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3`,
+			scope.TenantID(), scope.OrganizationID(), id); err != nil {
 			return err
 		}
 		return recordSource(ctx, tx, scope, actor, deleted, domain.EventDeleted)

@@ -95,6 +95,9 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 	if errors.Is(err, errListing) {
 		return domain.Page{}, fmt.Errorf("s3 discover: %w", err)
 	}
+	if cursor != "" && refusedToken(err) {
+		return domain.Page{}, fmt.Errorf("s3 discover: %w", domain.ErrCursorRefused)
+	}
 	if err != nil {
 		return domain.Page{}, failure("discover", err)
 	}

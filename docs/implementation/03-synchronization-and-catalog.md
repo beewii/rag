@@ -159,19 +159,29 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
 | `RAG_SYNC_MAX_BACKOFF` | `6h` | 1 minute to 24 hours |
 | `RAG_SYNC_RUN_RETENTION` | `720h` | 1 hour to 10 years |
 
-These variables do not exist yet: #22 adds them with these defaults and
-rules.
+- A run asks for 100 items per page, and one page of discovery lasts at
+  most half the lease, so that a page commits, and renews the lease, before
+  it expires.
+- A manual trigger during a run starts no second run: the source is due again
+  as soon as the run ends, and the next run records the manual trigger.
 
 ### Run model
 
 - A run is one synchronization of one source. It records its source, tenant
   and organization, its trigger (`scheduled` or `manual`), its state
-  (`queued`, `running`, `succeeded`, `failed`, `cancelled`), its start, end
+  (`running`, `succeeded`, `failed`, `cancelled`), its start, end
   and heartbeat times, its counters (items seen, new, changed, unchanged,
   newly missed, which counts the entries this run marked missed for the
   first time, and removed), and, when it failed, a classified reason in the style of
   the connection test outcome. It never records a provider message or a
-  credential.
+  credential. A run is created running when a worker claims its source,
+  so a due source has no run until then; a run that ends for an inactive
+  source is cancelled. The reasons are the failure classes of a connection test,
+  `credential_missing` for a source without a credential, and
+  `credential_unavailable` for a credential no configured key opens.
+- Until change detection (#23), a page writes a new item as `new` and keeps
+  the content state of a known one, and a run counts the items seen and the
+  new ones only.
 - While a run is in progress, it keeps the cursor of its last committed page,
   so that it can resume. A cursor is opaque but can hold a path, as the SMB
   cursor does: it is document-derived data, cleared when the run ends, never
@@ -181,7 +191,10 @@ rules.
   idempotent page by page.
 - A run whose worker stops, or whose lease expires, resumes from its last
   committed cursor. A cursor the provider refuses restarts the discovery from
-  the first page; that run counts as reliable only if it then completes.
+  the first page; that run counts as reliable only if it then completes. A
+  source edited during its run restarts the same way, within the same run,
+  since its cursor may describe another location. Both restarts reset the
+  counters.
 - A run that ends, whatever its outcome, does not resume: a failed source
   gets a new run after its backoff, which starts from the first page.
 - Run history is kept `RAG_SYNC_RUN_RETENTION`, 30 days by default, and pruned
@@ -212,12 +225,12 @@ rules.
 
 ### Source removal
 
-- Removing a source deletes its row and its credential at once, as epic 2
-  decided, and records a cleanup task for it in the same transaction. The
-  worker claims the task with a lease, deletes the index content of its
-  entries and then the entries, a page at a time, and retries it with backoff
-  until done. Its runs and its schedule row go with it. #22 adds the task,
-  its claim and its retry.
+- Removing a source deletes its row, its credential and its runs at once,
+  and turns its schedule row into a cleanup task in the same transaction,
+  taking back the lease of a worker synchronizing it. The worker claims the
+  task like a due source, deletes the index content of its entries and then
+  the entries, a page at a time, retries it with backoff until done, then
+  deletes the schedule row.
 - A tenant or organization purge removes its catalog, runs, schedule rows and
   cleanup tasks through `purge_product_resources`, and its index content
   through `purge_index_resources`.

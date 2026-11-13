@@ -29,6 +29,9 @@
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.
+// A fourth loop synchronizes sources as rag_app, in both modes: it shares the
+// connectors and the credential keyring with serve, and deletes the index
+// content of removed sources through the tenant indexes.
 // serve composes the sources use cases: the S3 and SMB connectors over the
 // network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
 // a key is configured, and the source store, before any listener starts.

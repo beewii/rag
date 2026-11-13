@@ -1,0 +1,484 @@
+package persistence
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/beewii/rag/internal/core/sources/catalog"
+	"github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/synchronization"
+	tenancy "github.com/beewii/rag/internal/core/tenancy/domain"
+)
+
+// SynchronizationStore persists the schedule of sources and their runs. The
+// claim reads the schedule across tenants, without row-level security; every
+// other write runs under the tenant context with the lifecycle write barrier,
+// and checks the lease of its claim on the schedule row.
+//
+// Lock order, shared with SourceStore.Delete: the lifecycle barrier, the
+// source row, the schedule row, then the runs and the catalog entries.
+type SynchronizationStore struct{ pool *pgxpool.Pool }
+
+var (
+	_ synchronization.Store    = (*SynchronizationStore)(nil)
+	_ synchronization.Triggers = (*SynchronizationStore)(nil)
+)
+
+func NewSynchronizationStore(pool *pgxpool.Pool) *SynchronizationStore {
+	return &SynchronizationStore{pool: pool}
+}
+
+// claimAttempts bounds the tenants a claim skips because a concurrent claim
+// filled their cap after the candidate was chosen.
+const claimAttempts = 8
+
+func synchronizationError(err error, operation string) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, tenancy.ErrDeleted):
+		return domain.ErrOwnerDeleted
+	case errors.Is(err, tenancy.ErrNotFound):
+		return domain.ErrNotFound
+	case errors.Is(err, synchronization.ErrLeaseLost), errors.Is(err, synchronization.ErrInactive),
+		errors.Is(err, synchronization.ErrSourceChanged), errors.Is(err, synchronization.ErrNothingDue),
+		errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrOwnerDeleted), errors.Is(err, catalog.ErrInvalidEntry):
+		return err
+	default:
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+}
+
+// Claim leases the source due the longest. The candidate query skips the
+// tenants at their cap; the count is then taken again under an advisory lock
+// on the tenant, which every claim takes, so that concurrent claims of one
+// tenant across processes never exceed it. A claim holds one such lock at a
+// time.
+func (s *SynchronizationStore) Claim(ctx context.Context, lease time.Duration, tenantLimit int) (synchronization.Claim, error) {
+	if lease <= 0 || tenantLimit < 1 {
+		return synchronization.Claim{}, errors.New("claim needs a positive lease and tenant limit")
+	}
+	excluded := []string{}
+	for range claimAttempts {
+		claim, full, err := s.claim(ctx, lease, tenantLimit, excluded)
+		if err != nil || full == "" {
+			return claim, synchronizationError(err, "claim source")
+		}
+		excluded = append(excluded, full)
+	}
+	return synchronization.Claim{}, synchronization.ErrNothingDue
+}
+
+// claim returns the tenant of its candidate when that tenant is at its cap.
+func (s *SynchronizationStore) claim(ctx context.Context, lease time.Duration, tenantLimit int, excluded []string) (synchronization.Claim, string, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var sourceID, tenantID string
+	err = tx.QueryRow(ctx, `
+		SELECT s.source_id, s.tenant_id FROM source_schedules s
+		WHERE s.next_due_at <= now() AND (s.lease_expires_at IS NULL OR s.lease_expires_at <= now())
+		  AND NOT (s.tenant_id = ANY($2::uuid[]))
+		  AND (SELECT count(*) FROM source_schedules l WHERE l.tenant_id = s.tenant_id AND l.lease_expires_at > now()) < $1
+		ORDER BY s.next_due_at
+		LIMIT 1
+		FOR UPDATE OF s SKIP LOCKED`, tenantLimit, excluded).Scan(&sourceID, &tenantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return synchronization.Claim{}, "", synchronization.ErrNothingDue
+	}
+	if err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('rag.source_schedules.' || $1::text, 0))`, tenantID); err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	var leased int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM source_schedules WHERE tenant_id = $1 AND lease_expires_at > clock_timestamp()`, tenantID).Scan(&leased); err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	if leased >= tenantLimit {
+		return synchronization.Claim{}, tenantID, nil
+	}
+	claim := synchronization.Claim{SourceID: sourceID, Lease: lease}
+	var organizationID string
+	err = tx.QueryRow(ctx, `
+		UPDATE source_schedules SET lease_token = gen_random_uuid(), lease_expires_at = clock_timestamp() + make_interval(secs => $2)
+		WHERE source_id = $1
+		RETURNING lease_token, organization_id, failures, removed_at IS NOT NULL`, sourceID, lease.Seconds()).
+		Scan(&claim.Token, &organizationID, &claim.Failures, &claim.Removed)
+	if err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	if claim.Scope, err = domain.NewScope(tenantID, organizationID); err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return synchronization.Claim{}, "", err
+	}
+	return claim, "", nil
+}
+
+// fence locks the schedule row of a claim and refuses a lease that is no
+// longer its own. It returns whether a manual trigger is pending.
+func fence(ctx context.Context, tx pgx.Tx, claim synchronization.Claim) (bool, error) {
+	var mine, manual bool
+	err := tx.QueryRow(ctx, `
+		SELECT lease_token IS NOT DISTINCT FROM $2::uuid AND lease_expires_at > clock_timestamp() AND (removed_at IS NOT NULL) = $5, manual
+		FROM source_schedules WHERE source_id = $1 AND tenant_id = $3 AND organization_id = $4
+		FOR UPDATE`, claim.SourceID, claim.Token, claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.Removed).Scan(&mine, &manual)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !mine) {
+		return false, synchronization.ErrLeaseLost
+	}
+	return manual, err
+}
+
+func renew(ctx context.Context, tx pgx.Tx, claim synchronization.Claim) error {
+	_, err := tx.Exec(ctx, `UPDATE source_schedules SET lease_expires_at = clock_timestamp() + make_interval(secs => $2) WHERE source_id = $1`,
+		claim.SourceID, claim.Lease.Seconds())
+	return err
+}
+
+// write runs a write of a claim under its tenant, with the lifecycle barrier,
+// after refusing a deleted owner.
+func (s *SynchronizationStore) write(ctx context.Context, claim synchronization.Claim, operation string, write func(pgx.Tx) error) error {
+	err := withTenant(ctx, s.pool, claim.Scope.TenantID(), func(tx pgx.Tx) error {
+		if err := RequireLiveResource(ctx, tx, "organization", claim.Scope.TenantID(), claim.Scope.OrganizationID()); err != nil {
+			return err
+		}
+		return write(tx)
+	})
+	return synchronizationError(err, operation)
+}
+
+// activeSource locks the source row of a claim FOR KEY SHARE, as a catalog
+// write does, and reports whether it is synchronized: the source is enabled
+// and neither its tenant nor its organization is suspended.
+func activeSource(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourceID string) (domain.Source, bool, error) {
+	item, err := scanSource(tx.QueryRow(ctx, `SELECT `+sourceColumns+` FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR KEY SHARE`,
+		scope.TenantID(), scope.OrganizationID(), sourceID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Source{}, false, domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.Source{}, false, err
+	}
+	var live bool
+	err = tx.QueryRow(ctx, `
+		SELECT t.disabled_at IS NULL AND o.disabled_at IS NULL
+		FROM tenants t JOIN organizations o ON o.tenant_id = t.id
+		WHERE t.id = $1 AND o.id = $2`, scope.TenantID(), scope.OrganizationID()).Scan(&live)
+	if err != nil {
+		return domain.Source{}, false, err
+	}
+	return item, live && item.State == domain.StateActive, nil
+}
+
+func (s *SynchronizationStore) Begin(ctx context.Context, claim synchronization.Claim, interval time.Duration) (synchronization.Start, error) {
+	var (
+		start    synchronization.Start
+		inactive bool
+	)
+	err := s.write(ctx, claim, "begin synchronization run", func(tx pgx.Tx) error {
+		source, active, err := activeSource(ctx, tx, claim.Scope, claim.SourceID)
+		if err != nil {
+			return err
+		}
+		manual, err := fence(ctx, tx, claim)
+		if err != nil {
+			return err
+		}
+		run := &start.Run
+		var version time.Time
+		err = tx.QueryRow(ctx, `
+			SELECT id, trigger, COALESCE(cursor, ''), source_version, items_seen, items_new, items_changed, items_unchanged, items_newly_missed, items_removed
+			FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND state = 'running'
+			FOR UPDATE`, claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID).
+			Scan(&run.ID, &run.Trigger, &run.Cursor, &version, &run.Counters.Seen, &run.Counters.New, &run.Counters.Changed,
+				&run.Counters.Unchanged, &run.Counters.NewlyMissed, &run.Counters.Removed)
+		resumed := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if !active {
+			inactive = true
+			if resumed {
+				if _, err := tx.Exec(ctx, `UPDATE source_runs SET state = 'cancelled', cursor = NULL, ended_at = now(), heartbeat_at = now() WHERE id = $1`, run.ID); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, `
+				UPDATE source_schedules SET lease_token = NULL, lease_expires_at = NULL, next_due_at = now() + make_interval(secs => $2)
+				WHERE source_id = $1`, claim.SourceID, interval.Seconds())
+			return err
+		}
+		switch {
+		case resumed && !version.Equal(source.UpdatedAt):
+			// The source changed while the run walked it: the discovery
+			// restarts with the new configuration.
+			run.Cursor, run.Counters = "", synchronization.Counters{}
+			if _, err := tx.Exec(ctx, `
+				UPDATE source_runs SET cursor = NULL, source_version = $2, items_seen = 0, items_new = 0, items_changed = 0,
+					items_unchanged = 0, items_newly_missed = 0, items_removed = 0
+				WHERE id = $1`, run.ID, source.UpdatedAt); err != nil {
+				return err
+			}
+		case !resumed:
+			*run = synchronization.Run{Trigger: synchronization.TriggerScheduled}
+			if manual {
+				run.Trigger = synchronization.TriggerManual
+			}
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO source_runs (tenant_id, organization_id, source_id, trigger, state, source_version)
+				VALUES ($1, $2, $3, $4, 'running', $5) RETURNING id`,
+				claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, string(run.Trigger), source.UpdatedAt).Scan(&run.ID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE source_schedules SET manual = false WHERE source_id = $1`, claim.SourceID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE source_runs SET heartbeat_at = now() WHERE id = $1`, run.ID); err != nil {
+			return err
+		}
+		start.Source = source
+		return renew(ctx, tx, claim)
+	})
+	if err != nil {
+		return synchronization.Start{}, err
+	}
+	if inactive {
+		return synchronization.Start{}, synchronization.ErrInactive
+	}
+	return start, nil
+}
+
+func (s *SynchronizationStore) Commit(ctx context.Context, claim synchronization.Claim, page synchronization.Page) error {
+	if len(page.Entries) > 0 {
+		if err := catalog.ValidatePage(page.Entries); err != nil {
+			return err
+		}
+	}
+	if len(page.Next) > synchronization.MaxCursorBytes {
+		return errors.New("commit synchronization page: the cursor is too long")
+	}
+	return s.write(ctx, claim, "commit synchronization page", func(tx pgx.Tx) error {
+		source, active, err := activeSource(ctx, tx, claim.Scope, claim.SourceID)
+		if err != nil {
+			return err
+		}
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		if !active {
+			return synchronization.ErrInactive
+		}
+		if !source.UpdatedAt.Equal(page.SourceVersion) {
+			return synchronization.ErrSourceChanged
+		}
+		c := page.Counters
+		tag, err := tx.Exec(ctx, `
+			UPDATE source_runs SET cursor = NULLIF($5, ''), heartbeat_at = now(),
+				items_seen = items_seen + $6, items_new = items_new + $7, items_changed = items_changed + $8,
+				items_unchanged = items_unchanged + $9, items_newly_missed = items_newly_missed + $10, items_removed = items_removed + $11
+			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running'`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, page.RunID, page.Next,
+			c.Seen, c.New, c.Changed, c.Unchanged, c.NewlyMissed, c.Removed)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return synchronization.ErrLeaseLost
+		}
+		if len(page.Entries) > 0 {
+			if _, err := recordCatalogPage(ctx, tx, claim.Scope, claim.SourceID, page.RunID, page.Entries); err != nil {
+				return err
+			}
+		}
+		return renew(ctx, tx, claim)
+	})
+}
+
+func (s *SynchronizationStore) Restart(ctx context.Context, claim synchronization.Claim, runID string) error {
+	return s.write(ctx, claim, "restart synchronization run", func(tx pgx.Tx) error {
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE source_runs SET cursor = NULL, heartbeat_at = now(), items_seen = 0, items_new = 0, items_changed = 0,
+				items_unchanged = 0, items_newly_missed = 0, items_removed = 0
+			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running'`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, runID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return synchronization.ErrLeaseLost
+		}
+		return renew(ctx, tx, claim)
+	})
+}
+
+func (s *SynchronizationStore) Finish(ctx context.Context, claim synchronization.Claim, end synchronization.End) error {
+	failed := end.State == synchronization.StateFailed
+	switch {
+	case end.State != synchronization.StateSucceeded && !failed:
+		return errors.New("finish synchronization run: a run ends succeeded or failed")
+	case failed != (end.Reason != ""):
+		return errors.New("finish synchronization run: a failed run, and only a failed run, has a reason")
+	}
+	return s.write(ctx, claim, "finish synchronization run", func(tx pgx.Tx) error {
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE source_runs SET state = $5, reason = NULLIF($6, ''), cursor = NULL, ended_at = now(), heartbeat_at = now()
+			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running'`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, end.RunID, string(end.State), string(end.Reason))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return synchronization.ErrLeaseLost
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE source_schedules SET lease_token = NULL, lease_expires_at = NULL,
+				failures = CASE WHEN $2 THEN failures + 1 ELSE 0 END,
+				next_due_at = CASE WHEN manual THEN now() ELSE now() + make_interval(secs => $3) END
+			WHERE source_id = $1`, claim.SourceID, failed, end.Delay.Seconds())
+		return err
+	})
+}
+
+// Release needs no tenant context: it writes the schedule row only, which
+// also lets it give back the lease of a deleted owner.
+func (s *SynchronizationStore) Release(ctx context.Context, claim synchronization.Claim, delay time.Duration, failed bool) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE source_schedules SET lease_token = NULL, lease_expires_at = NULL,
+			failures = failures + CASE WHEN $3 THEN 1 ELSE 0 END,
+			next_due_at = CASE WHEN manual THEN now() ELSE now() + make_interval(secs => $4) END
+		WHERE source_id = $1 AND lease_token = $2`, claim.SourceID, claim.Token, failed, delay.Seconds())
+	if err != nil {
+		return fmt.Errorf("release synchronization lease: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return synchronization.ErrLeaseLost
+	}
+	return nil
+}
+
+// Leftovers reads the entries of a removed source. CatalogStore refuses
+// them, since it requires the source: the cleanup is their only reader.
+func (s *SynchronizationStore) Leftovers(ctx context.Context, claim synchronization.Claim, limit int) ([]string, error) {
+	var ids []string
+	err := s.write(ctx, claim, "read source leftovers", func(tx pgx.Tx) error {
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 ORDER BY id LIMIT $4`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, limit)
+		if err != nil {
+			return err
+		}
+		if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		return renew(ctx, tx, claim)
+	})
+	return ids, err
+}
+
+func (s *SynchronizationStore) Forget(ctx context.Context, claim synchronization.Claim, entryIDs []string) error {
+	return s.write(ctx, claim, "delete source leftovers", func(tx pgx.Tx) error {
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = ANY($4::uuid[])`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, entryIDs); err != nil {
+			return err
+		}
+		return renew(ctx, tx, claim)
+	})
+}
+
+func (s *SynchronizationStore) Close(ctx context.Context, claim synchronization.Claim) error {
+	return s.write(ctx, claim, "close source cleanup", func(tx pgx.Tx) error {
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		var left bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3)`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID).Scan(&left); err != nil {
+			return err
+		}
+		if left {
+			return errors.New("entries are left")
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM source_schedules WHERE source_id = $1`, claim.SourceID)
+		return err
+	})
+}
+
+// pruneBatch bounds the runs one prune statement deletes.
+const pruneBatch = 1000
+
+// Prune deletes the ended runs of each tenant that holds a schedule, one
+// bounded batch per transaction. A source that has runs has a schedule: its
+// removal deletes both.
+func (s *SynchronizationStore) Prune(ctx context.Context, endedBefore time.Time) (int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT tenant_id FROM source_schedules`)
+	if err != nil {
+		return 0, fmt.Errorf("list synchronized tenants: %w", err)
+	}
+	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, fmt.Errorf("list synchronized tenants: %w", err)
+	}
+	total := 0
+	for _, tenantID := range tenants {
+		for {
+			var deleted int64
+			err := withTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+				tag, err := tx.Exec(ctx, `
+					DELETE FROM source_runs WHERE id IN (
+						SELECT id FROM source_runs WHERE tenant_id = $1 AND ended_at < $2 ORDER BY ended_at LIMIT $3)`,
+					tenantID, endedBefore, pruneBatch)
+				deleted = tag.RowsAffected()
+				return err
+			})
+			if err != nil {
+				return total, fmt.Errorf("prune synchronization runs: %w", err)
+			}
+			total += int(deleted)
+			if deleted < pruneBatch {
+				break
+			}
+		}
+	}
+	return total, nil
+}
+
+// Trigger makes a source due now. It locks the source row as a catalog write
+// does, so that a trigger never lands after a removal.
+func (s *SynchronizationStore) Trigger(ctx context.Context, scope domain.Scope, sourceID string) error {
+	err := withTenant(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+		if err := RequireLiveResource(ctx, tx, "organization", scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
+		if err := lockCatalogSource(ctx, tx, scope, sourceID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO source_schedules (source_id, tenant_id, organization_id, manual) VALUES ($1, $2, $3, true)
+			ON CONFLICT (source_id) DO UPDATE SET manual = true, next_due_at = now()`,
+			sourceID, scope.TenantID(), scope.OrganizationID())
+		return err
+	})
+	return synchronizationError(err, "trigger synchronization")
+}

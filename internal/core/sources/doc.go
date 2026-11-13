@@ -29,6 +29,8 @@
 // The catalog package holds the document catalog of a source: the metadata
 // of each document its discovery reports, never the content, and the content
 // state later epics read. Its store, in port/driven, locks the source row on
-// every write so that no entry lands after a removal. See
+// every write so that no entry lands after a removal. The synchronization
+// package is the worker that keeps it up to date, page by page and resumable,
+// and cleans up the catalog of removed sources. See
 // docs/implementation/03-synchronization-and-catalog.md.
 package sources
