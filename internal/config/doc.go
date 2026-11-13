@@ -26,6 +26,10 @@
 // ByteSize (plain bytes, KiB, MiB or GiB); ExtractionMaxExpanded, 256 MiB,
 // from ExtractionMaxBytes to 4 GiB; ExtractionTimeout, 10 minutes, from 1
 // minute to 1 hour; ExtractionConcurrency, 4, from 1 to 64.
+// OCRModels, empty by default, is the absolute path of the indecis-ocr
+// models; OCRMaxPages, 500, from 1 to 5000; OCRMaxPixels, 40 million, from 1
+// to 200 million; OCRConcurrency, 2 or ExtractionConcurrency when lower if
+// left unset or empty, from 1 to ExtractionConcurrency.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate

@@ -186,6 +186,7 @@ internal/adapter/driven/netguard/             network policy and guarded dialer 
 internal/adapter/driven/s3/                   S3-compatible object storage connector
 internal/adapter/driven/smb/                  SMB file share connector
 internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT extractors, in pure Go
+internal/adapter/driven/indecisocr/           PDF and image extraction with indecis-ocr and pdftoppm
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -229,9 +230,10 @@ discoveries omit it.
 a document from its connector, in memory and within bounds, routes it to the
 extractor of its format, records the outcome on the catalog entry, and
 returns the text without storing it. `internal/adapter/driven/extractors`
-extracts plain text, Markdown, CSV, DOCX and ODT; PDF and images, through
-OCR, and the caller of the step, the processing of epic 5, come next; nothing
-calls it yet.
+extracts plain text, Markdown, CSV, DOCX and ODT, and
+`internal/adapter/driven/indecisocr` PDF files, from their text layer or by
+OCR, and PNG and JPEG images; the caller of the step, the processing of epic
+5, comes next, so nothing calls it yet.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -526,6 +528,10 @@ Important variables:
 | `RAG_EXTRACTION_MAX_EXPANDED` | `256MiB`; `RAG_EXTRACTION_MAX_BYTES` to 4 GiB a document may expand to |
 | `RAG_EXTRACTION_TIMEOUT` | `10m`; 1 minute to 1 hour for one document |
 | `RAG_EXTRACTION_CONCURRENCY` | `4`; 1 to 64 documents extracted at once by one worker |
+| `RAG_OCR_MODELS` | empty (OCR unavailable); absolute path of the indecis-ocr models |
+| `RAG_OCR_MAX_PAGES` | `500`; 1 to 5000 pages of one PDF |
+| `RAG_OCR_MAX_PIXELS` | `40000000`; 1 to 200 million pixels of one image or rendered page |
+| `RAG_OCR_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` documents read by OCR at once |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |
@@ -536,6 +542,37 @@ The `RAG_EXTRACTION_*` settings take effect with the processing of epic 5
 (#33), which calls the extraction step. A worker needs up to
 `RAG_EXTRACTION_CONCURRENCY` times the bytes and the expansion of one document
 for it; see [transient processing](docs/implementation/04-extraction.md#transient-processing).
+
+OCR reads the models of an indecis-ocr release, which RAG does not ship.
+Download them with an account that reads `beewii/indecis-ocr`, check them,
+and set `RAG_OCR_MODELS`:
+
+```sh
+mkdir -p /srv/indecis-ocr && cd /srv/indecis-ocr
+gh release download v0.1.0 -R beewii/indecis-ocr -p 'indecis-ocr-models-v0.1.0.tar.gz' -p lm.bin -p SHA256SUMS
+sha256sum -c SHA256SUMS && tar xzf indecis-ocr-models-v0.1.0.tar.gz
+```
+
+`indecis-ocr` is a private Go module. The Makefile fetches it over SSH, with
+your key, and never through the public proxy (`GOPRIVATE`); `make
+docker-build` passes your SSH agent to the build, or a key with
+`DOCKER_SSH=default=$HOME/.ssh/id_ed25519`. CI reads it with the
+`INDECIS_OCR_SSH_KEY` deploy key, read-only; Dependabot pull requests need
+the same secret among the Dependabot secrets:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C 'rag CI, read-only' -f /tmp/indecis-ocr-ci
+gh repo deploy-key add /tmp/indecis-ocr-ci.pub -R beewii/indecis-ocr --title 'rag CI (read-only)'
+gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag < /tmp/indecis-ocr-ci
+gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag --app dependabot < /tmp/indecis-ocr-ci
+rm /tmp/indecis-ocr-ci /tmp/indecis-ocr-ci.pub
+```
+
+The OCR tests that need the models run
+when `RAG_TEST_OCR_MODELS` names their directory, with `pdftoppm` and
+`pdfinfo` installed. In CI, set the repository variable `RAG_TEST_OCR_MODELS`
+to a directory of the self-hosted runner that holds the checked models, and
+the Checks job runs them; left empty, they are skipped.
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for

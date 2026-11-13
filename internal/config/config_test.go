@@ -702,3 +702,51 @@ func TestExtractionSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestOCRSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.OCRModels != "" || cfg.OCRMaxPages != 500 || cfg.OCRMaxPixels != 40_000_000 || cfg.OCRConcurrency != 2 {
+		t.Fatalf("OCR defaults = %q %d %d %d", cfg.OCRModels, cfg.OCRMaxPages, cfg.OCRMaxPixels, cfg.OCRConcurrency)
+	}
+	// Left unset, the OCR concurrency follows a lower extraction concurrency.
+	t.Setenv(Prefix+"EXTRACTION_CONCURRENCY", "1")
+	if cfg, err := Load(); err != nil || cfg.OCRConcurrency != 1 {
+		t.Fatalf("extraction concurrency 1 alone = %d, %v", cfg.OCRConcurrency, err)
+	}
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "")
+	if cfg, err := Load(); err != nil || cfg.OCRConcurrency != 1 {
+		t.Fatalf("an empty OCR concurrency = %d, %v", cfg.OCRConcurrency, err)
+	}
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "2")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OCR concurrency") {
+		t.Fatalf("an explicit OCR concurrency above the extraction one = %v", err)
+	}
+	t.Setenv(Prefix+"EXTRACTION_CONCURRENCY", "4")
+	t.Setenv(Prefix+"OCR_MODELS", "/srv/ocr-models")
+	t.Setenv(Prefix+"OCR_MAX_PAGES", "5000")
+	t.Setenv(Prefix+"OCR_MAX_PIXELS", "200000000")
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "4")
+	if _, err := Load(); err != nil {
+		t.Fatalf("upper bounds refused: %v", err)
+	}
+	for _, tc := range []struct{ variable, value, want string }{
+		{"OCR_MODELS", "models", "OCR models"},
+		{"OCR_MAX_PAGES", "0", "OCR max pages"},
+		{"OCR_MAX_PAGES", "5001", "OCR max pages"},
+		{"OCR_MAX_PIXELS", "0", "OCR max pixels"},
+		{"OCR_MAX_PIXELS", "200000001", "OCR max pixels"},
+		{"OCR_CONCURRENCY", "0", "OCR concurrency"},
+		{"OCR_CONCURRENCY", "5", "OCR concurrency"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
+			t.Setenv(Prefix+tc.variable, tc.value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Load() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

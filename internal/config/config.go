@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -103,6 +105,13 @@ type Config struct {
 	ExtractionMaxExpanded ByteSize      `env:"EXTRACTION_MAX_EXPANDED" envDefault:"256MiB"`
 	ExtractionTimeout     time.Duration `env:"EXTRACTION_TIMEOUT" envDefault:"10m"`
 	ExtractionConcurrency int           `env:"EXTRACTION_CONCURRENCY" envDefault:"4"`
+	// OCRModels is the directory of the indecis-ocr models: det/ and rec/,
+	// and lm.bin when present. Empty leaves OCR unavailable.
+	OCRModels    string `env:"OCR_MODELS" envDefault:""`
+	OCRMaxPages  int    `env:"OCR_MAX_PAGES" envDefault:"500"`
+	OCRMaxPixels int    `env:"OCR_MAX_PIXELS" envDefault:"40000000"`
+	// OCRConcurrency left unset is 2, or ExtractionConcurrency when lower.
+	OCRConcurrency int `env:"OCR_CONCURRENCY"`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -255,6 +264,9 @@ func Load() (Config, error) {
 	var cfg Config
 	if err := env.ParseWithOptions(&cfg, env.Options{Prefix: Prefix}); err != nil {
 		return Config{}, fmt.Errorf("parse environment: %w", err)
+	}
+	if value, set := os.LookupEnv(Prefix + "OCR_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
+		cfg.OCRConcurrency = min(2, cfg.ExtractionConcurrency)
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -457,6 +469,18 @@ func (c Config) Validate() error {
 	}
 	if c.ExtractionConcurrency < 1 || c.ExtractionConcurrency > 64 {
 		errs = append(errs, errors.New("extraction concurrency must be between 1 and 64"))
+	}
+	if c.OCRModels != "" && (!filepath.IsAbs(c.OCRModels) || strings.ContainsAny(c.OCRModels, "\r\n\x00")) {
+		errs = append(errs, errors.New("OCR models must be an absolute directory path"))
+	}
+	if c.OCRMaxPages < 1 || c.OCRMaxPages > 5000 {
+		errs = append(errs, errors.New("OCR max pages must be between 1 and 5000"))
+	}
+	if c.OCRMaxPixels < 1 || c.OCRMaxPixels > 200_000_000 {
+		errs = append(errs, errors.New("OCR max pixels must be between 1 and 200 million"))
+	}
+	if c.OCRConcurrency < 1 || c.OCRConcurrency > c.ExtractionConcurrency {
+		errs = append(errs, errors.New("OCR concurrency must be between 1 and the extraction concurrency"))
 	}
 
 	if c.ProvisioningRateLimitPerURI <= 0 {
