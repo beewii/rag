@@ -187,8 +187,9 @@
 // source and provider identifier, compared and ordered bytewise, holding
 // metadata only. It has a foreign key on the organization without cascade and
 // none on the source: CatalogStore locks the source row FOR KEY SHARE in every
-// write and refuses an absent source, and every read requires the source, so
-// the entries a removed source leaves wait for its cleanup. SourceStore locks
+// write and refuses an absent source, and every read checks the source in the
+// repeatable-read snapshot it reads the entries from, so the entries a
+// removed source leaves wait for its cleanup. SourceStore locks
 // its rows FOR NO KEY UPDATE, so a source edit never waits for a catalog
 // write while a removal does. A page is one upsert that keeps entry UUIDs,
 // records the run and clears the missed marker, and records no audit fact.

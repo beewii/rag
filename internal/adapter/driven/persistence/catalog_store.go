@@ -173,9 +173,12 @@ func (s *CatalogStore) RecordPage(ctx context.Context, scope domain.Scope, sourc
 }
 
 // readCatalog runs a catalog read once the source is known to exist: the
-// entries of a removed source are left to its cleanup.
+// entries of a removed source are left to its cleanup. One repeatable-read
+// snapshot keeps the check and the read consistent with a concurrent removal
+// or purge.
 func (s *CatalogStore) readCatalog(ctx context.Context, scope domain.Scope, sourceID, operation string, read func(pgx.Tx) error) error {
-	err := withTenantReadOnly(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+	options := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := withTenantTx(ctx, s.pool, options, scope.TenantID(), func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3)`,
 			scope.TenantID(), scope.OrganizationID(), sourceID).Scan(&exists); err != nil {
