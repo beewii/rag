@@ -74,8 +74,18 @@ development-only.
 | S3-compatible (versitygw) | endpoint `http://127.0.0.1:7070`, bucket `documents` | `rag-dev-access` / `rag-dev-secret` |
 | SMB file share (Samba) | server `127.0.0.1`, port `1445`, share `documents` | `rag-dev` / `rag-dev-password` |
 
-Their files live in the `s3_data` and `smb_data` volumes; `docker compose down
--v` resets them to the samples.
+Both start with fictional sample documents, from `scripts/samples/s3` and
+`scripts/samples/smb`: HR files, interviews, minutes, invoices, procedures and
+care protocols, as text, Markdown, CSV, DOCX, ODT, PDF (with a text layer, or
+scanned without one), PNG, JPEG, and a few unsupported formats (DOC, XLSX).
+Several hold personal data, some of special categories (health, union
+membership, political opinions), to exercise extraction and its privacy
+rules; every person, company and identifier in them is invented, emails use
+`example.com` and `example.org`, and phone numbers the ranges reserved for
+fiction. `scripts/samples/generate.py` rebuilds them with LibreOffice, poppler
+and ImageMagick. Their files live in the `s3_data` and `smb_data` volumes:
+each version of the samples is copied once, without replacing a file already
+there, and `docker compose down -v` resets them.
 
 For GitHub development, register exactly
 `http://localhost:8080/oauth/github/callback`. Google uses
