@@ -362,7 +362,7 @@ func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronizat
 	var ids []string
 	err := s.sweepable(ctx, claim, sweep, true, "read removable entries", func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			UPDATE catalog_entries SET content_state = CASE WHEN content_state = 'new' THEN 'new' ELSE 'changed' END
+			UPDATE catalog_entries SET content_state = CASE WHEN content_state = 'new' THEN 'new' ELSE 'changed' END, updated_at = now()
 			WHERE id IN (SELECT id FROM catalog_entries WHERE `+removableEntries+` ORDER BY id LIMIT $5)
 			RETURNING id`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, limit)
