@@ -95,10 +95,11 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
   page with a text layer is still read and a page that needs OCR fails its
   document with the `ocr_unavailable` reason. The language model is used
   when the directory holds it.
-- The library has no release tag yet, and its trained weights are neither
-  versioned nor published. A tagged release with published weights and
-  their license is a prerequisite of #30. Owner: the indecis-ocr
-  maintainers.
+- The library has no release tag yet, its trained weights are neither
+  versioned nor published, and its PDF reader decompresses streams with no
+  budget. A tagged release with published weights and their license, and a
+  decompression budget its callers set, is a prerequisite of #30. Owner:
+  the indecis-ocr maintainers.
 
 ### Transient processing
 
@@ -108,10 +109,27 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
   not the limit. The PDF, DOCX, ODT and image readers need the whole file,
   which is held in memory within that bound; plain text is decoded as it is
   read.
+- What a file expands to is bounded too, each bound checked before the
+  memory it guards is allocated, and exceeded with the `too_large` reason:
+  - DOCX and ODT: only the part that holds the text (`word/document.xml`,
+    `content.xml`) is read, through a decompressing reader that stops at
+    `RAG_EXTRACTION_MAX_EXPANDED` bytes;
+  - PNG and JPEG: the dimensions are read from the header first, and an
+    image of more than `RAG_OCR_MAX_PIXELS` pixels is never decoded;
+  - PDF pages without a text layer are rendered at 200 dpi, scaled down
+    by `pdftoppm` to fit `RAG_OCR_MAX_PIXELS`;
+  - PDF streams are decompressed by the reader of indecis-ocr, which must
+    stop at `RAG_EXTRACTION_MAX_EXPANDED` as well: a decompression budget
+    is part of the release #30 waits for.
 - One document takes at most `RAG_EXTRACTION_TIMEOUT`, and OCR reads at most
   `RAG_OCR_MAX_PAGES` pages of it; more fail it with the `timeout` or
   `too_many_pages` reason. Canceling the processing ends the stream, the
   OCR and the `pdftoppm` subprocess.
+- One worker extracts at most `RAG_EXTRACTION_CONCURRENCY` documents at once,
+  of which at most `RAG_OCR_CONCURRENCY` through OCR. The memory a worker
+  needs for extraction is therefore bounded by its concurrency times the
+  bytes and the expansion of one document, which the operator sizes with
+  the worker.
 - No temporary file is written. An extractor that would need one is a new,
   explicit decision of a later review.
 - The credential of the source is opened for the read only, as for
@@ -120,9 +138,12 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
 | Variable | Default | Rule |
 | --- | --- | --- |
 | `RAG_EXTRACTION_MAX_BYTES` | `64MiB` | 1 MiB to 1 GiB |
+| `RAG_EXTRACTION_MAX_EXPANDED` | `256MiB` | `RAG_EXTRACTION_MAX_BYTES` to 4 GiB |
 | `RAG_EXTRACTION_TIMEOUT` | `10m` | 1 minute to 1 hour |
+| `RAG_EXTRACTION_CONCURRENCY` | `4` | 1 to 64 |
 | `RAG_OCR_MAX_PAGES` | `500` | 1 to 5000 |
-| `RAG_OCR_CONCURRENCY` | `2` | 1 to 64 |
+| `RAG_OCR_MAX_PIXELS` | `40000000` | 1 to 200 million |
+| `RAG_OCR_CONCURRENCY` | `2` | 1 to `RAG_EXTRACTION_CONCURRENCY` |
 | `RAG_OCR_MODELS` | empty (OCR unavailable) | a readable directory |
 
 These variables do not exist yet: #28 and #30 add them with these defaults
@@ -156,7 +177,7 @@ and rules.
 | Topic | Owner |
 | --- | --- |
 | No byte of a document on the RAG server | Product owner, after the MVP |
-| Release of indecis-ocr and its weights | indecis-ocr maintainers, before #30 |
+| Release of indecis-ocr, its weights, and a decompression budget for PDF streams | indecis-ocr maintainers, before #30 |
 | Further formats: DOC, XLSX, PPTX, ODS, ODP, RTF, HTML, TIFF | The review that adds them |
 | Retry policy of failed documents | Epic 5 review (#33) |
 | Handwriting and scripts other than Latin, Greek and Cyrillic | indecis-ocr maintainers |
@@ -165,6 +186,11 @@ and rules.
 
 - The text of a document in a retained format is obtained from a streamed
   read, within the size, time and page bounds (#28, #29, #30).
+- Tests feed each bound a document just under it and one just over it,
+  including a DOCX and an ODT whose text part expands past
+  `RAG_EXTRACTION_MAX_EXPANDED` and an image past `RAG_OCR_MAX_PIXELS`, and
+  check that the refusal happens before the large allocation (#28, #29,
+  #30).
 - No source file and no extracted text remain on any storage after a
   successful, a failed or an interrupted processing (#28).
 - A PDF without a text layer, and a PNG or JPEG image, are read by OCR and
