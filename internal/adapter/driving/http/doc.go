@@ -66,6 +66,9 @@
 // and its Synchronize now action sit below it, under the same permission.
 // They show classified run reasons only, and page forward by the UUID of the
 // last row, starting again from the first page when that row is gone.
+// The Catalog screen gives each document its extraction outcome in words:
+// the state, the reason of an unsupported or failed one, and an OCR badge
+// whose meaning a screen reader announces in full; it offers no retry.
 //
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from

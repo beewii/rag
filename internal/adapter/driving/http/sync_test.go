@@ -141,6 +141,40 @@ func TestSyncScreensRenderDocumentAndFragment(t *testing.T) {
 	}
 }
 
+func TestCatalogShowsTheExtractionOfEachDocument(t *testing.T) {
+	sources, sync := newFakeSources(), newFakeSync()
+	base := sync.entries[0]
+	outcomes := []catalog.Extraction{
+		{State: catalog.ExtractionPending},
+		{State: catalog.ExtractionExtracted},
+		{State: catalog.ExtractionExtracted, OCR: true},
+		{State: catalog.ExtractionUnsupported, Reason: catalog.ReasonUnsupportedFormat},
+		{State: catalog.ExtractionFailed, Reason: catalog.ReasonOCRUnavailable},
+	}
+	sync.entries = nil
+	for _, outcome := range outcomes {
+		entry := base
+		entry.Extraction = outcome
+		sync.entries = append(sync.entries, entry)
+	}
+	handler := newSyncTestHandler(tenantdomain.OrganizationRoleAdmin, sources, sync)
+	path := "/o/main/sources/" + httpSourceID + "/catalog"
+	want := []string{"<th", ">Extraction<", ">Pending<", ">Text extracted<", ">Unsupported<", ">Failed<",
+		`<span aria-hidden="true">OCR</span>`, `<span class="sr-only">Text read by OCR</span>`,
+		"This format is not supported.", "The document needs OCR, which this deployment does not provide."}
+	for _, htmx := range []bool{false, true} {
+		body := getSource(t, handler, path, htmx).Body.String()
+		for _, fragment := range want {
+			if !strings.Contains(body, fragment) {
+				t.Errorf("GET %s (htmx=%t) lacks %q", path, htmx, fragment)
+			}
+		}
+		if got := strings.Count(body, "Text read by OCR"); got != 1 {
+			t.Errorf("GET %s (htmx=%t) labels OCR %d times, want once", path, htmx, got)
+		}
+	}
+}
+
 func TestSyncScreensShowTheirEmptyStates(t *testing.T) {
 	sources, sync := newFakeSources(), newFakeSync()
 	sync.entries, sync.runs = nil, nil
