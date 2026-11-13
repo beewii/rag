@@ -247,6 +247,7 @@
   "sync.request": "Synchroniser maintenant",
   "sync.requested": "Synchronisation demandée. Elle démarre dès qu'un worker est libre ; une exécution déjà en cours se termine d'abord.",
   "sync.disabled": "Une source désactivée n'est pas synchronisée. Son catalogue est conservé.",
+  "sync.error.inactive": "Cette source est désactivée, ou son organisation est suspendue : elle ne peut pas être synchronisée.",
   "sync.back": "Retour à %s",
   "sync.pages": "Pages",
   "sync.first_page": "Première page",

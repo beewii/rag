@@ -877,6 +877,21 @@ func TestAManualTriggerMakesASourceDueOnce(t *testing.T) {
 		if row := h.schedule(t, source.ID); row.Manual || row.DueIn < 59*time.Minute {
 			t.Fatalf("a refused trigger changed the schedule: %+v", row)
 		}
+		disabled := h.withCredential(t, h.a1, h.actorA, "Disabled", h.keyring)
+		off := disabled
+		off.State = sources.StateDisabled
+		if _, err := h.store.Update(t.Context(), h.a1, h.actorA, off, disabled.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.owner.Exec(t.Context(), `UPDATE source_schedules SET next_due_at = now() + interval '1 hour' WHERE source_id = $1`, disabled.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := synchronization.RequestRun(t.Context(), store, h.a1, disabled.ID); !errors.Is(err, synchronization.ErrInactive) {
+			t.Fatalf("trigger of a disabled source = %v", err)
+		}
+		if row := h.schedule(t, disabled.ID); row.Manual || row.DueIn < 59*time.Minute {
+			t.Fatalf("a refused trigger of a disabled source changed its schedule: %+v", row)
+		}
 
 		// A trigger during a run starts no second run, and makes the source
 		// due again when the run ends.

@@ -247,6 +247,7 @@
   "sync.request": "Synchronize now",
   "sync.requested": "Synchronization requested. It starts as soon as a worker is free; a run already in progress finishes first.",
   "sync.disabled": "A disabled source is not synchronized. Its catalog is kept.",
+  "sync.error.inactive": "This source is disabled, or its organization is suspended: it cannot be synchronized.",
   "sync.back": "Back to %s",
   "sync.pages": "Pages",
   "sync.first_page": "First page",

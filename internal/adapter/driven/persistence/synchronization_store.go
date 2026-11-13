@@ -604,16 +604,21 @@ func (s *SynchronizationStore) Prune(ctx context.Context, endedBefore time.Time)
 }
 
 // Trigger makes a source due now. It locks the source row as a catalog write
-// does, so that a trigger never lands after a removal.
+// does, so that a trigger never lands after a removal, and refuses a source
+// that is disabled or whose owner is suspended with ErrInactive.
 func (s *SynchronizationStore) Trigger(ctx context.Context, scope domain.Scope, sourceID string) error {
 	err := withTenant(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
 		if err := RequireLiveResource(ctx, tx, "organization", scope.TenantID(), scope.OrganizationID()); err != nil {
 			return err
 		}
-		if err := lockCatalogSource(ctx, tx, scope, sourceID); err != nil {
+		_, active, err := activeSource(ctx, tx, scope, sourceID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `
+		if !active {
+			return synchronization.ErrInactive
+		}
+		_, err = tx.Exec(ctx, `
 			INSERT INTO source_schedules (source_id, tenant_id, organization_id, manual) VALUES ($1, $2, $3, true)
 			ON CONFLICT (source_id) DO UPDATE SET manual = true, next_due_at = now()`,
 			sourceID, scope.TenantID(), scope.OrganizationID())

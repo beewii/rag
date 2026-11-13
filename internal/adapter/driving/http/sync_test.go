@@ -224,6 +224,13 @@ func TestSynchronizeNowRedirectsToTheRuns(t *testing.T) {
 		}
 	}
 
+	// A direct request for a disabled source is refused on its page.
+	sync.err = synchronization.ErrInactive
+	rec = postSource(t, handler, disabled+"/sync", url.Values{})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "it cannot be synchronized") || strings.Contains(rec.Header().Get("Location"), "requested") {
+		t.Fatalf("POST sync of a disabled source status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
 	// A refusal of the console shows on the page of the source.
 	sync.err = sourcedomain.ErrOwnerDeleted
 	rec = postSource(t, handler, item+"/sync", url.Values{})

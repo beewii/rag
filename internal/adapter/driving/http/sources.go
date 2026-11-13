@@ -13,6 +13,7 @@ import (
 
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/synchronization"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -88,6 +89,8 @@ func sourceFailureKey(err error) (int, string, bool) {
 		return http.StatusConflict, "sources.error.credential_unreadable", true
 	case errors.Is(err, sourcedomain.ErrCredentialUnavailable):
 		return http.StatusServiceUnavailable, "sources.error.credential_unavailable", true
+	case errors.Is(err, synchronization.ErrInactive):
+		return http.StatusConflict, "sync.error.inactive", true
 	}
 	return 0, "", false
 }
