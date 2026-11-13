@@ -52,7 +52,9 @@ The work queue that claims the documents to process belongs to epic 5
   from the extension of the path. A generic type (`text/plain`,
   `application/octet-stream`, `binary/octet-stream`), which S3 servers give
   an object stored without one, counts only for a path without an
-  extension. The extractor checks the first bytes
+  extension: a text file with an extension outside the table, such as
+  `.log`, is unsupported even when reported as `text/plain`, the price of
+  never reading a binary file as text. The extractor checks the first bytes
   before reading further. A format outside this table is reported
   unsupported: the entry stays in the catalog with that outcome, and is
   never skipped silently.

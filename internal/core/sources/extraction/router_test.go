@@ -34,6 +34,7 @@ func TestRouterPrefersASpecificContentTypeThenTheExtension(t *testing.T) {
 		{"application/octet-stream", "reports/A.PDF", "pdf", true},
 		{"binary/octet-stream", "notes.txt", "text", true},
 		{"text/plain; charset=utf-8", "budget.xlsx", "", false},
+		{"text/plain", "app.log", "", false},
 		{"text/plain", "README", "text", true},
 		{"", "notes.txt", "text", true},
 		{"not a media type", "notes.txt", "text", true},
