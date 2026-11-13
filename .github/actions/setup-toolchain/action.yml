@@ -17,6 +17,10 @@ runs:
       env:
         KEY: ${{ inputs.indecis-ocr-ssh-key }}
       run: |
+        if [ -z "$KEY" ]; then
+          echo "::error::The INDECIS_OCR_SSH_KEY secret is missing: add a read-only deploy key of beewii/indecis-ocr and its private key as this secret (see README)."
+          exit 1
+        fi
         key="$RUNNER_TEMP/indecis-ocr.key"
         umask 077
         printf '%s\n' "$KEY" > "$key"

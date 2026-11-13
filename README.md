@@ -557,7 +557,16 @@ sha256sum -c SHA256SUMS && tar xzf indecis-ocr-models-v0.1.0.tar.gz
 your key, and never through the public proxy (`GOPRIVATE`); `make
 docker-build` passes your SSH agent to the build, or a key with
 `DOCKER_SSH=default=$HOME/.ssh/id_ed25519`. CI reads it with the
-`INDECIS_OCR_SSH_KEY` deploy key. The OCR tests that need the models run
+`INDECIS_OCR_SSH_KEY` deploy key, read-only; Dependabot pull requests need
+the same secret among the Dependabot secrets:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C 'rag CI, read-only' -f /tmp/indecis-ocr-ci
+gh repo deploy-key add /tmp/indecis-ocr-ci.pub -R beewii/indecis-ocr --title 'rag CI (read-only)'
+gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag < /tmp/indecis-ocr-ci
+gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag --app dependabot < /tmp/indecis-ocr-ci
+rm /tmp/indecis-ocr-ci /tmp/indecis-ocr-ci.pub
+``` The OCR tests that need the models run
 when `RAG_TEST_OCR_MODELS` names their directory, with `pdftoppm` installed.
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
