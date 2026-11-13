@@ -117,7 +117,7 @@ const wordDocument = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Annual report</w:t></w:r></w:p>
 <w:p><w:pPr><w:pStyle w:val="Titre2"/></w:pPr><w:r><w:t>Résumé</w:t></w:r></w:p>
 <w:p><w:r><w:t xml:space="preserve">Hel</w:t></w:r><w:r><w:t>lo</w:t></w:r><w:r><w:tab/><w:t>world</w:t><w:br/><w:t>again</w:t></w:r></w:p>
-<w:p><w:r><w:delText>deleted</w:delText></w:r></w:p>
+<w:p><w:r><w:t>kept</w:t></w:r><w:del w:id="1" w:author="Hugo Marchetti"><w:r><w:delText>deleted</w:delText></w:r></w:del></w:p>
 <w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell one</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>cell two</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
 <w:p><w:pPr><w:pStyle w:val="Heading7"/></w:pPr><w:r><w:t>not a heading level</w:t></w:r></w:p>
 </w:body>
@@ -130,7 +130,7 @@ func TestDOCXReadsParagraphsTablesAndHeadings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantParagraphs(t, got, h(1, "Annual report"), h(2, "Résumé"), p("Hello world again"), p("cell one"), p("cell two"), p("not a heading level"))
+	wantParagraphs(t, got, h(1, "Annual report"), h(2, "Résumé"), p("Hello world again"), p("kept"), p("cell one"), p("cell two"), p("not a heading level"))
 }
 
 const odtContent = `<?xml version="1.0" encoding="UTF-8"?>
@@ -366,4 +366,17 @@ func TestCSVFindsItsSeparator(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantParagraphs(t, got, p("a;b | c"), p("1 | 2"))
+}
+
+func TestODTLeavesTrackedDeletionsOut(t *testing.T) {
+	content := `<office:document-content xmlns:office="` + odtOffice + `" xmlns:text="` + odtText + `" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:body><office:text>
+<text:tracked-changes><text:changed-region text:id="ct1"><text:deletion><office:change-info><dc:creator>Hugo Marchetti</dc:creator></office:change-info>
+<text:p>Removed salary figure: 5600</text:p></text:deletion></text:changed-region></text:tracked-changes>
+<text:p>Current text<text:change text:change-id="ct1"/>.</text:p>
+</office:text></office:body></office:document-content>`
+	got, err := extract(t, ODT{}, odt(t, odtMediaType, content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParagraphs(t, got, p("Current text."))
 }

@@ -244,7 +244,8 @@ const odtMediaType = "application/vnd.oasis.opendocument.text"
 
 // ODT extracts the paragraphs and headings of content.xml, with the level
 // each heading declares; a note is a paragraph of its own. Comments, with
-// their author and date, and note citation marks are left out. Its mimetype
+// their author and date, note citation marks, and the text change tracking
+// keeps of a deletion are left out. Its mimetype
 // part must name an OpenDocument text.
 type ODT struct{}
 
@@ -260,7 +261,7 @@ func (ODT) Extract(ctx context.Context, content io.Reader, limits extraction.Lim
 	var collected paragraphs
 	skip := func(name xml.Name) bool {
 		return (name.Space == odtOffice && (name.Local == "annotation" || name.Local == "annotation-end")) ||
-			(name.Space == odtText && name.Local == "note-citation")
+			(name.Space == odtText && (name.Local == "note-citation" || name.Local == "tracked-changes"))
 	}
 	err = tokens(ctx, part, skip, func(token xml.Token) {
 		switch t := token.(type) {
