@@ -8,7 +8,7 @@ ALTER TABLE catalog_entries
     ADD COLUMN extraction_reason text
         CHECK (extraction_reason IN ('unsupported_format', 'too_large', 'too_many_pages', 'timeout', 'corrupted', 'ocr_unavailable',
             'unreachable', 'address_refused', 'credential_refused', 'permission_missing', 'location_missing',
-            'credential_missing', 'credential_unavailable', 'failed')),
+            'credential_missing', 'failed')),
     ADD COLUMN extraction_ocr boolean NOT NULL DEFAULT false,
     ADD CONSTRAINT catalog_entries_extraction_outcome_check
         CHECK ((extraction_state IN ('unsupported', 'failed')) = (extraction_reason IS NOT NULL)),

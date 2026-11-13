@@ -125,17 +125,16 @@ const (
 	ReasonCredentialRefused ExtractionReason = "credential_refused"
 	ReasonPermissionMissing ExtractionReason = "permission_missing"
 	ReasonLocationMissing   ExtractionReason = "location_missing"
-	// The source has no credential, or no configured key opens it.
-	ReasonCredentialMissing     ExtractionReason = "credential_missing"
-	ReasonCredentialUnavailable ExtractionReason = "credential_unavailable"
-	ReasonFailed                ExtractionReason = "failed"
+	// The source has no credential.
+	ReasonCredentialMissing ExtractionReason = "credential_missing"
+	ReasonFailed            ExtractionReason = "failed"
 )
 
 // ExtractionReasons lists every reason, in a stable order.
 func ExtractionReasons() []ExtractionReason {
 	return []ExtractionReason{ReasonUnsupportedFormat, ReasonTooLarge, ReasonTooManyPages, ReasonTimeout, ReasonCorrupted, ReasonOCRUnavailable,
 		ReasonUnreachable, ReasonAddressRefused, ReasonCredentialRefused, ReasonPermissionMissing, ReasonLocationMissing,
-		ReasonCredentialMissing, ReasonCredentialUnavailable, ReasonFailed}
+		ReasonCredentialMissing, ReasonFailed}
 }
 
 // Extraction is the outcome of the extraction of an entry. Only an

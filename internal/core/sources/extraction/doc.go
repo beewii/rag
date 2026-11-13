@@ -12,7 +12,10 @@
 // extraction whose entry changed meanwhile records nothing. An extraction
 // interrupted by its caller records nothing either, so the entry stays
 // pending and is extracted again from its source. A format no extractor
-// handles is recorded unsupported, never skipped.
+// handles is recorded unsupported, never skipped. A failure of the
+// deployment rather than of the document, such as a store error, a provider
+// no connector serves, or a credential key the deployment lacks, is
+// returned to the caller and never recorded on the entry.
 //
 // Logs carry entry identifiers, formats, outcomes, reasons and durations
 // only: never a name, a path, a provider message, a credential or content.

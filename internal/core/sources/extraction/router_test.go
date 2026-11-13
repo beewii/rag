@@ -62,7 +62,6 @@ func TestReasonOfClassifiesWithoutTheMessage(t *testing.T) {
 		{ErrTooManyPages, catalog.ReasonTooManyPages},
 		{ErrOCRUnavailable, catalog.ReasonOCRUnavailable},
 		{domain.ErrCredentialMissing, catalog.ReasonCredentialMissing},
-		{domain.ErrCredentialUnreadable, catalog.ReasonCredentialUnavailable},
 		{domain.ErrProviderUnavailable, catalog.ReasonFailed},
 		{errors.New("anything"), catalog.ReasonFailed},
 	} {

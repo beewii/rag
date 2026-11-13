@@ -75,8 +75,6 @@ func ReasonOf(err error) catalog.ExtractionReason {
 		return catalog.ReasonOCRUnavailable
 	case errors.Is(err, domain.ErrCredentialMissing):
 		return catalog.ReasonCredentialMissing
-	case errors.Is(err, domain.ErrCredentialUnavailable), errors.Is(err, domain.ErrCredentialUnreadable):
-		return catalog.ReasonCredentialUnavailable
 	case errors.As(err, &classified):
 		switch classified.Outcome() {
 		case domain.TestUnreachable:

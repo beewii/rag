@@ -177,7 +177,7 @@ func TestExtractionOutcomesValidate(t *testing.T) {
 			t.Errorf("%+v: err = %v, want valid %t", tc.outcome, err, tc.valid)
 		}
 	}
-	if len(ExtractionStates()) != 4 || len(ExtractionReasons()) != 14 {
+	if len(ExtractionStates()) != 4 || len(ExtractionReasons()) != 13 {
 		t.Fatalf("states = %v, reasons = %v", ExtractionStates(), ExtractionReasons())
 	}
 }
