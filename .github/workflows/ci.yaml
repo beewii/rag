@@ -80,6 +80,10 @@ jobs:
           RAG_TEST_OCR_MODELS: ${{ vars.RAG_TEST_OCR_MODELS }}
         run: make test
 
+      - name: Report skipped OCR tests
+        if: vars.RAG_TEST_OCR_MODELS == ''
+        run: echo "::warning::The OCR tests that need the models were skipped. Set the RAG_TEST_OCR_MODELS repository variable to checked models on the runner (see README)."
+
       - name: Build
         run: make build-server
 
