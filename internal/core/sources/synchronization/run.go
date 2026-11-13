@@ -30,17 +30,6 @@ const (
 	TriggerManual    Trigger = "manual"
 )
 
-// State is where a run stands. A run is created running; the other states
-// are final.
-type State string
-
-const (
-	StateRunning   State = "running"
-	StateSucceeded State = "succeeded"
-	StateFailed    State = "failed"
-	StateCancelled State = "cancelled"
-)
-
 // Reason classifies why a run failed, in the classes of a connection test
 // and those of a credential that cannot be used. It never holds a provider
 // message.
