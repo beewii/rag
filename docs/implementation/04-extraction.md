@@ -100,9 +100,12 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
   the bytes never leave the process. A page without a sound text layer is
   rendered by poppler's `pdftoppm`, run as a subprocess that reads the PDF
   on its standard input and writes the image on its standard output, so no
-  temporary file is needed. The runtime image is `distroless/cc` with
-  `pdftoppm` and the libraries it links copied from Debian trixie, still
-  without a shell.
+  temporary file is needed. `pdfinfo` first checks that poppler counts the
+  pages as indecis-ocr does: a page tree read two ways would render another
+  page than the one read, so such a document is corrupted. The runtime image
+  is `distroless/cc` with `pdftoppm`, `pdfinfo`, the libraries they link, a
+  fontconfig setup and DejaVu as the fallback for fonts a page does not
+  embed, copied from Debian trixie, still without a shell.
 - A page whose text layer is sound is read from it without being rendered:
   the check of indecis-ocr for ink under each line, and the reading of text
   inside the pictures of a born-digital page, are left out, which saves one
@@ -149,8 +152,10 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
     bound them yet.
 - One document takes at most `RAG_EXTRACTION_TIMEOUT`, and OCR reads at most
   `RAG_OCR_MAX_PAGES` pages of it; more fail it with the `timeout` or
-  `too_many_pages` reason. Canceling the processing ends the stream, the
-  OCR and the `pdftoppm` subprocess.
+  `too_many_pages` reason. Canceling the processing ends the stream and the
+  poppler subprocesses at once, and OCR at the next stage of its page: the
+  library takes no context, so a page can run a fraction of a second past
+  the deadline.
 - One worker extracts at most `RAG_EXTRACTION_CONCURRENCY` documents at once,
   of which at most `RAG_OCR_CONCURRENCY` through OCR. The memory a worker
   needs for extraction is therefore bounded by `RAG_EXTRACTION_CONCURRENCY`

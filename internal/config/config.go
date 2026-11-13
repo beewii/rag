@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -106,10 +107,11 @@ type Config struct {
 	ExtractionConcurrency int           `env:"EXTRACTION_CONCURRENCY" envDefault:"4"`
 	// OCRModels is the directory of the indecis-ocr models: det/ and rec/,
 	// and lm.bin when present. Empty leaves OCR unavailable.
-	OCRModels      string `env:"OCR_MODELS" envDefault:""`
-	OCRMaxPages    int    `env:"OCR_MAX_PAGES" envDefault:"500"`
-	OCRMaxPixels   int    `env:"OCR_MAX_PIXELS" envDefault:"40000000"`
-	OCRConcurrency int    `env:"OCR_CONCURRENCY" envDefault:"2"`
+	OCRModels    string `env:"OCR_MODELS" envDefault:""`
+	OCRMaxPages  int    `env:"OCR_MAX_PAGES" envDefault:"500"`
+	OCRMaxPixels int    `env:"OCR_MAX_PIXELS" envDefault:"40000000"`
+	// OCRConcurrency left unset is 2, or ExtractionConcurrency when lower.
+	OCRConcurrency int `env:"OCR_CONCURRENCY"`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -262,6 +264,9 @@ func Load() (Config, error) {
 	var cfg Config
 	if err := env.ParseWithOptions(&cfg, env.Options{Prefix: Prefix}); err != nil {
 		return Config{}, fmt.Errorf("parse environment: %w", err)
+	}
+	if _, set := os.LookupEnv(Prefix + "OCR_CONCURRENCY"); !set {
+		cfg.OCRConcurrency = min(2, cfg.ExtractionConcurrency)
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err

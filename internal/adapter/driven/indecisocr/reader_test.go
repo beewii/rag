@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beewii/indecis-ocr/ocr"
+
 	"github.com/beewii/rag/internal/core/sources/extraction"
 )
 
@@ -242,6 +244,16 @@ func TestScansAreReadByOCR(t *testing.T) {
 	if entries, err := os.ReadDir(temporary); err != nil || len(entries) != 0 {
 		t.Fatalf("OCR left %d files in TMPDIR", len(entries))
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	held := &session{reader: reader}
+	page, err := decodeBounded(read(t, samples+"/smb/medical/certificat-aptitude-traore.png"), 40_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.recognize(ctx, page); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a canceled recognition = %v", err)
+	}
 }
 
 func TestLoadModelsNeedsTheReleaseLayout(t *testing.T) {
@@ -250,5 +262,34 @@ func TestLoadModelsNeedsTheReleaseLayout(t *testing.T) {
 	}
 	if _, err := NewReader(nil, Options{MaxPages: 0, MaxPixels: 1, Concurrency: 1}); err == nil {
 		t.Fatal("a zero page bound was accepted")
+	}
+}
+
+func TestADocumentPopplerCountsOtherwiseIsCorrupted(t *testing.T) {
+	if _, err := exec.LookPath("pdfinfo"); err != nil {
+		t.Skip("pdfinfo is not installed")
+	}
+	reader := newReader(t, &Models{}, Options{})
+	// A page tree with a missing kid: poppler counts three pages from /Count,
+	// indecis-ocr reads two.
+	dangling := read(t, "testdata/dangling.pdf")
+	if err := reader.samePages(context.Background(), dangling, 2); !errors.Is(err, extraction.ErrCorrupted) {
+		t.Fatalf("a page tree read two ways = %v", err)
+	}
+	if err := reader.samePages(context.Background(), read(t, "testdata/mixed.pdf"), 2); err != nil {
+		t.Fatalf("a sound page tree = %v", err)
+	}
+	none := newReader(t, &Models{}, Options{Info: "no-such-pdfinfo"})
+	if err := none.samePages(context.Background(), dangling, 2); !errors.Is(err, extraction.ErrOCRUnavailable) {
+		t.Fatalf("without pdfinfo = %v", err)
+	}
+}
+
+func TestParagraphsJoinTheLinesOfABlock(t *testing.T) {
+	boxes := []ocr.Box{{X0: 100, Y0: 100, X1: 900, Y1: 130}, {X0: 100, Y0: 135, X1: 700, Y1: 165}, {X0: 100, Y0: 400, X1: 600, Y1: 430}, {X0: 100, Y0: 600, X1: 300, Y1: 630}}
+	lines := []ocr.Line{{Text: "Consignes  en cas"}, {Text: "d'incendie."}, {Text: "Point de rassemblement"}, {Text: "   "}}
+	got := paragraphs(boxes, lines)
+	if len(got) != 2 || got[0].Text != "Consignes en cas d'incendie." || got[1].Text != "Point de rassemblement" || got[0].Heading != 0 {
+		t.Fatalf("paragraphs = %+v", got)
 	}
 }

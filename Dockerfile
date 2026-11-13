@@ -50,23 +50,29 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/rag \
     ./cmd/rag
 
-# poppler's pdftoppm renders the PDF pages OCR reads. It is copied with the
-# libraries it links, except those of glibc and libstdc++, which the runtime
-# image holds in the same Debian release.
+# poppler's pdftoppm renders the PDF pages OCR reads, and pdfinfo counts
+# them. Both are copied with the libraries they link, except those of glibc
+# and libstdc++, which the runtime image holds in the same Debian release,
+# and with a fontconfig setup and DejaVu as the fallback for fonts a page
+# does not embed.
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS poppler
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils \
+    && apt-get install -y --no-install-recommends poppler-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
-    mkdir -p /out/usr/bin; \
-    cp /usr/bin/pdftoppm /out/usr/bin/; \
-    ldd /usr/bin/pdftoppm | awk '$3 ~ /^\// { print $3 }' | while read -r lib; do \
-        case "$(basename "$lib")" in libc.so.*|libm.so.*|libgcc_s.so.*|libstdc++.so.*|ld-linux*) continue ;; esac; \
-        dest="/out$(realpath "$(dirname "$lib")")"; \
-        mkdir -p "$dest"; \
-        cp -L "$lib" "$dest/"; \
-    done
+    mkdir -p /out/usr/bin /out/usr/share/fonts/truetype /out/etc; \
+    for tool in pdftoppm pdfinfo; do \
+        cp "/usr/bin/$tool" /out/usr/bin/; \
+        ldd "/usr/bin/$tool" | awk '$3 ~ /^\// { print $3 }' | while read -r lib; do \
+            case "$(basename "$lib")" in libc.so.*|libm.so.*|libgcc_s.so.*|libstdc++.so.*|ld-linux*) continue ;; esac; \
+            dest="/out$(realpath "$(dirname "$lib")")"; \
+            mkdir -p "$dest"; \
+            cp -L "$lib" "$dest/"; \
+        done; \
+    done; \
+    cp -rL /etc/fonts /out/etc/; \
+    cp -r /usr/share/fonts/truetype/dejavu /out/usr/share/fonts/truetype/
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2
 

@@ -5,7 +5,10 @@
 // A PDF page whose text layer is sound is read from it, with no
 // recognition; a page without one is rendered by poppler's pdftoppm, which
 // reads the PDF on its standard input and writes the page on its standard
-// output, so no temporary file is written, and then read by OCR. An image is
+// output, so no temporary file is written, and then read by OCR. A document
+// whose pages poppler counts otherwise than indecis-ocr is corrupted, since
+// pdftoppm would render another page than the one read. A cancellation ends
+// OCR at the next stage of its page. An image is
 // read by OCR. A document read by OCR for at least one page carries the OCR
 // flag.
 //

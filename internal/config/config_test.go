@@ -671,7 +671,7 @@ func TestExtractionSettings(t *testing.T) {
 		t.Fatalf("extraction defaults = %d %d %v %d", cfg.ExtractionMaxBytes, cfg.ExtractionMaxExpanded, cfg.ExtractionTimeout, cfg.ExtractionConcurrency)
 	}
 	for _, values := range []map[string]string{
-		{"EXTRACTION_MAX_BYTES": "1MiB", "EXTRACTION_MAX_EXPANDED": "1MiB", "EXTRACTION_TIMEOUT": "1m", "EXTRACTION_CONCURRENCY": "1", "OCR_CONCURRENCY": "1"},
+		{"EXTRACTION_MAX_BYTES": "1MiB", "EXTRACTION_MAX_EXPANDED": "1MiB", "EXTRACTION_TIMEOUT": "1m", "EXTRACTION_CONCURRENCY": "1"},
 		{"EXTRACTION_MAX_BYTES": "1GiB", "EXTRACTION_MAX_EXPANDED": "4GiB", "EXTRACTION_TIMEOUT": "1h", "EXTRACTION_CONCURRENCY": "64"},
 	} {
 		for key, value := range values {
@@ -712,6 +712,16 @@ func TestOCRSettings(t *testing.T) {
 	if cfg.OCRModels != "" || cfg.OCRMaxPages != 500 || cfg.OCRMaxPixels != 40_000_000 || cfg.OCRConcurrency != 2 {
 		t.Fatalf("OCR defaults = %q %d %d %d", cfg.OCRModels, cfg.OCRMaxPages, cfg.OCRMaxPixels, cfg.OCRConcurrency)
 	}
+	// Left unset, the OCR concurrency follows a lower extraction concurrency.
+	t.Setenv(Prefix+"EXTRACTION_CONCURRENCY", "1")
+	if cfg, err := Load(); err != nil || cfg.OCRConcurrency != 1 {
+		t.Fatalf("extraction concurrency 1 alone = %d, %v", cfg.OCRConcurrency, err)
+	}
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "2")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OCR concurrency") {
+		t.Fatalf("an explicit OCR concurrency above the extraction one = %v", err)
+	}
+	t.Setenv(Prefix+"EXTRACTION_CONCURRENCY", "4")
 	t.Setenv(Prefix+"OCR_MODELS", "/srv/ocr-models")
 	t.Setenv(Prefix+"OCR_MAX_PAGES", "5000")
 	t.Setenv(Prefix+"OCR_MAX_PIXELS", "200000000")
