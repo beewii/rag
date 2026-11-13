@@ -47,6 +47,26 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
 - An entry has its own identifier, a UUID. Epic 5 indexes it under that
   identifier, which the index accepts; the provider identifier, which can
   hold characters the index refuses, is never an index document identifier.
+- The catalog store keeps the content state synchronization gives it and
+  derives none. A page is written in one upsert that keeps the UUID of a known
+  entry, records the run that saw it and clears the missed marker; it records
+  no audit fact. Marking missed and removal come with change detection (#23).
+- A catalog write locks its source row `FOR KEY SHARE`, the weakest lock a
+  source removal waits for, and source writes lock it `FOR NO KEY UPDATE`: an
+  edit of a source never waits for a catalog write, and its removal does.
+  Every catalog read requires the source, so the entries a removed source
+  leaves are seen only by its cleanup.
+- The last run that saw an entry is a required UUID without a foreign key:
+  run history is pruned sooner than entries live.
+- Text is stored as the provider reports it, in valid UTF-8 without NUL, and
+  compared and ordered bytewise. Bounds: provider identifier and path 2048
+  bytes, name and version 1024, content type 255, fingerprint 512. A page
+  holding an item over a bound is refused whole: synchronization (#23) leaves
+  such an item out of the catalog rather than stalling the source.
+- The catalog of a source lists by path, then UUID, filtered by content state
+  and missed marker. The next-page token is the UUID of the last entry, never
+  a path; a token whose entry left the catalog is refused rather than
+  skipping entries.
 
 ### Change detection
 

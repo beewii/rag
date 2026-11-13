@@ -25,4 +25,10 @@
 // dials. No read of a source returns it, and the credential types format, log
 // and encode as a fixed marker. See
 // docs/implementation/02-sources-and-connectors.md.
+//
+// The catalog package holds the document catalog of a source: the metadata
+// of each document its discovery reports, never the content, and the content
+// state later epics read. Its store, in port/driven, locks the source row on
+// every write so that no entry lands after a removal. See
+// docs/implementation/03-synchronization-and-catalog.md.
 package sources

@@ -1,5 +1,6 @@
 // Package driven declares the seams the sources context consumes: the store
-// of sources and the connector a provider adapter implements.
+// of sources, the store of their document catalog, and the connector a
+// provider adapter implements.
 package driven
 
 import (
@@ -7,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/beewii/rag/internal/core/sources/catalog"
 	"github.com/beewii/rag/internal/core/sources/credential"
 	"github.com/beewii/rag/internal/core/sources/domain"
 )
@@ -43,6 +45,31 @@ type Store interface {
 	// owner: a deleted tenant or organization is ErrOwnerDeleted, and a source
 	// without a credential ErrCredentialMissing.
 	LoadCredential(ctx context.Context, scope domain.Scope, id string) (credential.Sealed, error)
+}
+
+// Catalog persists the document catalog of the sources of an organization.
+// Every method takes a Scope and the source the entries belong to: a source
+// that is absent, removed, or of another organization or tenant is
+// ErrNotFound, for reads as for writes. Writes take the lifecycle write
+// barrier, refuse a deleted owner with ErrOwnerDeleted, lock the source row so
+// that no write lands after its removal, and record no audit fact.
+type Catalog interface {
+	// RecordPage writes the entries of one discovery page, seen by run, in
+	// one transaction: a new provider identifier gets a new entry, a known
+	// one keeps its UUID and takes the metadata and the content state given.
+	// Every written entry records run and loses the missed marker. It returns
+	// the stored entries in the order given.
+	RecordPage(ctx context.Context, scope domain.Scope, sourceID, runID string, entries []catalog.Entry) ([]catalog.Entry, error)
+	// Lookup returns the entries of the source for the provider identifiers
+	// of one page, keyed by provider identifier; an unknown one is absent
+	// from the result.
+	Lookup(ctx context.Context, scope domain.Scope, sourceID string, providerIDs []string) (map[string]catalog.Entry, error)
+	// Get returns one entry by its UUID.
+	Get(ctx context.Context, scope domain.Scope, sourceID, entryID string) (catalog.Entry, error)
+	// List returns one page of the catalog of the source, ordered by path
+	// then UUID. A cursor whose entry left the catalog is
+	// catalog.ErrStaleCursor.
+	List(ctx context.Context, scope domain.Scope, sourceID string, request catalog.ListRequest) (catalog.Page, error)
 }
 
 // Connector reaches one provider. Each provider has its own adapter: the

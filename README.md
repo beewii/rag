@@ -166,7 +166,7 @@ internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/indexing/                       search index port, scoped by tenant and organization
-internal/core/sources/                        organization sources and the connector contract
+internal/core/sources/                        organization sources, their document catalog, and the connector contract
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
@@ -202,8 +202,10 @@ contract each provider adapter implements, as
 connectors of the first batch. `serve` composes them with the source store
 and the credential keyring, and the HTTP adapter serves the Sources screens.
 The document catalog and its synchronization by the worker follow
-[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md)
-and are not implemented yet.
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md).
+`internal/core/sources/catalog` holds the catalog entry and its content
+states, and the persistence adapter stores it; nothing writes it yet, so it
+has no command-line wiring until the worker synchronizes sources.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -423,6 +425,11 @@ Migration `000024` stores source credentials sealed with AES-256-GCM under
 `RAG_SOURCE_CREDENTIAL_KEY`, which never enters the database.
 `rag source-credentials rotate` moves them under a new key; follow
 [the key runbook](docs/security-maintenance.md#source-credential-keys).
+
+Migration `000025` adds the document catalog: the metadata of the documents of
+each source, never their content. A purge of its tenant or organization
+removes it; see
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md#catalog).
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is

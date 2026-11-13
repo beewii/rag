@@ -209,7 +209,7 @@ func (s *SourceStore) Update(ctx context.Context, scope domain.Scope, actor doma
 	}
 	err = s.writeSource(ctx, scope, "update source", func(tx pgx.Tx) error {
 		var previousLocation []byte
-		previous, err := scanSource(tx.QueryRow(ctx, `SELECT `+sourceColumns+` FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+		previous, err := scanSource(tx.QueryRow(ctx, `SELECT `+sourceColumns+` FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR NO KEY UPDATE`,
 			scope.TenantID(), scope.OrganizationID(), item.ID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -282,7 +282,7 @@ func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor doma
 func (s *SourceStore) RecordTest(ctx context.Context, scope domain.Scope, id string, version time.Time, result domain.TestResult) error {
 	return s.writeSource(ctx, scope, "record source test", func(tx pgx.Tx) error {
 		var current time.Time
-		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR NO KEY UPDATE`,
 			scope.TenantID(), scope.OrganizationID(), id).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -306,7 +306,7 @@ func (s *SourceStore) ReplaceCredential(ctx context.Context, scope domain.Scope,
 	var item domain.Source
 	err := s.writeSource(ctx, scope, "replace source credential", func(tx pgx.Tx) error {
 		var current time.Time
-		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR NO KEY UPDATE`,
 			scope.TenantID(), scope.OrganizationID(), id).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
