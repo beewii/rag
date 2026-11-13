@@ -58,8 +58,8 @@ type Pipeline struct {
 }
 
 // NewPipeline builds the extraction step. A nil keyring is a deployment
-// without a credential key: every extraction then fails with
-// ReasonCredentialUnavailable.
+// without a credential key: every extraction then returns
+// domain.ErrCredentialUnavailable and records nothing.
 func NewPipeline(entries Entries, sources Sources, keyring *credential.Keyring, connectors map[domain.Provider]driven.Connector, router *Router, logger *slog.Logger, options Options) (*Pipeline, error) {
 	if entries == nil || sources == nil || router == nil {
 		return nil, errors.New("extraction needs entries, sources and a router")
@@ -156,11 +156,13 @@ func (p *Pipeline) extract(ctx context.Context, attempt Attempt, entry catalog.E
 	}
 	secret, err := p.keyring.OpenFor(ctx, p.sources, attempt.Scope, source)
 	switch {
-	case errors.Is(err, domain.ErrCredentialMissing), errors.Is(err, domain.ErrCredentialUnavailable), errors.Is(err, domain.ErrCredentialUnreadable):
-		// The credential of the source cannot be used: recorded with its
-		// class, as a run records it.
+	case errors.Is(err, domain.ErrCredentialMissing):
+		// The source has no credential: recorded with its class, as a run
+		// records it.
 		return Text{}, route.Format, err
 	case err != nil:
+		// No credential key, a key the deployment lacks, or a store error:
+		// the deployment fails, not the document.
 		return Text{}, route.Format, environmentError{err}
 	}
 	readCtx, cancel := context.WithTimeout(ctx, p.options.Timeout)

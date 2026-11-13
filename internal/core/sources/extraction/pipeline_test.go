@@ -335,7 +335,6 @@ func TestAFailureIsRecordedWithItsClassOnly(t *testing.T) {
 		{"no OCR model", func(h *harness) { h.extractor.err = ErrOCRUnavailable }, catalog.ReasonOCRUnavailable},
 		{"anything else", func(h *harness) { h.extractor.err = errors.New("unexpected") }, catalog.ReasonFailed},
 		{"no credential", func(h *harness) { h.pipeline.sources = fakeSources{err: domain.ErrCredentialMissing} }, catalog.ReasonCredentialMissing},
-		{"no key", func(h *harness) { h.pipeline.keyring = nil }, catalog.ReasonCredentialUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Options{})
@@ -365,6 +364,8 @@ func TestAFailureOfTheDeploymentIsReturnedNotRecorded(t *testing.T) {
 		{"source removed", func(h *harness) { h.pipeline.sources = fakeSources{getErr: domain.ErrNotFound} }, domain.ErrNotFound},
 		{"credential unreadable from the store", func(h *harness) { h.pipeline.sources = fakeSources{err: database} }, database},
 		{"provider not served", func(h *harness) { h.pipeline.connectors = nil }, domain.ErrProviderUnavailable},
+		{"no credential key", func(h *harness) { h.pipeline.keyring = nil }, domain.ErrCredentialUnavailable},
+		{"a key the deployment lacks", func(h *harness) { h.pipeline.sources = fakeSources{sealed: credential.Sealed{Version: 1, KeyID: "retired"}} }, domain.ErrCredentialUnreadable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Options{})
