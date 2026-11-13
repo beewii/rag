@@ -15,10 +15,12 @@ concurrency:
 
 # The jobs run in parallel and need nothing from each other, so one failure hides no
 # other result, and each can be run again on its own.
+# CI_RUNS_ON, an organization variable, holds the runner labels as a JSON array; the jobs
+# fall back to ubuntu-latest when it is unset, such as while the self-hosted runners are off.
 jobs:
   checks:
     name: Checks
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
 
     steps:
@@ -77,7 +79,7 @@ jobs:
 
   integration:
     name: Integration
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
 
     steps:
@@ -94,7 +96,7 @@ jobs:
 
   contract:
     name: Contract
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
 
     steps:
@@ -131,7 +133,7 @@ jobs:
   # The Dockerfile builds everything itself, so this job needs no toolchain.
   image:
     name: Image
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
 
     steps:

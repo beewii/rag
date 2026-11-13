@@ -535,7 +535,12 @@ not become part of the common contract through this integration.
 
 The [CI workflow](.github/workflows/ci.yaml) runs four independent jobs in parallel:
 `checks`, `integration`, `contract` and `image`, which builds and scans the production
-image. One failure hides no other result. The `contract` job checks out App Covenant at
+image. One failure hides no other result. The jobs run on the labels of the
+`CI_RUNS_ON` organization variable, a JSON array such as
+`["self-hosted","linux","x64","beewii"]`, and on `ubuntu-latest` when it is unset.
+Self-hosted runners on one machine share its Docker daemon, so the `.env` of each
+runner sets `COMPOSE_PROJECT_NAME` and the `*_TEST_PORT` variables of `compose.yaml`
+to values of its own. The `contract` job checks out App Covenant at
 immutable commit `c2296d73736f30b612cb2c3963cb50be16cda113` into `.tmp/app-covenant`
 and runs `make test-contract COVENANT_DIR=.tmp/app-covenant`.
 The JSON report is uploaded when available, including on test failure, and
