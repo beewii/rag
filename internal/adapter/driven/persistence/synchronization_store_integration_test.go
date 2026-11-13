@@ -126,13 +126,15 @@ type recordingIndex struct {
 	mu      sync.Mutex
 	deleted []string
 	err     error
+	// failAfter, when positive, fails every deletion after that many.
+	failAfter int
 }
 
 func (i *recordingIndex) Delete(_ context.Context, _ sources.Scope, id string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.err != nil {
-		return i.err
+	if i.err != nil || (i.failAfter > 0 && len(i.deleted) >= i.failAfter) {
+		return errors.New("index unavailable")
 	}
 	i.deleted = append(i.deleted, id)
 	return nil

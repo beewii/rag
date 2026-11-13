@@ -277,3 +277,53 @@ func TestASourceEditedAfterItsDiscoveryKeepsItsIndexContent(t *testing.T) {
 		}
 	})
 }
+
+func TestAnEntryWhoseRemovalStoppedHalfwayIsProcessedAgain(t *testing.T) {
+	eachSyncCluster(t, func(t *testing.T, h *syncHarness) {
+		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
+		connector := newPagedConnector(4)
+		worker, store := h.worker(t, connector, &recordingIndex{})
+		worker.Process(t.Context(), h.claim(t, store))
+		if err := h.appExec(t, sourceTenantA, `UPDATE catalog_entries SET content_state = 'unchanged'`); err != nil {
+			t.Fatal(err)
+		}
+		connector.gone["doc-001"], connector.gone["doc-002"] = true, true
+		h.due(t, source.ID)
+		worker.Process(t.Context(), h.claim(t, store))
+
+		// The third sweep deletes the index content of one entry, then the
+		// index fails: both entries stay, missed.
+		halfway := &recordingIndex{failAfter: 1}
+		stopped, stoppedStore := h.worker(t, connector, halfway)
+		h.due(t, source.ID)
+		stopped.Process(t.Context(), h.claim(t, stoppedStore))
+		if len(halfway.deleted) != 1 || len(h.catalog(t, h.a1, source.ID)) != 4 {
+			t.Fatalf("index deletions = %v, catalog = %d", halfway.deleted, len(h.catalog(t, h.a1, source.ID)))
+		}
+
+		// The source is edited and both documents come back unchanged: the
+		// restarted run walks the source again and keeps the entries, which
+		// must be processed again since one lost its index content.
+		current, err := h.store.Get(t.Context(), h.a1, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current.Name = "Edited archives"
+		if _, err := h.store.Update(t.Context(), h.a1, h.actorA, current, current.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		delete(connector.gone, "doc-001")
+		delete(connector.gone, "doc-002")
+		h.due(t, source.ID)
+		worker.Process(t.Context(), h.claim(t, store))
+		entries := byProvider(h.catalog(t, h.a1, source.ID))
+		for _, id := range []string{"doc-001", "doc-002"} {
+			if entries[id].Missed || entries[id].State != "changed" {
+				t.Fatalf("%s = %+v, want an entry pending reprocessing", id, entries[id])
+			}
+		}
+		if entries["doc-000"].State != "unchanged" {
+			t.Fatalf("doc-000 = %+v", entries["doc-000"])
+		}
+	})
+}

@@ -99,7 +99,9 @@ type Store interface {
 	Commit(ctx context.Context, claim Claim, page Page) error
 	// Removable returns up to limit entries the source holds that an
 	// earlier complete discovery missed and the run did not see. It makes
-	// the checks of Commit, before any index content is deleted.
+	// the checks of Commit, before any index content is deleted, and marks
+	// them for reprocessing, so that an entry whose removal stops halfway
+	// and whose document comes back unchanged is still indexed again.
 	Removable(ctx context.Context, claim Claim, sweep Sweep, limit int) ([]string, error)
 	// Remove deletes those of the entries that are still removable and adds
 	// their count to the removed counter of the run, returning it. Their

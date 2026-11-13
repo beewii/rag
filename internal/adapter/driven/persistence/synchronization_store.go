@@ -354,11 +354,17 @@ const removableEntries = `tenant_id = $1 AND organization_id = $2 AND source_id 
 
 // Removable makes every check of Commit before the worker deletes any index
 // content: nothing is removed for a source disabled or edited since its
-// discovery.
+// discovery. It marks the entries it returns for reprocessing first, in the
+// same transaction: if their removal stops after part of their index content
+// is gone and the document comes back unchanged, the entry is still
+// processed again.
 func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, limit int) ([]string, error) {
 	var ids []string
 	err := s.sweepable(ctx, claim, sweep, true, "read removable entries", func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id FROM catalog_entries WHERE `+removableEntries+` ORDER BY id LIMIT $5`,
+		rows, err := tx.Query(ctx, `
+			UPDATE catalog_entries SET content_state = CASE WHEN content_state = 'new' THEN 'new' ELSE 'changed' END
+			WHERE id IN (SELECT id FROM catalog_entries WHERE `+removableEntries+` ORDER BY id LIMIT $5)
+			RETURNING id`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, limit)
 		if err != nil {
 			return err

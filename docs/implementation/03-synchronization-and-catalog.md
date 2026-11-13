@@ -136,6 +136,10 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   sweep resumes without walking the source again. A sweep deletes no index
   content once its source is disabled or edited; a removal whose index
   content is already deleted still completes, so no entry outlives it.
+  Before deleting the index content of a batch, the sweep marks its entries
+  for reprocessing: an entry whose removal stops halfway, and whose
+  document comes back unchanged after an edit of the source, is processed
+  again rather than kept without its index content.
 - An entry leaves the catalog only after its index content is deleted
   (`Index.Delete` in the same tenant and organization scope), so a failure in
   between leaves an entry that the next run deletes again. Both deletions are
