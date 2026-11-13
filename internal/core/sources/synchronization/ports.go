@@ -44,19 +44,24 @@ type Page struct {
 	// with.
 	SourceVersion time.Time
 	Entries       []catalog.Entry
-	// Next is the cursor after the page; empty ends the discovery.
+	// Next is the cursor after the page; empty ends the discovery, and the
+	// page then ends the run succeeded.
 	Next     string
 	Counters Counters
+	// Interval is when the source is due again after a succeeded run; a
+	// pending manual trigger makes it due at once.
+	Interval time.Duration
 }
 
-// End is the final state of a run.
-type End struct {
+// Failure is how a run failed.
+type Failure struct {
 	RunID  string
-	State  State
 	Reason Reason
 	// Delay is when the source is due again; a pending manual trigger makes
 	// it due at once.
 	Delay time.Duration
+	// Interval is when an inactive source is due again.
+	Interval time.Duration
 }
 
 // Store persists the schedule of sources, their runs and the cleanup of the
@@ -76,16 +81,21 @@ type Store interface {
 	// domain.ErrOwnerDeleted.
 	Begin(ctx context.Context, claim Claim, interval time.Duration) (Start, error)
 	// Commit writes the entries of a page, moves the cursor of the run and
-	// adds to its counters in one transaction, and renews the lease. A
-	// disabled source or a suspended owner is ErrInactive, and a source
-	// changed since SourceVersion ErrSourceChanged: neither commits anything.
+	// adds to its counters in one transaction, and renews the lease. The
+	// last page, without Next, also ends the run succeeded, clears the
+	// failures and releases the lease, so a completed discovery is never
+	// walked again. A disabled source or a suspended owner is ErrInactive,
+	// and a source changed since SourceVersion ErrSourceChanged: neither
+	// commits anything.
 	Commit(ctx context.Context, claim Claim, page Page) error
 	// Restart clears the cursor and the counters of a run.
 	Restart(ctx context.Context, claim Claim, runID string) error
-	// Finish ends a run, clears its cursor, schedules the source and
-	// releases the lease. A failed run counts one more failure, a succeeded
-	// one clears them.
-	Finish(ctx context.Context, claim Claim, end End) error
+	// Fail ends a run failed, clears its cursor, counts one more failure,
+	// makes the source due after Delay and releases the lease. A source that
+	// is disabled, or whose owner is suspended, ends its run cancelled
+	// instead, without a failure, due after Interval: Fail then returns
+	// ErrInactive.
+	Fail(ctx context.Context, claim Claim, failure Failure) error
 	// Release gives the lease back and makes the source due after delay,
 	// counting one more failure when failed. The run in progress stays
 	// resumable.

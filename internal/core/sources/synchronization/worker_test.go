@@ -36,14 +36,16 @@ type release struct {
 
 // fakeStore records what the worker writes. Every method can be scripted.
 type fakeStore struct {
-	mu        sync.Mutex
-	begins    int
-	begin     func(n int) (Start, error)
-	commits   []Page
-	calls     int
-	commit    func(n int) error
-	restarts  int
-	finished  []End
+	mu       sync.Mutex
+	begins   int
+	begin    func(n int) (Start, error)
+	commits  []Page
+	calls    int
+	commit   func(n int) error
+	restarts int
+	failed   []Failure
+	// failErr, when set, is what Fail returns.
+	failErr   error
 	released  []release
 	leftovers [][]string
 	forgotten []string
@@ -91,11 +93,16 @@ func (s *fakeStore) Restart(context.Context, Claim, string) error {
 	return nil
 }
 
-func (s *fakeStore) Finish(_ context.Context, _ Claim, end End) error {
+func (s *fakeStore) Fail(_ context.Context, _ Claim, failure Failure) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.finished = append(s.finished, end)
-	return nil
+	s.failed = append(s.failed, failure)
+	return s.failErr
+}
+
+// succeeded reports a run whose last page ended it.
+func (s *fakeStore) succeeded() bool {
+	return len(s.failed) == 0 && len(s.commits) > 0 && s.commits[len(s.commits)-1].Next == ""
 }
 
 func (s *fakeStore) Release(_ context.Context, _ Claim, delay time.Duration, failed bool) error {
@@ -284,8 +291,8 @@ func TestRunCommitsEachPageWithItsCursorThenSucceeds(t *testing.T) {
 	if first.Counters != (Counters{Seen: 2, New: 1}) || h.store.commits[1].Counters != (Counters{Seen: 1, New: 1}) {
 		t.Fatalf("counters = %+v, %+v", first.Counters, h.store.commits[1].Counters)
 	}
-	if len(h.store.finished) != 1 || h.store.finished[0] != (End{RunID: testRun, State: StateSucceeded, Delay: time.Hour}) {
-		t.Fatalf("finished = %+v", h.store.finished)
+	if !h.store.succeeded() || h.store.commits[1].Interval != time.Hour {
+		t.Fatalf("failed = %+v, last page = %+v", h.store.failed, h.store.commits[1])
 	}
 	if len(h.store.released) != 0 {
 		t.Fatalf("released = %+v", h.store.released)
@@ -306,8 +313,8 @@ func TestRunResumesFromThePersistedCursor(t *testing.T) {
 	if len(h.connector.cursors) != 1 || h.connector.cursors[0] != "cursor-1" {
 		t.Fatalf("cursors = %v, want the resumed one only", h.connector.cursors)
 	}
-	if len(h.store.finished) != 1 || h.store.finished[0].State != StateSucceeded || !strings.Contains(h.logs.String(), `"seen":3`) {
-		t.Fatalf("finished = %+v, logs %s", h.store.finished, h.logs.String())
+	if !h.store.succeeded() || !strings.Contains(h.logs.String(), `"seen":3`) {
+		t.Fatalf("failed = %+v, logs %s", h.store.failed, h.logs.String())
 	}
 }
 
@@ -321,8 +328,8 @@ func TestRunLeavesOutWhatTheCatalogCannotHold(t *testing.T) {
 	if len(h.store.commits) != 2 || len(h.store.commits[0].Entries) != 1 || len(h.store.commits[1].Entries) != 0 || h.store.commits[1].Counters != (Counters{}) {
 		t.Fatalf("commits = %+v", h.store.commits)
 	}
-	if !strings.Contains(h.logs.String(), "left out") || len(h.store.finished) != 1 || h.store.finished[0].State != StateSucceeded {
-		t.Fatalf("finished = %+v, logs %s", h.store.finished, h.logs.String())
+	if !strings.Contains(h.logs.String(), "left out") || !h.store.succeeded() {
+		t.Fatalf("failed = %+v, logs %s", h.store.failed, h.logs.String())
 	}
 	h.private(t)
 }
@@ -338,8 +345,8 @@ func TestRunRestartsFromTheFirstPageAfterARefusedCursor(t *testing.T) {
 	if h.store.restarts != 1 || len(h.connector.cursors) != 2 || h.connector.cursors[1] != "" {
 		t.Fatalf("restarts = %d, cursors = %v", h.store.restarts, h.connector.cursors)
 	}
-	if len(h.store.finished) != 1 || h.store.finished[0].State != StateSucceeded || !strings.Contains(h.logs.String(), `"seen":1`) {
-		t.Fatalf("finished = %+v, logs %s", h.store.finished, h.logs.String())
+	if !h.store.succeeded() || !strings.Contains(h.logs.String(), `"seen":1`) {
+		t.Fatalf("failed = %+v, logs %s", h.store.failed, h.logs.String())
 	}
 	h.private(t)
 }
@@ -348,8 +355,8 @@ func TestARefusedFirstPageFails(t *testing.T) {
 	h := newHarness(t, nil)
 	h.connector.fail[""] = domain.ErrCursorRefused
 	h.worker.Process(t.Context(), h.claim)
-	if h.store.restarts != 0 || len(h.store.finished) != 1 || h.store.finished[0].State != StateFailed || h.store.finished[0].Reason != ReasonFailed {
-		t.Fatalf("restarts = %d, finished = %+v", h.store.restarts, h.store.finished)
+	if h.store.restarts != 0 || len(h.store.failed) != 1 || h.store.failed[0].Reason != ReasonFailed {
+		t.Fatalf("restarts = %d, failed = %+v", h.store.restarts, h.store.failed)
 	}
 }
 
@@ -362,14 +369,24 @@ func TestAFailingSourceFailsWithItsClassAfterABackoff(t *testing.T) {
 		t.Fatalf("commits = %+v, want the first page kept", h.store.commits)
 	}
 	// The claim had two failures: this third one waits four minutes.
-	want := End{RunID: testRun, State: StateFailed, Reason: ReasonUnreachable, Delay: 4 * time.Minute}
-	if len(h.store.finished) != 1 || h.store.finished[0] != want {
-		t.Fatalf("finished = %+v, want %+v", h.store.finished, want)
+	want := Failure{RunID: testRun, Reason: ReasonUnreachable, Delay: 4 * time.Minute, Interval: time.Hour}
+	if len(h.store.failed) != 1 || h.store.failed[0] != want {
+		t.Fatalf("failed = %+v, want %+v", h.store.failed, want)
 	}
 	if !strings.Contains(h.logs.String(), `"reason":"unreachable"`) {
 		t.Fatalf("logs = %s", h.logs.String())
 	}
 	h.private(t)
+}
+
+func TestAFailureOfAnInactiveSourceIsACancellation(t *testing.T) {
+	h := newHarness(t, nil)
+	h.store.failErr = ErrInactive
+	h.connector.fail[""] = classified{domain.TestUnreachable}
+	h.worker.Process(t.Context(), h.claim)
+	if len(h.store.failed) != 1 || len(h.store.released) != 0 || strings.Contains(h.logs.String(), "synchronization failed") {
+		t.Fatalf("failed = %+v, released = %+v, logs %s", h.store.failed, h.store.released, h.logs.String())
+	}
 }
 
 func TestAnUnusableCredentialFailsBeforeAnyDial(t *testing.T) {
@@ -388,8 +405,8 @@ func TestAnUnusableCredentialFailsBeforeAnyDial(t *testing.T) {
 			h := newHarness(t, nil)
 			tc.edit(h)
 			h.worker.Process(t.Context(), h.claim)
-			if len(h.connector.cursors) != 0 || len(h.store.finished) != 1 || h.store.finished[0].Reason != tc.want {
-				t.Fatalf("dials = %d, finished = %+v", len(h.connector.cursors), h.store.finished)
+			if len(h.connector.cursors) != 0 || len(h.store.failed) != 1 || h.store.failed[0].Reason != tc.want {
+				t.Fatalf("dials = %d, failed = %+v", len(h.connector.cursors), h.store.failed)
 			}
 		})
 	}
@@ -411,8 +428,8 @@ func TestAnInactiveSourceEndsAtItsNextPage(t *testing.T) {
 	}
 	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}, Next: "cursor-1"}
 	h.worker.Process(t.Context(), h.claim)
-	if h.store.begins != 2 || len(h.store.commits) != 0 || len(h.store.finished) != 0 || len(h.store.released) != 0 {
-		t.Fatalf("begins = %d, commits = %d, finished = %+v, released = %+v", h.store.begins, len(h.store.commits), h.store.finished, h.store.released)
+	if h.store.begins != 2 || len(h.store.commits) != 0 || len(h.store.failed) != 0 || len(h.store.released) != 0 {
+		t.Fatalf("begins = %d, commits = %d, failed = %+v, released = %+v", h.store.begins, len(h.store.commits), h.store.failed, h.store.released)
 	}
 }
 
@@ -426,8 +443,8 @@ func TestAChangedSourceRestartsItsDiscovery(t *testing.T) {
 	}
 	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}}
 	h.worker.Process(t.Context(), h.claim)
-	if h.store.begins != 2 || len(h.connector.cursors) != 2 || len(h.store.commits) != 1 || len(h.store.finished) != 1 {
-		t.Fatalf("begins = %d, cursors = %v, commits = %d, finished = %+v", h.store.begins, h.connector.cursors, len(h.store.commits), h.store.finished)
+	if h.store.begins != 2 || len(h.connector.cursors) != 2 || len(h.store.commits) != 1 || !h.store.succeeded() {
+		t.Fatalf("begins = %d, cursors = %v, commits = %d, failed = %+v", h.store.begins, h.connector.cursors, len(h.store.commits), h.store.failed)
 	}
 }
 
@@ -436,8 +453,8 @@ func TestALostLeaseStopsWithoutAnyWrite(t *testing.T) {
 	h.store.commit = func(int) error { return ErrLeaseLost }
 	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}, Next: "cursor-1"}
 	h.worker.Process(t.Context(), h.claim)
-	if len(h.store.finished) != 0 || len(h.store.released) != 0 || len(h.connector.cursors) != 1 {
-		t.Fatalf("finished = %+v, released = %+v, cursors = %v", h.store.finished, h.store.released, h.connector.cursors)
+	if len(h.store.failed) != 0 || len(h.store.released) != 0 || len(h.connector.cursors) != 1 {
+		t.Fatalf("failed = %+v, released = %+v, cursors = %v", h.store.failed, h.store.released, h.connector.cursors)
 	}
 }
 
@@ -446,8 +463,8 @@ func TestAFailedWriteGivesTheLeaseBackAfterABackoff(t *testing.T) {
 	h.store.commit = func(int) error { return errors.New("database unavailable") }
 	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}}
 	h.worker.Process(t.Context(), h.claim)
-	if len(h.store.finished) != 0 || len(h.store.released) != 1 || h.store.released[0] != (release{4 * time.Minute, true}) {
-		t.Fatalf("finished = %+v, released = %+v", h.store.finished, h.store.released)
+	if len(h.store.failed) != 0 || len(h.store.released) != 1 || h.store.released[0] != (release{4 * time.Minute, true}) {
+		t.Fatalf("failed = %+v, released = %+v", h.store.failed, h.store.released)
 	}
 }
 
@@ -471,8 +488,8 @@ func TestShutdownLeavesTheRunResumable(t *testing.T) {
 	}
 	cancel()
 	<-done
-	if len(h.store.finished) != 0 || len(h.store.released) != 1 || h.store.released[0] != (release{0, false}) {
-		t.Fatalf("finished = %+v, released = %+v", h.store.finished, h.store.released)
+	if len(h.store.failed) != 0 || len(h.store.released) != 1 || h.store.released[0] != (release{0, false}) {
+		t.Fatalf("failed = %+v, released = %+v", h.store.failed, h.store.released)
 	}
 }
 

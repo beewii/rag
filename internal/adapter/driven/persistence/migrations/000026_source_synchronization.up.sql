@@ -72,7 +72,10 @@ REVOKE ALL ON source_runs FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON source_runs TO rag_app;
 
 -- Every existing source is due at once. The migration owner is NOBYPASSRLS:
--- let it see the sources of every tenant for the copy.
+-- let it see the sources of every tenant for the copy. The runner sends this
+-- file as one statement, which PostgreSQL runs as one transaction: no other
+-- session ever sees sources without forced row-level security, and a failure
+-- rolls back to it.
 ALTER TABLE sources NO FORCE ROW LEVEL SECURITY;
 INSERT INTO source_schedules (source_id, tenant_id, organization_id)
     SELECT id, tenant_id, organization_id FROM sources;

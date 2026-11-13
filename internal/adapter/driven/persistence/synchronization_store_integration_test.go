@@ -410,8 +410,8 @@ func TestSynchronizationAfterALeaseExpiryFencesTheLateWorker(t *testing.T) {
 				return slowStore.Commit(t.Context(), claim, synchronization.Page{RunID: runs[0].ID, SourceVersion: source.UpdatedAt})
 			},
 			"restart": func() error { return slowStore.Restart(t.Context(), claim, runs[0].ID) },
-			"finish": func() error {
-				return slowStore.Finish(t.Context(), claim, synchronization.End{RunID: runs[0].ID, State: synchronization.StateSucceeded, Delay: time.Hour})
+			"fail": func() error {
+				return slowStore.Fail(t.Context(), claim, synchronization.Failure{RunID: runs[0].ID, Reason: synchronization.ReasonFailed, Delay: time.Hour, Interval: time.Hour})
 			},
 			"release": func() error { return slowStore.Release(t.Context(), claim, 0, false) },
 		} {
@@ -551,6 +551,64 @@ func TestACommitIsAllOrNothing(t *testing.T) {
 		}
 		if runs := h.runs(t, h.a1, source.ID); len(runs) != 1 || runs[0].Cursor != "" || runs[0].Seen != 0 {
 			t.Fatalf("a refused commit moved the run: %+v", runs)
+		}
+	})
+}
+
+func TestTheLastPageEndsTheRun(t *testing.T) {
+	eachSyncCluster(t, func(t *testing.T, h *syncHarness) {
+		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
+		_, store := h.worker(t, newPagedConnector(0), &recordingIndex{})
+		claim := h.claim(t, store)
+		start, err := store.Begin(t.Context(), claim, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Commit(t.Context(), claim, synchronization.Page{RunID: start.Run.ID, SourceVersion: source.UpdatedAt,
+			Entries: []catalog.Entry{catalogEntry("a.pdf")}, Counters: synchronization.Counters{Seen: 1, New: 1}, Interval: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		// Nothing is left to resume: a stop right after the last page
+		// cannot walk the discovery again.
+		runs := h.runs(t, h.a1, source.ID)
+		if len(runs) != 1 || runs[0].State != "succeeded" || runs[0].Cursor != "" || runs[0].Seen != 1 {
+			t.Fatalf("runs = %+v", runs)
+		}
+		if row := h.schedule(t, source.ID); row.Leased || row.Failures != 0 || row.DueIn < 59*time.Minute {
+			t.Fatalf("schedule = %+v", row)
+		}
+		if err := store.Release(t.Context(), claim, 0, false); !errors.Is(err, synchronization.ErrLeaseLost) {
+			t.Fatalf("release after the last page = %v", err)
+		}
+	})
+}
+
+func TestAFailedPageOfASuspendedOwnerEndsCancelled(t *testing.T) {
+	eachSyncCluster(t, func(t *testing.T, h *syncHarness) {
+		source := h.withCredential(t, h.b1, h.actorB, "Archives", h.keyring)
+		connector := newPagedConnector(150)
+		hold := make(chan struct{})
+		connector.hold["k:doc-099"], connector.fail["k:doc-099"] = hold, unreachable{}
+		worker, store := h.worker(t, connector, &recordingIndex{})
+		claim := h.claim(t, store)
+		done := make(chan struct{})
+		go func() {
+			worker.Process(t.Context(), claim)
+			close(done)
+		}()
+		waitFor(t, connector, "k:doc-099")
+		tenancy := NewTenancyStore(h.provision)
+		if _, err := tenancy.EnsureTenant(t.Context(), journalActor, domain.Tenant{ID: sourceTenantB, Slug: "sources-b0", Name: "Sources", Status: domain.StatusSuspended}, nil); err != nil {
+			t.Fatal(err)
+		}
+		close(hold)
+		<-done
+		runs := h.runs(t, h.b1, source.ID)
+		if len(runs) != 1 || runs[0].State != "cancelled" || runs[0].Reason != "" || runs[0].Cursor != "" {
+			t.Fatalf("runs = %+v", runs)
+		}
+		if row := h.schedule(t, source.ID); row.Failures != 0 || row.Leased || row.DueIn < 59*time.Minute {
+			t.Fatalf("a suspension counted as a failure: %+v", row)
 		}
 	})
 }

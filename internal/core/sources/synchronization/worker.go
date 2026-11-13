@@ -166,7 +166,7 @@ func (w *Worker) synchronize(ctx context.Context, claim Claim) {
 			err = errors.New("discovery cursor too long")
 		}
 		if err != nil {
-			w.finish(ctx, claim, End{RunID: run.ID, State: StateFailed, Reason: ReasonOf(err), Delay: Backoff(claim.Failures+1, w.options.MaxBackoff, w.jitter())}, run.Counters, log)
+			w.fail(ctx, claim, Failure{RunID: run.ID, Reason: ReasonOf(err), Delay: Backoff(claim.Failures+1, w.options.MaxBackoff, w.jitter()), Interval: w.options.Interval}, run.Counters, log)
 			return
 		}
 		commit, err := w.page(ctx, claim, run.ID, source, page)
@@ -188,7 +188,7 @@ func (w *Worker) synchronize(ctx context.Context, claim Claim) {
 		}
 		run.Counters = run.Counters.Add(commit.Counters)
 		if page.Next == "" {
-			w.finish(ctx, claim, End{RunID: run.ID, State: StateSucceeded, Delay: w.options.Interval}, run.Counters, log)
+			log.InfoContext(ctx, "source synchronized", "seen", run.Counters.Seen, "new", run.Counters.New)
 			return
 		}
 		run.Cursor = page.Next
@@ -245,7 +245,7 @@ func (w *Worker) discover(ctx context.Context, claim Claim, source domain.Source
 // cannot hold is left out, and so is a repeated identifier. A new entry is
 // new; a known one keeps its content state.
 func (w *Worker) page(ctx context.Context, claim Claim, runID string, source domain.Source, page domain.Page) (Page, error) {
-	commit := Page{RunID: runID, SourceVersion: source.UpdatedAt, Next: page.Next}
+	commit := Page{RunID: runID, SourceVersion: source.UpdatedAt, Next: page.Next, Interval: w.options.Interval}
 	seen := make(map[string]bool, len(page.Items))
 	for _, item := range page.Items {
 		entry := catalog.Entry{
@@ -283,17 +283,16 @@ func (w *Worker) page(ctx context.Context, claim Claim, runID string, source dom
 	return commit, nil
 }
 
-func (w *Worker) finish(ctx context.Context, claim Claim, end End, counters Counters, log *slog.Logger) {
-	if err := w.store.Finish(ctx, claim, end); err != nil {
+func (w *Worker) fail(ctx context.Context, claim Claim, failure Failure, counters Counters, log *slog.Logger) {
+	err := w.store.Fail(ctx, claim, failure)
+	switch {
+	case errors.Is(err, ErrInactive):
+		log.InfoContext(ctx, "source not synchronized: disabled or suspended")
+	case err != nil:
 		w.abandon(ctx, claim, err, log)
-		return
+	default:
+		log.WarnContext(ctx, "source synchronization failed", "reason", failure.Reason, "seen", counters.Seen, "new", counters.New)
 	}
-	attributes := []any{"state", end.State, "seen", counters.Seen, "new", counters.New}
-	if end.State == StateFailed {
-		log.WarnContext(ctx, "source synchronization failed", append(attributes, "reason", end.Reason)...)
-		return
-	}
-	log.InfoContext(ctx, "source synchronized", attributes...)
 }
 
 // abandon handles a write that failed: a lost lease belongs to another

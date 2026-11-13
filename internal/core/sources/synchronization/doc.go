@@ -1,7 +1,9 @@
 // Package synchronization keeps the catalog of each source up to date: a
 // worker claims a due source under a lease, walks its discovery page by page,
 // and commits each page with the cursor after it, so a run that stops resumes
-// from its last committed page and repeating a page changes nothing.
+// from its last committed page and repeating a page changes nothing. The
+// last page ends the run in the same transaction, so a completed discovery is
+// never walked again.
 //
 // A run is one synchronization of one source, and a source has at most one
 // run in progress. The lease fences every write of a run: a worker whose

@@ -208,7 +208,9 @@
 // an advisory lock on that tenant; every other write runs under the tenant
 // context and the lifecycle barrier, locks the schedule row, and refuses a
 // lease that expired or changed hands. A page, the cursor after it and the
-// run counters commit in one transaction, and the order of locks is the
+// run counters commit in one transaction, the last page ending the run with
+// them; a failure ending a run rechecks the source and its owner, and ends
+// it cancelled when either is no longer active. The order of locks is the
 // barrier, the source row, the schedule row, then runs and entries. The purge
 // hook deletes runs and schedules first. Rollback discards run history and
 // refuses while a cleanup is pending.

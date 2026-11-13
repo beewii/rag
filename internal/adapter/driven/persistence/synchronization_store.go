@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -301,7 +302,18 @@ func (s *SynchronizationStore) Commit(ctx context.Context, claim synchronization
 				return err
 			}
 		}
-		return renew(ctx, tx, claim)
+		if page.Next != "" {
+			return renew(ctx, tx, claim)
+		}
+		// The last page ends the run with its discovery.
+		if _, err := tx.Exec(ctx, `UPDATE source_runs SET state = 'succeeded', ended_at = now() WHERE id = $1`, page.RunID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE source_schedules SET lease_token = NULL, lease_expires_at = NULL, failures = 0,
+				next_due_at = CASE WHEN manual THEN now() ELSE now() + make_interval(secs => $2) END
+			WHERE source_id = $1`, claim.SourceID, page.Interval.Seconds())
+		return err
 	})
 }
 
@@ -325,22 +337,29 @@ func (s *SynchronizationStore) Restart(ctx context.Context, claim synchronizatio
 	})
 }
 
-func (s *SynchronizationStore) Finish(ctx context.Context, claim synchronization.Claim, end synchronization.End) error {
-	failed := end.State == synchronization.StateFailed
-	switch {
-	case end.State != synchronization.StateSucceeded && !failed:
-		return errors.New("finish synchronization run: a run ends succeeded or failed")
-	case failed != (end.Reason != ""):
-		return errors.New("finish synchronization run: a failed run, and only a failed run, has a reason")
+// Fail checks the source as Commit does, so that a source disabled or an
+// owner suspended during a page that failed ends its run cancelled.
+func (s *SynchronizationStore) Fail(ctx context.Context, claim synchronization.Claim, failure synchronization.Failure) error {
+	if !slices.Contains(synchronization.Reasons(), failure.Reason) {
+		return errors.New("fail synchronization run: unknown reason")
 	}
-	return s.write(ctx, claim, "finish synchronization run", func(tx pgx.Tx) error {
+	inactive := false
+	err := s.write(ctx, claim, "fail synchronization run", func(tx pgx.Tx) error {
+		_, active, err := activeSource(ctx, tx, claim.Scope, claim.SourceID)
+		if err != nil {
+			return err
+		}
 		if _, err := fence(ctx, tx, claim); err != nil {
 			return err
+		}
+		state, reason, delay := "failed", string(failure.Reason), failure.Delay
+		if !active {
+			inactive, state, reason, delay = true, "cancelled", "", failure.Interval
 		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE source_runs SET state = $5, reason = NULLIF($6, ''), cursor = NULL, ended_at = now(), heartbeat_at = now()
 			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running'`,
-			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, end.RunID, string(end.State), string(end.Reason))
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, failure.RunID, state, reason)
 		if err != nil {
 			return err
 		}
@@ -349,11 +368,15 @@ func (s *SynchronizationStore) Finish(ctx context.Context, claim synchronization
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE source_schedules SET lease_token = NULL, lease_expires_at = NULL,
-				failures = CASE WHEN $2 THEN failures + 1 ELSE 0 END,
+				failures = failures + CASE WHEN $2 THEN 0 ELSE 1 END,
 				next_due_at = CASE WHEN manual THEN now() ELSE now() + make_interval(secs => $3) END
-			WHERE source_id = $1`, claim.SourceID, failed, end.Delay.Seconds())
+			WHERE source_id = $1`, claim.SourceID, inactive, delay.Seconds())
 		return err
 	})
+	if err == nil && inactive {
+		return synchronization.ErrInactive
+	}
+	return err
 }
 
 // Release needs no tenant context: it writes the schedule row only, which
