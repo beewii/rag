@@ -175,6 +175,7 @@ internal/adapter/driven/amoxtli/              full-text index on amoxtli, one sc
 internal/adapter/driven/netguard/             network policy and guarded dialer of source connectors
 internal/adapter/driven/s3/                   S3-compatible object storage connector
 internal/adapter/driven/smb/                  SMB file share connector
+internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT extractors, in pure Go
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -217,9 +218,10 @@ discoveries omit it.
 [the epic 4 review](docs/implementation/04-extraction.md) settles: it streams
 a document from its connector, in memory and within bounds, routes it to the
 extractor of its format, records the outcome on the catalog entry, and
-returns the text without storing it. Its extractors (PDF, PNG and JPEG
-images, plain text, Markdown, CSV, DOCX, ODT) and its caller, the processing
-of epic 5, come next; nothing calls it yet.
+returns the text without storing it. `internal/adapter/driven/extractors`
+extracts plain text, Markdown, CSV, DOCX and ODT; PDF and images, through
+OCR, and the caller of the step, the processing of epic 5, come next; nothing
+calls it yet.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
