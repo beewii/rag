@@ -15,7 +15,7 @@ type namedExtractor string
 
 func (namedExtractor) Extract(context.Context, io.Reader, Limits) (Text, error) { return Text{}, nil }
 
-func TestRouterPrefersTheContentTypeThenTheExtension(t *testing.T) {
+func TestRouterPrefersASpecificContentTypeThenTheExtension(t *testing.T) {
 	router := NewRouter(
 		Route{Format: "pdf", Extractor: namedExtractor("pdf"), MediaTypes: []string{"application/pdf"}, Extensions: []string{".pdf"}},
 		Route{Format: "text", Extractor: namedExtractor("text"), MediaTypes: []string{"text/plain"}, Extensions: []string{".txt"}},
@@ -30,8 +30,11 @@ func TestRouterPrefersTheContentTypeThenTheExtension(t *testing.T) {
 		found             bool
 	}{
 		{"application/pdf", "a.txt", "pdf", true},
-		{"Text/Plain; charset=utf-8", "a.pdf", "text", true},
+		{"Text/Plain; charset=utf-8", "a.pdf", "pdf", true},
 		{"application/octet-stream", "reports/A.PDF", "pdf", true},
+		{"binary/octet-stream", "notes.txt", "text", true},
+		{"text/plain; charset=utf-8", "budget.xlsx", "", false},
+		{"text/plain", "README", "text", true},
 		{"", "notes.txt", "text", true},
 		{"not a media type", "notes.txt", "text", true},
 		{"text/csv", "table.csv", "", false},
