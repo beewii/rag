@@ -238,6 +238,9 @@ templ sourceMain(state sourceState) {
 				</form>
 			}
 		</section>
+		if state.Synchronization {
+			@sourceSyncSection(state)
+		}
 		<section class="mt-8" aria-labelledby="source-edit-heading">
 			<h2 id="source-edit-heading" class="text-lg font-semibold">{ t(ctx, "sources.section.configuration") }</h2>
 			<form

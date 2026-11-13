@@ -13,6 +13,7 @@ import (
 
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/synchronization"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -88,6 +89,8 @@ func sourceFailureKey(err error) (int, string, bool) {
 		return http.StatusConflict, "sources.error.credential_unreadable", true
 	case errors.Is(err, sourcedomain.ErrCredentialUnavailable):
 		return http.StatusServiceUnavailable, "sources.error.credential_unavailable", true
+	case errors.Is(err, synchronization.ErrInactive):
+		return http.StatusConflict, "sync.error.inactive", true
 	}
 	return 0, "", false
 }
@@ -263,6 +266,7 @@ func (h *handler) renderSource(w http.ResponseWriter, r *http.Request, status in
 	access := organizationAccessFromRequest(r)
 	state.Organization = access.Organization
 	state.CredentialsAvailable = h.sourceConsole.CredentialsAvailable()
+	state.Synchronization = h.syncConsole != nil
 	state.Shell = h.organizationShell(r, access, sectionSources, appshell.Crumb{Label: t(r.Context(), "sources.title"), Href: sourcesPath(access.Organization)}, appshell.Crumb{Label: state.Source.Name})
 	h.renderPageOrFragment(w, r, status, sourcePage(state), sourceMain(state))
 }
@@ -456,6 +460,7 @@ const (
 	sourceSectionCredential = "credential"
 	sourceSectionTest       = "test"
 	sourceSectionStatus     = "status"
+	sourceSectionSync       = "sync"
 )
 
 // sourceForm holds the submitted name and location of a source, as typed. It

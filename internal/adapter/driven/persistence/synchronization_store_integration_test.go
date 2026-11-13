@@ -877,6 +877,21 @@ func TestAManualTriggerMakesASourceDueOnce(t *testing.T) {
 		if row := h.schedule(t, source.ID); row.Manual || row.DueIn < 59*time.Minute {
 			t.Fatalf("a refused trigger changed the schedule: %+v", row)
 		}
+		disabled := h.withCredential(t, h.a1, h.actorA, "Disabled", h.keyring)
+		off := disabled
+		off.State = sources.StateDisabled
+		if _, err := h.store.Update(t.Context(), h.a1, h.actorA, off, disabled.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.owner.Exec(t.Context(), `UPDATE source_schedules SET next_due_at = now() + interval '1 hour' WHERE source_id = $1`, disabled.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := synchronization.RequestRun(t.Context(), store, h.a1, disabled.ID); !errors.Is(err, synchronization.ErrInactive) {
+			t.Fatalf("trigger of a disabled source = %v", err)
+		}
+		if row := h.schedule(t, disabled.ID); row.Manual || row.DueIn < 59*time.Minute {
+			t.Fatalf("a refused trigger of a disabled source changed its schedule: %+v", row)
+		}
 
 		// A trigger during a run starts no second run, and makes the source
 		// due again when the run ends.
@@ -1101,4 +1116,62 @@ func TestSynchronizationMigrationRollback(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRunHistoryPagesTheLatestRunFirst(t *testing.T) {
+	eachSyncCluster(t, func(t *testing.T, h *syncHarness) {
+		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
+		connector := newPagedConnector(5)
+		worker, store := h.worker(t, connector, &recordingIndex{})
+		worker.Process(t.Context(), h.claim(t, store))
+		connector.fail[""] = unreachable{}
+		h.due(t, source.ID)
+		worker.Process(t.Context(), h.claim(t, store))
+		delete(connector.fail, "")
+		h.due(t, source.ID)
+		worker.Process(t.Context(), h.claim(t, store))
+		stored := h.runs(t, h.a1, source.ID)
+		if len(stored) != 3 {
+			t.Fatalf("runs = %+v", stored)
+		}
+
+		first, err := store.ListRuns(t.Context(), h.a1, source.ID, synchronization.RunListRequest{Limit: 2})
+		if err != nil || len(first.Runs) != 2 || first.Next != first.Runs[1].ID || first.Runs[0].ID != stored[2].ID || first.Runs[1].ID != stored[1].ID {
+			t.Fatalf("first page = %+v, %v", first, err)
+		}
+		failed := first.Runs[1]
+		if failed.State != synchronization.RunFailed || failed.Reason != synchronization.ReasonUnreachable || failed.EndedAt.IsZero() || failed.Trigger != synchronization.TriggerScheduled {
+			t.Fatalf("failed run = %+v", failed)
+		}
+		second, err := store.ListRuns(t.Context(), h.a1, source.ID, synchronization.RunListRequest{Limit: 2, After: first.Next})
+		if err != nil || len(second.Runs) != 1 || second.Next != "" || second.Runs[0].ID != stored[0].ID || second.Runs[0].Counters.New != 5 {
+			t.Fatalf("second page = %+v, %v", second, err)
+		}
+		run, err := store.Run(t.Context(), h.a1, source.ID, stored[0].ID)
+		if err != nil || run.State != synchronization.RunSucceeded || run.Counters.Seen != 5 || run.Duration() < 0 {
+			t.Fatalf("run = %+v, %v", run, err)
+		}
+
+		// Another organization or tenant sees neither the runs nor the source.
+		for _, scope := range []sources.Scope{h.a2, h.b1} {
+			if _, err := store.ListRuns(t.Context(), scope, source.ID, synchronization.RunListRequest{Limit: 2}); !errors.Is(err, sources.ErrNotFound) {
+				t.Errorf("list from another scope = %v", err)
+			}
+			if _, err := store.Run(t.Context(), scope, source.ID, stored[0].ID); !errors.Is(err, sources.ErrNotFound) {
+				t.Errorf("run from another scope = %v", err)
+			}
+		}
+		if _, err := store.Run(t.Context(), h.a1, source.ID, "94000000-0000-4000-8000-0000000000ff"); !errors.Is(err, sources.ErrNotFound) {
+			t.Errorf("unknown run = %v", err)
+		}
+
+		// A cursor whose run was pruned is refused rather than skipping runs.
+		asTenant(t, h.owner, sourceTenantA, func(tx pgx.Tx) error {
+			_, err := tx.Exec(context.Background(), `DELETE FROM source_runs WHERE id = $1`, first.Next)
+			return err
+		})
+		if _, err := store.ListRuns(t.Context(), h.a1, source.ID, synchronization.RunListRequest{Limit: 2, After: first.Next}); !errors.Is(err, catalog.ErrStaleCursor) {
+			t.Fatalf("stale cursor = %v", err)
+		}
+	})
 }

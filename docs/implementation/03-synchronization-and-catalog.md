@@ -265,6 +265,28 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
 - The catalog is organization data: the Source catalog and Sync runs screens
   require `manage_sources`, like the Sources screens.
 
+### Catalog and Sync runs screens
+
+Settled in #25.
+
+- The page of a source gains a Synchronization section that links to its
+  Catalog and Sync runs screens and offers Synchronize now for an active
+  source; a disabled source shows that it is not synchronized instead.
+  Every route requires `manage_sources`, like the Sources screens.
+- The Catalog screen lists 50 documents per page by path, with their name,
+  path, size, content type, modification time, content state and missed
+  marker, filtered by content state and by the missed marker. The Sync runs
+  screen lists 25 runs per page, the latest first, with their start time,
+  trigger, state, duration, documents seen and classified reason; a run
+  page adds every counter. Both page forward with a link back to the first
+  page, and a page whose cursor left the list starts again from the first
+  one rather than skipping entries.
+- A run shows its classified reason only, never a provider message, and
+  never its cursor. The screens do not refresh a run in progress on their
+  own.
+- Synchronize now makes the source due at once and returns to the Sync runs
+  screen, which confirms the request; a run in progress finishes first.
+
 ## Deferred
 
 | Topic | Decided in |

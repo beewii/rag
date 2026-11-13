@@ -139,8 +139,9 @@ type Store interface {
 // Triggers makes a source due at once.
 type Triggers interface {
 	// Trigger makes the source of the scope due now, and its next run
-	// manual. A source of another scope is domain.ErrNotFound, and a deleted
-	// owner domain.ErrOwnerDeleted.
+	// manual. A source of another scope is domain.ErrNotFound, a deleted
+	// owner domain.ErrOwnerDeleted, and a disabled source or a suspended
+	// owner ErrInactive.
 	Trigger(ctx context.Context, scope domain.Scope, sourceID string) error
 }
 
