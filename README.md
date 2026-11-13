@@ -213,6 +213,11 @@ content of removed sources. It decides the content state of each entry from
 the change indicators of its connector, and applies the removal rule: an
 entry leaves the catalog, with its index content, after two complete
 discoveries omit it.
+Extraction is not built yet:
+[the epic 4 review](docs/implementation/04-extraction.md) settles its formats
+(PDF, PNG and JPEG images, plain text, Markdown, CSV, DOCX, ODT), OCR through
+indecis-ocr inside the worker, and in-memory processing with no temporary
+file and no persisted extracted text.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

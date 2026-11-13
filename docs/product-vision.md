@@ -124,6 +124,13 @@ One such decision is taken: the index keeps the text of each indexed passage,
 which full-text search and snippets need. See the
 [epic 1 review](implementation/01-indexing-foundation.md).
 
+The MVP guarantees that no source file is kept on durable storage: the bytes
+of a document are streamed to the worker and processed in memory, with no
+temporary file. Extracted text is never persisted: it goes in memory from
+extraction to indexing, and a reindex reads the document again. The
+retained formats are PDF, PNG and JPEG images, plain text, Markdown, CSV,
+DOCX and ODT. See the [epic 4 review](implementation/04-extraction.md).
+
 ## Architecture orientations
 
 - A modular monolith that keeps the core and adapter separation of this
@@ -203,17 +210,13 @@ for that member, without durable retention of original files.
 
 ## Open decisions
 
-- "Never download" can mean "never keep a file on disk" or "never transfer its
-  bytes to the server". The second reading requires moving extraction and
-  indexing next to the sources. The MVP targets no durable storage of
-  originals; any stricter guarantee must be confirmed before it becomes a
-  contractual commitment.
+- "Never download" can also mean "never transfer its bytes to the server",
+  which requires moving extraction and indexing next to the sources. The MVP
+  commits to no durable storage of originals only; the stricter reading is
+  revisited after the MVP.
 - Background indexing calls Xolo without a member's token. The service
   identity RAG uses for those calls, and how Xolo accounts for them, is not
   decided yet.
-- The supported document formats and the retention policy for derived text are
-  established from the actual capabilities of the chosen components and real
-  constraints, without assuming that one dependency covers every case.
 
 ## Current state
 

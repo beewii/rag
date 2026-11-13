@@ -136,7 +136,12 @@ RAG processes documents it does not own. See
 - [ ] Original files are never stored durably; any temporary file has a
       bounded lifetime and a cleanup path that also runs after a failure.
 - [ ] Retention of extracted text and chunks is decided per purpose rather
-      than inherited from a library default.
+      than inherited from a library default. Extracted text is never
+      persisted: it lives in the memory of one processing, from extraction to
+      indexing, and never reaches a log, a response, a run or a file; the
+      index keeps the text of indexed passages only. OCR runs inside RAG, so
+      it is no processor. See the
+      [epic 4 review](implementation/04-extraction.md).
 - [ ] A deletion in the source propagates to the catalog, chunks, embeddings,
       and search indexes.
 - [ ] Embedding calls send document text to Xolo, and passages returned to
