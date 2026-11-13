@@ -62,6 +62,10 @@
 // no version, as their use cases take none. Errors of the sources context are
 // shown as message keys, never as their English text, and logged with
 // identifiers only. Removal goes through a confirmation page.
+// When Options.Sync is set too, the Catalog and Sync runs screens of a source
+// and its Synchronize now action sit below it, under the same permission.
+// They show classified run reasons only, and page forward by the UUID of the
+// last row, starting again from the first page when that row is gone.
 //
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from

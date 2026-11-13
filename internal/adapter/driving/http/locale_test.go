@@ -16,7 +16,9 @@ import (
 
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	catalogdomain "github.com/beewii/rag/internal/core/sources/catalog"
 	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/synchronization"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -185,7 +187,7 @@ func TestLocaleSwitchReturnsToTheCurrentPage(t *testing.T) {
 }
 
 // A key ending with a dot is a prefix completed at runtime and is skipped.
-var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in|sources)\.[a-z0-9_.]*[a-z0-9_])"`)
+var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in|sources|sync)\.[a-z0-9_.]*[a-z0-9_])"`)
 
 // TestMessageKeysExistInTheSourceCatalog keeps literal keys in sync with
 // locales/en.json. Keys built at runtime use the status., role. and
@@ -226,7 +228,7 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	// locale. keys belong to the selector and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {
@@ -258,6 +260,26 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	for _, outcome := range sourcedomain.TestOutcomes() {
 		if _, ok := catalog["sources.outcome."+string(outcome)]; !ok {
 			t.Errorf("missing source test outcome %q", outcome)
+		}
+	}
+	for _, state := range catalogdomain.ContentStates() {
+		if _, ok := catalog["sync.content."+string(state)]; !ok {
+			t.Errorf("missing content state %q", state)
+		}
+	}
+	for _, reason := range synchronization.Reasons() {
+		if _, ok := catalog["sync.reason."+string(reason)]; !ok {
+			t.Errorf("missing run reason %q", reason)
+		}
+	}
+	for _, state := range synchronization.RunStates() {
+		if _, ok := catalog["sync.state."+string(state)]; !ok {
+			t.Errorf("missing run state %q", state)
+		}
+	}
+	for _, trigger := range []synchronization.Trigger{synchronization.TriggerScheduled, synchronization.TriggerManual} {
+		if _, ok := catalog["sync.trigger."+string(trigger)]; !ok {
+			t.Errorf("missing run trigger %q", trigger)
 		}
 	}
 	for _, status := range []string{"pending", "processing", "sent", "failed", "not_queued"} {

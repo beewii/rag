@@ -84,7 +84,10 @@ type sourceState struct {
 	Organization         tenantdomain.Organization
 	Source               sourcedomain.Source
 	CredentialsAvailable bool
-	Form                 sourceForm
+	// Synchronization shows the catalog, the runs and the manual
+	// synchronization of the source.
+	Synchronization bool
+	Form            sourceForm
 	// FormVersion is the version a kept edit form was based on; zero means
 	// the version of Source.
 	FormVersion  time.Time

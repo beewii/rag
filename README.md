@@ -200,7 +200,8 @@ contract each provider adapter implements, as
 `internal/adapter/driven/netguard` is the dialer every connector uses, and
 `internal/adapter/driven/s3` and `internal/adapter/driven/smb` are the
 connectors of the first batch. `serve` composes them with the source store
-and the credential keyring, and the HTTP adapter serves the Sources screens.
+and the credential keyring, and the HTTP adapter serves the Sources screens,
+with the Catalog and Sync runs screens of each source.
 The document catalog and its synchronization by the worker follow
 [the epic 3 review](docs/implementation/03-synchronization-and-catalog.md).
 `internal/core/sources/catalog` holds the catalog entry and its content

@@ -36,6 +36,9 @@ type Options struct {
 	Platform  platformManager
 	// Sources serves the Sources screens; nil leaves them unregistered.
 	Sources sourceManager
+	// Sync serves the Source catalog and Sync runs screens, beside the
+	// Sources screens; nil leaves them unregistered.
+	Sync syncConsole
 
 	BaseURL                string
 	FormActionOrigins      []string
@@ -68,6 +71,7 @@ type handler struct {
 	tenancy               tenancyResolver
 	teamConsole           teamManager
 	sourceConsole         sourceManager
+	syncConsole           syncConsole
 	platform              platformManager
 	authOrigin            *url.URL
 	baseHostname          string
@@ -121,7 +125,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, platform: options.Platform,
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, platform: options.Platform,
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:         !options.Development,
@@ -211,6 +215,9 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	}
 	if h.sourceConsole != nil {
 		h.registerSourceRoutes(mux)
+		if h.syncConsole != nil {
+			h.registerSyncRoutes(mux)
+		}
 	}
 
 	// The tenant console. Reads stay available in every console mode because

@@ -263,6 +263,7 @@ func (h *handler) renderSource(w http.ResponseWriter, r *http.Request, status in
 	access := organizationAccessFromRequest(r)
 	state.Organization = access.Organization
 	state.CredentialsAvailable = h.sourceConsole.CredentialsAvailable()
+	state.Synchronization = h.syncConsole != nil
 	state.Shell = h.organizationShell(r, access, sectionSources, appshell.Crumb{Label: t(r.Context(), "sources.title"), Href: sourcesPath(access.Organization)}, appshell.Crumb{Label: state.Source.Name})
 	h.renderPageOrFragment(w, r, status, sourcePage(state), sourceMain(state))
 }
@@ -456,6 +457,7 @@ const (
 	sourceSectionCredential = "credential"
 	sourceSectionTest       = "test"
 	sourceSectionStatus     = "status"
+	sourceSectionSync       = "sync"
 )
 
 // sourceForm holds the submitted name and location of a source, as typed. It

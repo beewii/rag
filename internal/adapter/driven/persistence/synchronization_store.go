@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -619,4 +620,124 @@ func (s *SynchronizationStore) Trigger(ctx context.Context, scope domain.Scope, 
 		return err
 	})
 	return synchronizationError(err, "trigger synchronization")
+}
+
+var _ synchronization.Runs = (*SynchronizationStore)(nil)
+
+// runColumns read a run without its cursor.
+const runColumns = `id, source_id, trigger, state, COALESCE(reason, ''), items_seen, items_new, items_changed, items_unchanged,
+	items_newly_missed, items_removed, started_at, heartbeat_at, ended_at`
+
+func scanRun(row pgx.Row) (synchronization.RunRecord, error) {
+	var (
+		run   synchronization.RunRecord
+		ended *time.Time
+	)
+	c := &run.Counters
+	err := row.Scan(&run.ID, &run.SourceID, &run.Trigger, &run.State, &run.Reason, &c.Seen, &c.New, &c.Changed, &c.Unchanged,
+		&c.NewlyMissed, &c.Removed, &run.StartedAt, &run.HeartbeatAt, &ended)
+	if ended != nil {
+		run.EndedAt = *ended
+	}
+	return run, err
+}
+
+// readRuns reads the history of a source in one read-only snapshot that
+// also proves the source, as the catalog reads do.
+func (s *SynchronizationStore) readRuns(ctx context.Context, scope domain.Scope, sourceID, operation string, read func(pgx.Tx) error) error {
+	options := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := withTenantTx(ctx, s.pool, options, scope.TenantID(), func(tx pgx.Tx) error {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3)`,
+			scope.TenantID(), scope.OrganizationID(), sourceID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return domain.ErrNotFound
+		}
+		return read(tx)
+	})
+	if errors.Is(err, catalog.ErrStaleCursor) {
+		return err
+	}
+	return synchronizationError(err, operation)
+}
+
+// ListRuns pages the runs of a source, the latest first, by start time then
+// UUID. The cursor is the UUID of the last run of the previous page; a run
+// pruned since is a stale cursor rather than a page that skips runs.
+func (s *SynchronizationStore) ListRuns(ctx context.Context, scope domain.Scope, sourceID string, request synchronization.RunListRequest) (synchronization.RunPage, error) {
+	if err := validateCatalogScope(scope, sourceID); err != nil {
+		return synchronization.RunPage{}, err
+	}
+	if err := request.Validate(); err != nil {
+		return synchronization.RunPage{}, err
+	}
+	var page synchronization.RunPage
+	err := s.readRuns(ctx, scope, sourceID, "list synchronization runs", func(tx pgx.Tx) error {
+		query := `SELECT ` + runColumns + ` FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3`
+		args := []any{scope.TenantID(), scope.OrganizationID(), sourceID}
+		if request.After != "" {
+			var started time.Time
+			err := tx.QueryRow(ctx, `SELECT started_at FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4`,
+				scope.TenantID(), scope.OrganizationID(), sourceID, request.After).Scan(&started)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return catalog.ErrStaleCursor
+			}
+			if err != nil {
+				return err
+			}
+			query += ` AND (started_at, id) < ($4, $5::uuid)`
+			args = append(args, started, request.After)
+		}
+		args = append(args, request.Limit+1)
+		query += ` ORDER BY started_at DESC, id DESC LIMIT $` + strconv.Itoa(len(args))
+		rows, err := tx.Query(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			run, err := scanRun(rows)
+			if err != nil {
+				return err
+			}
+			page.Runs = append(page.Runs, run)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(page.Runs) > request.Limit {
+			page.Runs = page.Runs[:request.Limit]
+			page.Next = page.Runs[request.Limit-1].ID
+		}
+		return nil
+	})
+	if err != nil {
+		return synchronization.RunPage{}, err
+	}
+	return page, nil
+}
+
+func (s *SynchronizationStore) Run(ctx context.Context, scope domain.Scope, sourceID, runID string) (synchronization.RunRecord, error) {
+	if err := validateCatalogScope(scope, sourceID); err != nil {
+		return synchronization.RunRecord{}, err
+	}
+	if domain.ValidateID(runID) != nil {
+		return synchronization.RunRecord{}, domain.ErrNotFound
+	}
+	var run synchronization.RunRecord
+	err := s.readRuns(ctx, scope, sourceID, "read synchronization run", func(tx pgx.Tx) error {
+		var err error
+		run, err = scanRun(tx.QueryRow(ctx, `SELECT `+runColumns+` FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4`,
+			scope.TenantID(), scope.OrganizationID(), sourceID, runID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return synchronization.RunRecord{}, err
+	}
+	return run, nil
 }

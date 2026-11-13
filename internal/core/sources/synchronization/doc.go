@@ -40,5 +40,6 @@
 // cursor of a run in progress only. Logs carry source and run identifiers,
 // counters and reasons: never a name, a path, a cursor, a provider message or
 // a credential. The credential of a source is opened for each connector call
-// only. See docs/implementation/03-synchronization-and-catalog.md.
+// only. Console serves the Catalog and Sync runs screens: the catalog of a
+// source, its run history without cursors, and the manual trigger. See docs/implementation/03-synchronization-and-catalog.md.
 package synchronization
