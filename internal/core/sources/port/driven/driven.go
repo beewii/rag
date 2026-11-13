@@ -57,6 +57,8 @@ type Catalog interface {
 	// RecordPage writes the entries of one discovery page, seen by run, in
 	// one transaction: a new provider identifier gets a new entry, a known
 	// one keeps its UUID and takes the metadata and the content state given.
+	// A page holds 1 to domain.MaxPageLength entries: the caller skips an
+	// empty discovery page.
 	// Every written entry records run and loses the missed marker. It returns
 	// the stored entries in the order given.
 	RecordPage(ctx context.Context, scope domain.Scope, sourceID, runID string, entries []catalog.Entry) ([]catalog.Entry, error)
