@@ -27,8 +27,11 @@ type Run struct {
 	ID      string
 	Trigger Trigger
 	// Cursor is where the discovery resumes; empty starts it.
-	Cursor   string
-	Counters Counters
+	Cursor string
+	// Discovered is a run that walked every page of its discovery: it
+	// resumes with its sweep.
+	Discovered bool
+	Counters   Counters
 }
 
 // Start is a run ready to walk its source.
@@ -44,12 +47,18 @@ type Page struct {
 	// with.
 	SourceVersion time.Time
 	Entries       []catalog.Entry
-	// Next is the cursor after the page; empty ends the discovery, and the
-	// page then ends the run succeeded.
+	// Next is the cursor after the page; empty ends the discovery.
 	Next     string
 	Counters Counters
-	// Interval is when the source is due again after a succeeded run; a
-	// pending manual trigger makes it due at once.
+}
+
+// Sweep is the end of a run that walked every page of its discovery.
+type Sweep struct {
+	RunID string
+	// SourceVersion is the version of the source the discovery walked.
+	SourceVersion time.Time
+	// Interval is when the source is due again; a pending manual trigger
+	// makes it due at once.
 	Interval time.Duration
 }
 
@@ -82,12 +91,28 @@ type Store interface {
 	Begin(ctx context.Context, claim Claim, interval time.Duration) (Start, error)
 	// Commit writes the entries of a page, moves the cursor of the run and
 	// adds to its counters in one transaction, and renews the lease. The
-	// last page, without Next, also ends the run succeeded, clears the
-	// failures and releases the lease, so a completed discovery is never
-	// walked again. A disabled source or a suspended owner is ErrInactive,
-	// and a source changed since SourceVersion ErrSourceChanged: neither
-	// commits anything.
+	// last page, without Next, also records that the run walked its whole
+	// discovery, so that a resumed run goes to its sweep. A disabled source
+	// or a suspended owner is ErrInactive, and a source changed since
+	// SourceVersion ErrSourceChanged: neither commits anything, here as in
+	// Remove and Complete.
 	Commit(ctx context.Context, claim Claim, page Page) error
+	// Removable returns up to limit entries the source holds that an
+	// earlier complete discovery missed and the run did not see. It makes
+	// the checks of Commit, before any index content is deleted, and marks
+	// them for reprocessing, so that an entry whose removal stops halfway
+	// and whose document comes back unchanged is still indexed again.
+	Removable(ctx context.Context, claim Claim, sweep Sweep, limit int) ([]string, error)
+	// Remove deletes those of the entries that are still removable and adds
+	// their count to the removed counter of the run, returning it. Their
+	// index content is gone: it completes the removal of a source disabled
+	// or edited since Removable.
+	Remove(ctx context.Context, claim Claim, sweep Sweep, entryIDs []string) (int, error)
+	// Complete marks missed every entry the run did not see, counts them as
+	// newly missed, ends the run succeeded, clears the failures and releases
+	// the lease, in one transaction. It returns the newly missed count, and
+	// refuses while a removable entry remains.
+	Complete(ctx context.Context, claim Claim, sweep Sweep) (int, error)
 	// Restart clears the cursor and the counters of a run.
 	Restart(ctx context.Context, claim Claim, runID string) error
 	// Fail ends a run failed, clears its cursor, counts one more failure,

@@ -44,6 +44,14 @@ type fakeStore struct {
 	commit   func(n int) error
 	restarts int
 	failed   []Failure
+	// removable are the pages Removable returns, in order.
+	removable [][]string
+	removed   []string
+	completed []Sweep
+	// missed is what Complete counts.
+	missed int
+	// events records index deletions and removals in order.
+	events []string
 	// failErr, when set, is what Fail returns.
 	failErr   error
 	released  []release
@@ -100,9 +108,38 @@ func (s *fakeStore) Fail(_ context.Context, _ Claim, failure Failure) error {
 	return s.failErr
 }
 
-// succeeded reports a run whose last page ended it.
+// succeeded reports a run that completed.
 func (s *fakeStore) succeeded() bool {
-	return len(s.failed) == 0 && len(s.commits) > 0 && s.commits[len(s.commits)-1].Next == ""
+	return len(s.failed) == 0 && len(s.completed) == 1
+}
+
+func (s *fakeStore) Removable(context.Context, Claim, Sweep, int) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.removable) == 0 {
+		return nil, nil
+	}
+	page := s.removable[0]
+	s.removable = s.removable[1:]
+	return page, nil
+}
+
+func (s *fakeStore) Remove(_ context.Context, _ Claim, _ Sweep, ids []string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removed = append(s.removed, ids...)
+	for _, id := range ids {
+		s.events = append(s.events, "remove "+id)
+	}
+	return len(ids), nil
+}
+
+func (s *fakeStore) Complete(_ context.Context, _ Claim, sweep Sweep) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.completed = append(s.completed, sweep)
+	s.events = append(s.events, "complete")
+	return s.missed, nil
 }
 
 func (s *fakeStore) Release(_ context.Context, _ Claim, delay time.Duration, failed bool) error {
@@ -203,15 +240,24 @@ type fakeIndex struct {
 	mu      sync.Mutex
 	deleted []string
 	err     error
+	store   *fakeStore
 }
 
-func (i *fakeIndex) Delete(_ context.Context, _ domain.Scope, id string) error {
+func (i *fakeIndex) Delete(_ context.Context, scope domain.Scope, id string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.err != nil {
 		return i.err
 	}
+	if scope.TenantID() != testTenant || scope.OrganizationID() != testOrg {
+		return errors.New("index content deleted in another scope")
+	}
 	i.deleted = append(i.deleted, id)
+	if i.store != nil {
+		i.store.mu.Lock()
+		i.store.events = append(i.store.events, "index "+id)
+		i.store.mu.Unlock()
+	}
 	return nil
 }
 
@@ -247,8 +293,9 @@ func newHarness(t *testing.T, known map[string]catalog.Entry) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{store: &fakeStore{claims: make(chan Claim, 16)}, connector: &fakeConnector{pages: map[string]domain.Page{}, fail: map[string]error{}},
-		index: &fakeIndex{}, logs: &bytes.Buffer{}}
+	store := &fakeStore{claims: make(chan Claim, 16)}
+	h := &harness{store: store, connector: &fakeConnector{pages: map[string]domain.Page{}, fail: map[string]error{}},
+		index: &fakeIndex{store: store}, logs: &bytes.Buffer{}}
 	logger := slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	h.worker, err = NewWorker(h.store, fakeCatalog{known}, fakeCredentials{sealed: sealed}, keyring,
 		map[domain.Provider]driven.Connector{domain.ProviderS3: h.connector}, h.index, logger, Options{
@@ -288,11 +335,11 @@ func TestRunCommitsEachPageWithItsCursorThenSucceeds(t *testing.T) {
 		first.Entries[0].State != catalog.ContentNew || first.Entries[1].State != catalog.ContentChanged {
 		t.Fatalf("first page = %+v", first)
 	}
-	if first.Counters != (Counters{Seen: 2, New: 1}) || h.store.commits[1].Counters != (Counters{Seen: 1, New: 1}) {
+	if first.Counters != (Counters{Seen: 2, New: 1, Changed: 1}) || h.store.commits[1].Counters != (Counters{Seen: 1, New: 1}) {
 		t.Fatalf("counters = %+v, %+v", first.Counters, h.store.commits[1].Counters)
 	}
-	if !h.store.succeeded() || h.store.commits[1].Interval != time.Hour {
-		t.Fatalf("failed = %+v, last page = %+v", h.store.failed, h.store.commits[1])
+	if !h.store.succeeded() || h.store.completed[0] != (Sweep{RunID: testRun, SourceVersion: testVersion, Interval: time.Hour}) {
+		t.Fatalf("failed = %+v, completed = %+v", h.store.failed, h.store.completed)
 	}
 	if len(h.store.released) != 0 {
 		t.Fatalf("released = %+v", h.store.released)
@@ -301,6 +348,89 @@ func TestRunCommitsEachPageWithItsCursorThenSucceeds(t *testing.T) {
 		t.Fatalf("logs = %s", h.logs.String())
 	}
 	h.private(t)
+}
+
+func TestRunDecidesTheContentStateOfEachItem(t *testing.T) {
+	stored := func(id, version string, size int64, state catalog.ContentState) catalog.Entry {
+		return catalog.Entry{ProviderID: id, Version: version, Size: size, State: state}
+	}
+	h := newHarness(t, map[string]catalog.Entry{
+		"same":    stored("same", `"etag"`, 3, catalog.ContentUnchanged),
+		"pending": stored("pending", `"etag"`, 3, catalog.ContentFailed),
+		"edited":  stored("edited", `"etag-old"`, 3, catalog.ContentUnchanged),
+		"grown":   stored("grown", `"etag"`, 2, catalog.ContentUnchanged),
+	})
+	renamed := item("same")
+	renamed.Name, renamed.Path = "renamed.pdf", "elsewhere/renamed.pdf"
+	h.connector.pages[""] = domain.Page{Items: []domain.Item{renamed, item("pending"), item("edited"), item("grown"), item("fresh")}}
+	h.worker.Process(t.Context(), h.claim)
+	if len(h.store.commits) != 1 {
+		t.Fatalf("commits = %+v", h.store.commits)
+	}
+	states := map[string]catalog.ContentState{}
+	for _, entry := range h.store.commits[0].Entries {
+		states[entry.ProviderID] = entry.State
+	}
+	want := map[string]catalog.ContentState{"same": catalog.ContentUnchanged, "pending": catalog.ContentFailed,
+		"edited": catalog.ContentChanged, "grown": catalog.ContentChanged, "fresh": catalog.ContentNew}
+	for id, state := range want {
+		if states[id] != state {
+			t.Errorf("%s = %q, want %q", id, states[id], state)
+		}
+	}
+	if got := h.store.commits[0].Counters; got != (Counters{Seen: 5, New: 1, Changed: 2, Unchanged: 2}) {
+		t.Fatalf("counters = %+v", got)
+	}
+	h.private(t)
+}
+
+func TestTheSweepRemovesTheIndexContentBeforeTheEntryThenMarksMissed(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}}
+	h.store.removable = [][]string{{"e1", "e2"}, {"e3"}}
+	h.store.missed = 4
+	h.worker.Process(t.Context(), h.claim)
+	want := "index e1,index e2,remove e1,remove e2,index e3,remove e3,complete"
+	if got := strings.Join(h.store.events, ","); got != want {
+		t.Fatalf("events = %s, want %s", got, want)
+	}
+	if !strings.Contains(h.logs.String(), `"removed":3`) || !strings.Contains(h.logs.String(), `"newly_missed":4`) {
+		t.Fatalf("logs = %s", h.logs.String())
+	}
+}
+
+func TestAnIndexFailureKeepsTheEntryAndTheRunResumable(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}}
+	h.store.removable = [][]string{{"e1"}}
+	h.index.err = errors.New("index unavailable")
+	h.worker.Process(t.Context(), h.claim)
+	if len(h.store.removed) != 0 || len(h.store.completed) != 0 || len(h.store.failed) != 0 ||
+		len(h.store.released) != 1 || h.store.released[0] != (release{4 * time.Minute, true}) {
+		t.Fatalf("removed = %v, completed = %v, failed = %v, released = %+v", h.store.removed, h.store.completed, h.store.failed, h.store.released)
+	}
+}
+
+func TestADiscoveredRunResumesWithItsSweep(t *testing.T) {
+	h := newHarness(t, nil)
+	h.store.begin = func(int) (Start, error) {
+		return Start{Run: Run{ID: testRun, Discovered: true, Counters: Counters{Seen: 7}}, Source: testSourceItem()}, nil
+	}
+	h.worker.Process(t.Context(), h.claim)
+	if len(h.connector.cursors) != 0 || !h.store.succeeded() || !strings.Contains(h.logs.String(), `"seen":7`) {
+		t.Fatalf("cursors = %v, completed = %v, logs %s", h.connector.cursors, h.store.completed, h.logs.String())
+	}
+}
+
+func TestAFailedRunNeverSweeps(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}, Next: "cursor-1"}
+	h.connector.fail["cursor-1"] = classified{domain.TestUnreachable}
+	h.store.removable = [][]string{{"e1"}}
+	h.worker.Process(t.Context(), h.claim)
+	if len(h.store.removable) != 1 || len(h.store.completed) != 0 || len(h.index.deleted) != 0 {
+		t.Fatalf("a failed run swept: removable left %v, completed %v", h.store.removable, h.store.completed)
+	}
 }
 
 func TestRunResumesFromThePersistedCursor(t *testing.T) {

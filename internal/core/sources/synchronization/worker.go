@@ -148,6 +148,23 @@ func (w *Worker) synchronize(ctx context.Context, claim Claim) {
 	log = log.With("run_id", start.Run.ID)
 	run, source := start.Run, start.Source
 	for {
+		if run.Discovered {
+			err := w.sweep(ctx, claim, &run, source)
+			if errors.Is(err, ErrInactive) || errors.Is(err, ErrSourceChanged) {
+				if start, err = w.begin(ctx, claim, log); err != nil {
+					return
+				}
+				run, source = start.Run, start.Source
+				continue
+			}
+			if err != nil {
+				w.abandon(ctx, claim, err, log)
+				return
+			}
+			log.InfoContext(ctx, "source synchronized", "seen", run.Counters.Seen, "new", run.Counters.New, "changed", run.Counters.Changed,
+				"unchanged", run.Counters.Unchanged, "newly_missed", run.Counters.NewlyMissed, "removed", run.Counters.Removed)
+			return
+		}
 		page, err := w.discover(ctx, claim, source, run.Cursor)
 		if ctx.Err() != nil {
 			w.release(ctx, claim, 0, false, log)
@@ -187,11 +204,7 @@ func (w *Worker) synchronize(ctx context.Context, claim Claim) {
 			return
 		}
 		run.Counters = run.Counters.Add(commit.Counters)
-		if page.Next == "" {
-			log.InfoContext(ctx, "source synchronized", "seen", run.Counters.Seen, "new", run.Counters.New)
-			return
-		}
-		run.Cursor = page.Next
+		run.Cursor, run.Discovered = page.Next, page.Next == ""
 	}
 }
 
@@ -241,11 +254,11 @@ func (w *Worker) discover(ctx context.Context, claim Claim, source domain.Source
 	return connector.Discover(pageCtx, source, secret, cursor, PageLength)
 }
 
-// page turns a discovery page into catalog entries. An item the catalog
-// cannot hold is left out, and so is a repeated identifier. A new entry is
-// new; a known one keeps its content state.
+// page turns a discovery page into catalog entries, whose content state
+// Decide gives. An item the catalog cannot hold is left out, and so is a
+// repeated identifier.
 func (w *Worker) page(ctx context.Context, claim Claim, runID string, source domain.Source, page domain.Page) (Page, error) {
-	commit := Page{RunID: runID, SourceVersion: source.UpdatedAt, Next: page.Next, Interval: w.options.Interval}
+	commit := Page{RunID: runID, SourceVersion: source.UpdatedAt, Next: page.Next}
 	seen := make(map[string]bool, len(page.Items))
 	for _, item := range page.Items {
 		entry := catalog.Entry{
@@ -272,15 +285,59 @@ func (w *Worker) page(ctx context.Context, claim Claim, runID string, source dom
 	if err != nil {
 		return Page{}, fmt.Errorf("look up catalog entries: %w", err)
 	}
+	capabilities := w.connectors[source.Provider].Capabilities()
 	for i, entry := range commit.Entries {
-		if stored, ok := known[entry.ProviderID]; ok {
-			commit.Entries[i].State = stored.State
-		} else {
+		var stored *catalog.Entry
+		if found, ok := known[entry.ProviderID]; ok {
+			stored = &found
+		}
+		state, changed := Decide(entry, stored, capabilities)
+		commit.Entries[i].State = state
+		switch {
+		case stored == nil:
 			commit.Counters.New++
+		case changed:
+			commit.Counters.Changed++
+		default:
+			commit.Counters.Unchanged++
 		}
 	}
 	commit.Counters.Seen = int64(len(commit.Entries))
 	return commit, nil
+}
+
+// sweep ends a run that walked every page of its discovery: it deletes the
+// index content, then the entries, of what the previous complete discovery
+// missed and this one did not see, then marks missed what this one did not
+// see and ends the run. Removing first means that an entry this run marks
+// missed is never removed by it, even when the sweep is retried.
+func (w *Worker) sweep(ctx context.Context, claim Claim, run *Run, source domain.Source) error {
+	sweep := Sweep{RunID: run.ID, SourceVersion: source.UpdatedAt, Interval: w.options.Interval}
+	for {
+		ids, err := w.store.Removable(ctx, claim, sweep, CleanupPageLength)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		for _, id := range ids {
+			if err := w.index.Delete(ctx, claim.Scope, id); err != nil {
+				return fmt.Errorf("delete index content: %w", err)
+			}
+		}
+		removed, err := w.store.Remove(ctx, claim, sweep, ids)
+		if err != nil {
+			return err
+		}
+		run.Counters.Removed += int64(removed)
+	}
+	missed, err := w.store.Complete(ctx, claim, sweep)
+	if err != nil {
+		return err
+	}
+	run.Counters.NewlyMissed = int64(missed)
+	return nil
 }
 
 func (w *Worker) fail(ctx context.Context, claim Claim, failure Failure, counters Counters, log *slog.Logger) {

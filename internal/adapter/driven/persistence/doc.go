@@ -214,4 +214,10 @@
 // barrier, the source row, the schedule row, then runs and entries. The purge
 // hook deletes runs and schedules first. Rollback discards run history and
 // refuses while a cleanup is pending.
+// Migration 000027 adds source_runs.discovered. The last page of a run sets
+// it instead of ending the run; the sweep then removes, one fenced
+// transaction per batch, only the entries missed earlier and still unseen by
+// the run, after the worker deleted their index content, and Complete marks
+// the unseen ones missed and ends the run in one transaction. Rollback drops
+// the column: a run in progress resumed afterwards walks its source again.
 package persistence

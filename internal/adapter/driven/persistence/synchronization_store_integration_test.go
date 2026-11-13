@@ -36,13 +36,17 @@ type pagedConnector struct {
 	// fail fails the page at a cursor.
 	fail map[string]error
 	// late adds an item to the page at a cursor.
-	late    map[string]string
-	cursors []string
-	reached chan string
+	late map[string]string
+	// gone hides items, and versions replaces the version of others.
+	gone     map[string]bool
+	versions map[string]string
+	cursors  []string
+	reached  chan string
 }
 
 func newPagedConnector(items int) *pagedConnector {
-	return &pagedConnector{items: items, hold: map[string]chan struct{}{}, fail: map[string]error{}, late: map[string]string{}, reached: make(chan string, 64)}
+	return &pagedConnector{items: items, hold: map[string]chan struct{}{}, fail: map[string]error{}, late: map[string]string{},
+		gone: map[string]bool{}, versions: map[string]string{}, reached: make(chan string, 64)}
 }
 
 func (c *pagedConnector) Capabilities() sources.Capabilities { return sources.Capabilities{} }
@@ -61,7 +65,19 @@ func (c *pagedConnector) Discover(ctx context.Context, _ sources.Source, secret 
 	}
 	c.mu.Lock()
 	c.cursors = append(c.cursors, cursor)
-	hold, fail, late, items := c.hold[cursor], c.fail[cursor], c.late[cursor], c.items
+	hold, fail, late := c.hold[cursor], c.fail[cursor], c.late[cursor]
+	var listed []sources.Item
+	for i := range c.items {
+		if c.gone[docID(i)] {
+			continue
+		}
+		version := fmt.Sprintf(`"etag-%d"`, i)
+		if replaced, ok := c.versions[docID(i)]; ok {
+			version = replaced
+		}
+		listed = append(listed, sources.Item{ID: docID(i), Name: docID(i) + ".pdf", Path: "reports/" + docID(i) + ".pdf",
+			Size: int64(i), ModifiedAt: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), Version: version})
+	}
 	c.mu.Unlock()
 	c.reached <- cursor
 	if hold != nil {
@@ -80,20 +96,17 @@ func (c *pagedConnector) Discover(ctx context.Context, _ sources.Source, secret 
 		if !ok {
 			return sources.Page{}, sources.ErrCursorRefused
 		}
-		for start < items && docID(start) <= after {
+		for start < len(listed) && listed[start].ID <= after {
 			start++
 		}
 	}
-	var page sources.Page
-	for i := start; i < min(start+limit, items); i++ {
-		page.Items = append(page.Items, sources.Item{ID: docID(i), Name: docID(i) + ".pdf", Path: "reports/" + docID(i) + ".pdf",
-			Size: int64(i), ModifiedAt: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), Version: fmt.Sprintf(`"etag-%d"`, i)})
-	}
+	end := min(start+limit, len(listed))
+	page := sources.Page{Items: listed[start:end]}
 	if late != "" {
 		page.Items = append(page.Items, sources.Item{ID: late, Name: late, Path: late, ModifiedAt: time.Now()})
 	}
-	if start+limit < items {
-		page.Next = "k:" + docID(start+limit-1)
+	if end < len(listed) {
+		page.Next = "k:" + listed[end-1].ID
 	}
 	return page, nil
 }
@@ -113,13 +126,15 @@ type recordingIndex struct {
 	mu      sync.Mutex
 	deleted []string
 	err     error
+	// failAfter, when positive, fails every deletion after that many.
+	failAfter int
 }
 
 func (i *recordingIndex) Delete(_ context.Context, _ sources.Scope, id string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.err != nil {
-		return i.err
+	if i.err != nil || (i.failAfter > 0 && len(i.deleted) >= i.failAfter) {
+		return errors.New("index unavailable")
 	}
 	i.deleted = append(i.deleted, id)
 	return nil
@@ -555,7 +570,7 @@ func TestACommitIsAllOrNothing(t *testing.T) {
 	})
 }
 
-func TestTheLastPageEndsTheRun(t *testing.T) {
+func TestTheLastPageRecordsACompleteDiscovery(t *testing.T) {
 	eachSyncCluster(t, func(t *testing.T, h *syncHarness) {
 		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
 		_, store := h.worker(t, newPagedConnector(0), &recordingIndex{})
@@ -564,21 +579,36 @@ func TestTheLastPageEndsTheRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		sweep := synchronization.Sweep{RunID: start.Run.ID, SourceVersion: source.UpdatedAt, Interval: time.Hour}
+		if _, err := store.Complete(t.Context(), claim, sweep); err == nil {
+			t.Fatal("a run completed before walking its discovery")
+		}
 		if err := store.Commit(t.Context(), claim, synchronization.Page{RunID: start.Run.ID, SourceVersion: source.UpdatedAt,
-			Entries: []catalog.Entry{catalogEntry("a.pdf")}, Counters: synchronization.Counters{Seen: 1, New: 1}, Interval: time.Hour}); err != nil {
+			Entries: []catalog.Entry{catalogEntry("a.pdf")}, Counters: synchronization.Counters{Seen: 1, New: 1}}); err != nil {
 			t.Fatal(err)
 		}
-		// Nothing is left to resume: a stop right after the last page
-		// cannot walk the discovery again.
+		// A stop right after the last page resumes with the sweep, never
+		// with a second walk.
+		if err := store.Release(t.Context(), claim, 0, false); err != nil {
+			t.Fatal(err)
+		}
+		claim = h.claim(t, store)
+		resumed, err := store.Begin(t.Context(), claim, time.Hour)
+		if err != nil || resumed.Run.ID != start.Run.ID || !resumed.Run.Discovered || resumed.Run.Cursor != "" || resumed.Run.Counters.Seen != 1 {
+			t.Fatalf("resumed = %+v, %v", resumed.Run, err)
+		}
+		if missed, err := store.Complete(t.Context(), claim, sweep); err != nil || missed != 0 {
+			t.Fatalf("complete = %d, %v", missed, err)
+		}
 		runs := h.runs(t, h.a1, source.ID)
-		if len(runs) != 1 || runs[0].State != "succeeded" || runs[0].Cursor != "" || runs[0].Seen != 1 {
+		if len(runs) != 1 || runs[0].State != "succeeded" || runs[0].Seen != 1 {
 			t.Fatalf("runs = %+v", runs)
 		}
 		if row := h.schedule(t, source.ID); row.Leased || row.Failures != 0 || row.DueIn < 59*time.Minute {
 			t.Fatalf("schedule = %+v", row)
 		}
-		if err := store.Release(t.Context(), claim, 0, false); !errors.Is(err, synchronization.ErrLeaseLost) {
-			t.Fatalf("release after the last page = %v", err)
+		if _, err := store.Complete(t.Context(), claim, sweep); !errors.Is(err, synchronization.ErrLeaseLost) {
+			t.Fatalf("second complete = %v", err)
 		}
 	})
 }
@@ -1051,6 +1081,23 @@ func TestSynchronizationMigrationRollback(t *testing.T) {
 			}
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 26 again: %v", err)
+			}
+			discovered := func() bool {
+				t.Helper()
+				var present bool
+				if err := owner.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.source_runs'::regclass AND attname = 'discovered' AND NOT attisdropped)`).Scan(&present); err != nil {
+					t.Fatal(err)
+				}
+				return present
+			}
+			if err := engine.Steps(1); err != nil || !discovered() {
+				t.Fatalf("migrate to 27: %v, discovered column %t", err, discovered())
+			}
+			if err := engine.Steps(-1); err != nil || discovered() {
+				t.Fatalf("roll back 000027: %v, discovered column %t", err, discovered())
+			}
+			if err := engine.Steps(1); err != nil {
+				t.Fatalf("migrate to 27 again: %v", err)
 			}
 		})
 	}
