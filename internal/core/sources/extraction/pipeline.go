@@ -76,9 +76,12 @@ func NewPipeline(entries Entries, sources Sources, keyring *credential.Keyring, 
 
 // Process extracts one revision of an entry and records its outcome. It
 // returns the text of an extracted entry, to be handed on in memory, and the
-// outcome recorded. An attempt whose entry changed is ErrStale, an entry that
-// left the catalog domain.ErrNotFound, and an attempt its caller canceled
-// the error of ctx: none records anything.
+// outcome recorded, with a nil error also when that outcome is unsupported
+// or failed: the outcome is the result. An attempt whose entry changed is
+// ErrStale, an entry or a source that left the catalog domain.ErrNotFound,
+// an attempt its caller canceled the error of ctx, and a failure of the
+// deployment rather than of the document, such as a store error or a
+// provider no connector serves, that error: none records anything.
 func (p *Pipeline) Process(ctx context.Context, attempt Attempt) (Text, catalog.Extraction, error) {
 	select {
 	case p.slots <- struct{}{}:
@@ -99,6 +102,10 @@ func (p *Pipeline) Process(ctx context.Context, attempt Attempt) (Text, catalog.
 	text, format, err := p.extract(ctx, attempt, entry)
 	if ctx.Err() != nil {
 		return Text{}, catalog.Extraction{}, ctx.Err()
+	}
+	var environment environmentError
+	if errors.As(err, &environment) {
+		return Text{}, catalog.Extraction{}, environment.err
 	}
 	outcome := catalog.Extraction{State: catalog.ExtractionExtracted, OCR: text.OCR}
 	switch {
@@ -124,6 +131,13 @@ func (p *Pipeline) Process(ctx context.Context, attempt Attempt) (Text, catalog.
 
 var errUnsupported = errors.New("unsupported format")
 
+// environmentError is a failure of the deployment, not of the document: it
+// is returned to the caller and never recorded on the entry.
+type environmentError struct{ err error }
+
+func (e environmentError) Error() string { return e.err.Error() }
+func (e environmentError) Unwrap() error { return e.err }
+
 // extract streams the document to its extractor within the bounds. The
 // stream is closed on every path, and its credential lives for this read
 // only.
@@ -134,15 +148,20 @@ func (p *Pipeline) extract(ctx context.Context, attempt Attempt, entry catalog.E
 	}
 	source, err := p.sources.Get(ctx, attempt.Scope, attempt.SourceID)
 	if err != nil {
-		return Text{}, route.Format, fmt.Errorf("read source: %w", err)
+		return Text{}, route.Format, environmentError{fmt.Errorf("read source: %w", err)}
 	}
 	connector, ok := p.connectors[source.Provider]
 	if !ok {
-		return Text{}, route.Format, domain.ErrProviderUnavailable
+		return Text{}, route.Format, environmentError{domain.ErrProviderUnavailable}
 	}
 	secret, err := p.keyring.OpenFor(ctx, p.sources, attempt.Scope, source)
-	if err != nil {
+	switch {
+	case errors.Is(err, domain.ErrCredentialMissing), errors.Is(err, domain.ErrCredentialUnavailable), errors.Is(err, domain.ErrCredentialUnreadable):
+		// The credential of the source cannot be used: recorded with its
+		// class, as a run records it.
 		return Text{}, route.Format, err
+	case err != nil:
+		return Text{}, route.Format, environmentError{err}
 	}
 	readCtx, cancel := context.WithTimeout(ctx, p.options.Timeout)
 	defer cancel()

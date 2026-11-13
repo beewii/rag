@@ -59,11 +59,12 @@ func (f *fakeEntries) RecordExtraction(_ context.Context, _ domain.Scope, _, _ s
 type fakeSources struct {
 	sealed credential.Sealed
 	err    error
+	getErr error
 }
 
 func (f fakeSources) Get(context.Context, domain.Scope, string) (domain.Source, error) {
 	return domain.Source{ID: testSource, Provider: domain.ProviderS3, Name: "Archives", State: domain.StateActive,
-		S3: &domain.S3Location{Endpoint: "https://s3.example", Bucket: "archives"}}, nil
+		S3: &domain.S3Location{Endpoint: "https://s3.example", Bucket: "archives"}}, f.getErr
 }
 
 func (f fakeSources) LoadCredential(context.Context, domain.Scope, string) (credential.Sealed, error) {
@@ -349,6 +350,29 @@ func TestAFailureIsRecordedWithItsClassOnly(t *testing.T) {
 				t.Fatal("the stream was left open")
 			}
 			h.private(t, err)
+		})
+	}
+}
+
+func TestAFailureOfTheDeploymentIsReturnedNotRecorded(t *testing.T) {
+	database := errors.New("connection refused")
+	for _, tc := range []struct {
+		name string
+		edit func(*harness)
+		want error
+	}{
+		{"source unreadable", func(h *harness) { h.pipeline.sources = fakeSources{getErr: database} }, database},
+		{"source removed", func(h *harness) { h.pipeline.sources = fakeSources{getErr: domain.ErrNotFound} }, domain.ErrNotFound},
+		{"credential unreadable from the store", func(h *harness) { h.pipeline.sources = fakeSources{err: database} }, database},
+		{"provider not served", func(h *harness) { h.pipeline.connectors = nil }, domain.ErrProviderUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Options{})
+			tc.edit(h)
+			_, outcome, err := h.pipeline.Process(t.Context(), h.attempt)
+			if !errors.Is(err, tc.want) || outcome != (catalog.Extraction{}) || len(h.entries.recorded) != 0 {
+				t.Fatalf("err = %v, outcome = %+v, recorded = %+v", err, outcome, h.entries.recorded)
+			}
 		})
 	}
 }

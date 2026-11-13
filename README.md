@@ -520,6 +520,11 @@ Important variables:
 | `RAG_ACCESS_EMAIL_RETENTION` | `720h` |
 | `RAG_ORPHAN_PRINCIPAL_RETENTION` | `720h` |
 
+The `RAG_EXTRACTION_*` settings take effect with the processing of epic 5
+(#33), which calls the extraction step. A worker needs up to
+`RAG_EXTRACTION_CONCURRENCY` times the bytes and the expansion of one document
+for it; see [transient processing](docs/implementation/04-extraction.md#transient-processing).
+
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for
 the base URL and OIDC issuer, permits only generic OIDC, requires four distinct
