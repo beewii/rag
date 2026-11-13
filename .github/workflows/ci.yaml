@@ -43,6 +43,8 @@ jobs:
 
       - name: Set up toolchain
         uses: ./.github/actions/setup-toolchain
+        with:
+          indecis-ocr-ssh-key: ${{ secrets.INDECIS_OCR_SSH_KEY }}
 
       - name: Format
         run: |
@@ -90,6 +92,8 @@ jobs:
 
       - name: Set up toolchain
         uses: ./.github/actions/setup-toolchain
+        with:
+          indecis-ocr-ssh-key: ${{ secrets.INDECIS_OCR_SSH_KEY }}
 
       - name: Integration test
         run: make test-integration
@@ -105,9 +109,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up toolchain
-        uses: ./.github/actions/setup-toolchain
-
       - name: Check out App Covenant
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,6 +117,13 @@ jobs:
           ssh-key: ${{ secrets.APP_COVENANT_SSH_KEY }}
           persist-credentials: false
           path: .tmp/app-covenant
+
+      # After the App Covenant checkout: the toolchain sets GIT_SSH_COMMAND, which
+      # would take precedence over the checkout's own key.
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          indecis-ocr-ssh-key: ${{ secrets.INDECIS_OCR_SSH_KEY }}
 
       - name: Test provisioning contract
         id: contract
@@ -145,6 +153,14 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # The build fetches the private indecis-ocr module over SSH with this key.
+      - name: Write the indecis-ocr deploy key
+        env:
+          KEY: ${{ secrets.INDECIS_OCR_SSH_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/indecis-ocr.key"
+
       # mode=max also caches the layers of the intermediate stages, where the work is.
       - name: Build production image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -154,6 +170,7 @@ jobs:
           context: .
           load: true
           tags: rag:local
+          ssh: default=${{ runner.temp }}/indecis-ocr.key
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

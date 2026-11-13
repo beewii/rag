@@ -100,18 +100,32 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
   the bytes never leave the process. A page without a sound text layer is
   rendered by poppler's `pdftoppm`, run as a subprocess that reads the PDF
   on its standard input and writes the image on its standard output, so no
-  temporary file is needed. The image of the worker gains `poppler-utils`.
+  temporary file is needed. The runtime image is `distroless/cc` with
+  `pdftoppm` and the libraries it links copied from Debian trixie, still
+  without a shell.
+- A page whose text layer is sound is read from it without being rendered:
+  the check of indecis-ocr for ink under each line, and the reading of text
+  inside the pictures of a born-digital page, are left out, which saves one
+  rendering per page.
 - OCR runs at most `RAG_OCR_CONCURRENCY` documents at once per worker, so
   that it cannot starve synchronization.
 - Its models are read from the directory `RAG_OCR_MODELS`. Without it, a PDF
   page with a text layer is still read and a page that needs OCR fails its
   document with the `ocr_unavailable` reason. The language model is used
   when the directory holds it.
-- The library has no release tag yet, its trained weights are neither
-  versioned nor published, and its PDF reader decompresses streams with no
-  budget. A tagged release with published weights and their license, and a
-  decompression budget its callers set, is a prerequisite of #30. Owner:
-  the indecis-ocr maintainers.
+- RAG uses release `v0.1.0`. Its models are release assets: `det/` and
+  `rec/` (4.5 MB), and the language model `lm.bin` (66 MB), under CC BY-SA
+  4.0. RAG does not ship them: the operator downloads them, checks them
+  against `SHA256SUMS`, and points `RAG_OCR_MODELS` at them.
+- The repository is private: the Go module is fetched over SSH, with a
+  deploy key in CI (`INDECIS_OCR_SSH_KEY`) and in the Docker build
+  (`docker build --ssh`), against pinned GitHub host keys, never through the
+  public module proxy. The models need an account that reads the
+  repository.
+- Its PDF reader decompresses each stream whole, with no budget: a small
+  PDF can expand in the memory of the worker past every bound. This is a
+  known risk, accepted for #30; a decompression budget its callers set
+  remains a request to the indecis-ocr maintainers.
 
 ### Transient processing
 
@@ -130,9 +144,9 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
     image of more than `RAG_OCR_MAX_PIXELS` pixels is never decoded;
   - PDF pages without a text layer are rendered at 200 dpi, scaled down
     by `pdftoppm` to fit `RAG_OCR_MAX_PIXELS`;
-  - PDF streams are decompressed by the reader of indecis-ocr, which must
-    stop at `RAG_EXTRACTION_MAX_EXPANDED` as well: a decompression budget
-    is part of the release #30 waits for.
+  - PDF streams are decompressed by the reader of indecis-ocr with no
+    budget, the known risk above: `RAG_EXTRACTION_MAX_EXPANDED` does not
+    bound them yet.
 - One document takes at most `RAG_EXTRACTION_TIMEOUT`, and OCR reads at most
   `RAG_OCR_MAX_PAGES` pages of it; more fail it with the `timeout` or
   `too_many_pages` reason. Canceling the processing ends the stream, the
@@ -161,8 +175,8 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
 | `RAG_OCR_CONCURRENCY` | `2` | 1 to `RAG_EXTRACTION_CONCURRENCY` |
 | `RAG_OCR_MODELS` | empty (OCR unavailable) | a readable directory |
 
-The `RAG_EXTRACTION_*` variables exist (#28); #30 adds the `RAG_OCR_*` ones
-with these defaults and rules.
+The `RAG_EXTRACTION_*` variables come with #28, the `RAG_OCR_*` ones with
+#30; `RAG_OCR_MODELS` must be an absolute path.
 
 ### Extraction outcome
 
@@ -202,7 +216,7 @@ with these defaults and rules.
 | Topic | Owner |
 | --- | --- |
 | No byte of a document on the RAG server | Product owner, after the MVP |
-| Release of indecis-ocr, its weights, and a decompression budget for PDF streams | indecis-ocr maintainers, before #30 |
+| A decompression budget for PDF streams, accepted as a known risk by #30 | indecis-ocr maintainers |
 | Further formats: DOC, XLSX, PPTX, ODS, ODP, RTF, HTML, TIFF | The review that adds them |
 | Retry policy of failed documents | Epic 5 review (#33) |
 | Handwriting and scripts other than Latin, Greek and Cyrillic | indecis-ocr maintainers |

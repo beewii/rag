@@ -1,9 +1,27 @@
 name: Set up toolchain
 description: Install Go and Node.js, restore the Go caches of the job, and build what the Go packages embed.
 
+inputs:
+  indecis-ocr-ssh-key:
+    description: Deploy key that reads beewii/indecis-ocr, a private Go module.
+    required: true
+
 runs:
   using: composite
   steps:
+    # The key lives in the temporary directory of the job, which the runner
+    # removes, never in ~/.ssh: a self-hosted runner is shared between jobs.
+    # The Makefile routes the module over SSH; this gives git the key.
+    - name: Give Go access to indecis-ocr
+      shell: bash
+      env:
+        KEY: ${{ inputs.indecis-ocr-ssh-key }}
+      run: |
+        key="$RUNNER_TEMP/indecis-ocr.key"
+        umask 077
+        printf '%s\n' "$KEY" > "$key"
+        echo "GIT_SSH_COMMAND=ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/scripts/github_known_hosts -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
+
     # The action would cache ~/.cache/go-build, which the Makefile does not use, under
     # one key shared by the parallel jobs, so only the first job to finish would save.
     - name: Set up Go

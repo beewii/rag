@@ -671,7 +671,7 @@ func TestExtractionSettings(t *testing.T) {
 		t.Fatalf("extraction defaults = %d %d %v %d", cfg.ExtractionMaxBytes, cfg.ExtractionMaxExpanded, cfg.ExtractionTimeout, cfg.ExtractionConcurrency)
 	}
 	for _, values := range []map[string]string{
-		{"EXTRACTION_MAX_BYTES": "1MiB", "EXTRACTION_MAX_EXPANDED": "1MiB", "EXTRACTION_TIMEOUT": "1m", "EXTRACTION_CONCURRENCY": "1"},
+		{"EXTRACTION_MAX_BYTES": "1MiB", "EXTRACTION_MAX_EXPANDED": "1MiB", "EXTRACTION_TIMEOUT": "1m", "EXTRACTION_CONCURRENCY": "1", "OCR_CONCURRENCY": "1"},
 		{"EXTRACTION_MAX_BYTES": "1GiB", "EXTRACTION_MAX_EXPANDED": "4GiB", "EXTRACTION_TIMEOUT": "1h", "EXTRACTION_CONCURRENCY": "64"},
 	} {
 		for key, value := range values {
@@ -695,6 +695,40 @@ func TestExtractionSettings(t *testing.T) {
 		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
 			t.Setenv(Prefix+"EXTRACTION_MAX_BYTES", "1GiB")
 			t.Setenv(Prefix+"EXTRACTION_MAX_EXPANDED", "1GiB")
+			t.Setenv(Prefix+tc.variable, tc.value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Load() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestOCRSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.OCRModels != "" || cfg.OCRMaxPages != 500 || cfg.OCRMaxPixels != 40_000_000 || cfg.OCRConcurrency != 2 {
+		t.Fatalf("OCR defaults = %q %d %d %d", cfg.OCRModels, cfg.OCRMaxPages, cfg.OCRMaxPixels, cfg.OCRConcurrency)
+	}
+	t.Setenv(Prefix+"OCR_MODELS", "/srv/ocr-models")
+	t.Setenv(Prefix+"OCR_MAX_PAGES", "5000")
+	t.Setenv(Prefix+"OCR_MAX_PIXELS", "200000000")
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "4")
+	if _, err := Load(); err != nil {
+		t.Fatalf("upper bounds refused: %v", err)
+	}
+	for _, tc := range []struct{ variable, value, want string }{
+		{"OCR_MODELS", "models", "OCR models"},
+		{"OCR_MAX_PAGES", "0", "OCR max pages"},
+		{"OCR_MAX_PAGES", "5001", "OCR max pages"},
+		{"OCR_MAX_PIXELS", "0", "OCR max pixels"},
+		{"OCR_MAX_PIXELS", "200000001", "OCR max pixels"},
+		{"OCR_CONCURRENCY", "0", "OCR concurrency"},
+		{"OCR_CONCURRENCY", "5", "OCR concurrency"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
 			t.Setenv(Prefix+tc.variable, tc.value)
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Load() error = %v, want %q", err, tc.want)

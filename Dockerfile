@@ -1,8 +1,13 @@
 FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS gomod
 
 WORKDIR /src
+# indecis-ocr is a private module: it is fetched over SSH, with the key the
+# build is given (docker build --ssh default), against pinned host keys.
+ENV GOPRIVATE=github.com/beewii/indecis-ocr
+COPY scripts/github_known_hosts /etc/ssh/ssh_known_hosts
+RUN git config --global url."ssh://git@github.com/beewii/indecis-ocr".insteadOf "https://github.com/beewii/indecis-ocr"
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=ssh go mod download
 COPY scripts/vendor-templui-assets.sh ./scripts/vendor-templui-assets.sh
 RUN ./scripts/vendor-templui-assets.sh
 
@@ -20,9 +25,10 @@ RUN npm run assets:vendor && npm run css:build
 FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS build
 
 WORKDIR /src
+ENV GOPRIVATE=github.com/beewii/indecis-ocr
 # Only the dependency files key these layers, so a source change keeps them.
 COPY go.mod go.sum Makefile ./
-RUN go mod download
+COPY --from=gomod /go/pkg/mod /go/pkg/mod
 RUN make tools/templ/bin/templ
 # Same flags as the final build, which reuses this compilation.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath std
@@ -44,8 +50,27 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/rag \
     ./cmd/rag
 
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+# poppler's pdftoppm renders the PDF pages OCR reads. It is copied with the
+# libraries it links, except those of glibc and libstdc++, which the runtime
+# image holds in the same Debian release.
+FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS poppler
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    mkdir -p /out/usr/bin; \
+    cp /usr/bin/pdftoppm /out/usr/bin/; \
+    ldd /usr/bin/pdftoppm | awk '$3 ~ /^\// { print $3 }' | while read -r lib; do \
+        case "$(basename "$lib")" in libc.so.*|libm.so.*|libgcc_s.so.*|libstdc++.so.*|ld-linux*) continue ;; esac; \
+        dest="/out$(realpath "$(dirname "$lib")")"; \
+        mkdir -p "$dest"; \
+        cp -L "$lib" "$dest/"; \
+    done
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2
+
+COPY --from=poppler /out/ /
 COPY --from=build /out/rag /rag
 EXPOSE 8080 8443
 USER nonroot:nonroot
