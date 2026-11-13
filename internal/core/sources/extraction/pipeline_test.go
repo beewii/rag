@@ -365,7 +365,9 @@ func TestAFailureOfTheDeploymentIsReturnedNotRecorded(t *testing.T) {
 		{"credential unreadable from the store", func(h *harness) { h.pipeline.sources = fakeSources{err: database} }, database},
 		{"provider not served", func(h *harness) { h.pipeline.connectors = nil }, domain.ErrProviderUnavailable},
 		{"no credential key", func(h *harness) { h.pipeline.keyring = nil }, domain.ErrCredentialUnavailable},
-		{"a key the deployment lacks", func(h *harness) { h.pipeline.sources = fakeSources{sealed: credential.Sealed{Version: 1, KeyID: "retired"}} }, domain.ErrCredentialUnreadable},
+		{"a key the deployment lacks", func(h *harness) {
+			h.pipeline.sources = fakeSources{sealed: credential.Sealed{Version: 1, KeyID: "retired"}}
+		}, domain.ErrCredentialUnreadable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Options{})
