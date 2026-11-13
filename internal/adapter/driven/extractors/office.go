@@ -17,20 +17,32 @@ import (
 
 var zipMagic = []byte("PK\x03\x04")
 
-// openPart reads a ZIP document into memory and opens the part that holds
-// its text, through a reader that fails with ErrTooLarge past the expansion
-// bound, whatever size the archive declares.
+// openPart checks that a document starts as a ZIP archive, reads the rest
+// into memory, and opens the part that holds its text, through a reader that
+// fails with ErrTooLarge past the expansion bound, whatever size the archive
+// declares.
 func openPart(ctx context.Context, content io.Reader, limits extraction.Limits, name string) (*zip.Reader, io.ReadCloser, error) {
-	data, err := io.ReadAll(content)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	magic := make([]byte, len(zipMagic))
+	if _, err := io.ReadFull(content, magic); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, nil, fmt.Errorf("%w: not a ZIP archive", extraction.ErrCorrupted)
+		}
+		return nil, nil, err
+	}
+	if !bytes.Equal(magic, zipMagic) {
+		return nil, nil, fmt.Errorf("%w: not a ZIP archive", extraction.ErrCorrupted)
+	}
+	rest, err := io.ReadAll(content)
 	if err != nil {
 		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	if !bytes.HasPrefix(data, zipMagic) {
-		return nil, nil, fmt.Errorf("%w: not a ZIP archive", extraction.ErrCorrupted)
-	}
+	data := append(magic, rest...)
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: unreadable archive", extraction.ErrCorrupted)
@@ -69,26 +81,53 @@ func (p *boundedPart) Read(buffer []byte) (int, error) {
 	return n, err
 }
 
-// paragraphs collects the paragraphs of an XML part.
+// paragraphs collects the paragraphs of an XML part. A paragraph nested in
+// another, such as a text box or a note, ends the text of the outer one so
+// far, is a paragraph of its own, and the outer one goes on after it; each
+// keeps its heading level. Runs of whitespace are collapsed.
 type paragraphs struct {
-	list    []extraction.Paragraph
-	text    strings.Builder
-	heading int
+	list     []extraction.Paragraph
+	text     strings.Builder
+	headings []int
 }
 
-func (p *paragraphs) end() {
+func (p *paragraphs) flush() {
+	heading := 0
+	if len(p.headings) > 0 {
+		heading = p.headings[len(p.headings)-1]
+	}
 	if text := strings.Join(strings.Fields(p.text.String()), " "); text != "" {
-		p.list = append(p.list, extraction.Paragraph{Text: text, Heading: p.heading})
+		p.list = append(p.list, extraction.Paragraph{Text: text, Heading: heading})
 	}
 	p.text.Reset()
-	p.heading = 0
 }
 
-// tokens walks an XML part, checking for cancellation as it goes. A syntax
-// error is a corrupted document; an expansion past the bound stays too
-// large.
-func tokens(ctx context.Context, part io.Reader, visit func(xml.Token)) error {
+func (p *paragraphs) open(heading int) {
+	p.flush()
+	p.headings = append(p.headings, heading)
+}
+
+func (p *paragraphs) close() {
+	p.flush()
+	if len(p.headings) > 0 {
+		p.headings = p.headings[:len(p.headings)-1]
+	}
+}
+
+func (p *paragraphs) inside() bool { return len(p.headings) > 0 }
+
+func (p *paragraphs) setHeading(level int) {
+	if len(p.headings) > 0 {
+		p.headings[len(p.headings)-1] = level
+	}
+}
+
+// tokens walks an XML part, checking for cancellation as it goes, and leaves
+// out the subtrees skip names. A syntax error is a corrupted document; an
+// expansion past the bound stays too large.
+func tokens(ctx context.Context, part io.Reader, skip func(xml.Name) bool, visit func(xml.Token)) error {
 	decoder := xml.NewDecoder(part)
+	skipping := 0
 	for count := 0; ; count++ {
 		if count%4096 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -105,14 +144,32 @@ func tokens(ctx context.Context, part io.Reader, visit func(xml.Token)) error {
 		if err != nil {
 			return fmt.Errorf("%w: malformed text part", extraction.ErrCorrupted)
 		}
+		switch t := token.(type) {
+		case xml.StartElement:
+			if skipping > 0 || skip(t.Name) {
+				skipping++
+				continue
+			}
+		case xml.EndElement:
+			if skipping > 0 {
+				skipping--
+				continue
+			}
+		default:
+			if skipping > 0 {
+				continue
+			}
+		}
 		visit(token)
 	}
 }
 
 // Namespaces of the parts read.
 const (
-	wordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-	odtText       = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+	wordNamespace          = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+	compatibilityNamespace = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+	odtOffice              = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+	odtText                = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 )
 
 // headingStyle recognizes the built-in heading styles of word processors
@@ -120,8 +177,9 @@ const (
 // Titre1, Überschrift1. Title is a level 1 heading.
 var headingStyle = regexp.MustCompile(`(?i)^(?:heading|titre|t[ií]tulo|titolo|überschrift|kop)\s*([1-6])$`)
 
-// DOCX extracts the paragraphs of word/document.xml, tables included,
-// with the headings their built-in styles mark.
+// DOCX extracts the paragraphs of word/document.xml, tables and text boxes
+// included, with the headings their built-in styles mark. The fallback copy
+// Word writes of a text box is left out.
 type DOCX struct{}
 
 func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Limits) (extraction.Text, error) {
@@ -131,9 +189,9 @@ func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Li
 	}
 	defer part.Close()
 	var collected paragraphs
-	depth := 0
 	inText := false
-	err = tokens(ctx, part, func(token xml.Token) {
+	skip := func(name xml.Name) bool { return name.Space == compatibilityNamespace && name.Local == "Fallback" }
+	err = tokens(ctx, part, skip, func(token xml.Token) {
 		switch t := token.(type) {
 		case xml.StartElement:
 			if t.Name.Space != wordNamespace {
@@ -141,12 +199,10 @@ func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Li
 			}
 			switch t.Name.Local {
 			case "p":
-				depth++
+				collected.open(0)
 			case "t":
 				inText = true
-			case "tab":
-				collected.text.WriteByte(' ')
-			case "br", "cr":
+			case "tab", "br", "cr":
 				collected.text.WriteByte(' ')
 			case "pStyle":
 				for _, attribute := range t.Attr {
@@ -154,9 +210,10 @@ func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Li
 						continue
 					}
 					if strings.EqualFold(attribute.Value, "Title") {
-						collected.heading = 1
+						collected.setHeading(1)
 					} else if match := headingStyle.FindStringSubmatch(attribute.Value); match != nil {
-						collected.heading, _ = strconv.Atoi(match[1])
+						level, _ := strconv.Atoi(match[1])
+						collected.setHeading(level)
 					}
 				}
 			}
@@ -168,13 +225,10 @@ func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Li
 			case "t":
 				inText = false
 			case "p":
-				depth--
-				if depth == 0 {
-					collected.end()
-				}
+				collected.close()
 			}
 		case xml.CharData:
-			if inText {
+			if inText && collected.inside() {
 				collected.text.Write(t)
 			}
 		}
@@ -182,13 +236,16 @@ func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Li
 	if err != nil {
 		return extraction.Text{}, err
 	}
+	collected.flush()
 	return one(collected.list), nil
 }
 
 const odtMediaType = "application/vnd.oasis.opendocument.text"
 
 // ODT extracts the paragraphs and headings of content.xml, with the level
-// each heading declares. Its mimetype part must name an OpenDocument text.
+// each heading declares; a note is a paragraph of its own. Comments, with
+// their author and date, and note citation marks are left out. Its mimetype
+// part must name an OpenDocument text.
 type ODT struct{}
 
 func (ODT) Extract(ctx context.Context, content io.Reader, limits extraction.Limits) (extraction.Text, error) {
@@ -201,53 +258,38 @@ func (ODT) Extract(ctx context.Context, content io.Reader, limits extraction.Lim
 		return extraction.Text{}, fmt.Errorf("%w: not an OpenDocument text", extraction.ErrCorrupted)
 	}
 	var collected paragraphs
-	depth := 0
-	err = tokens(ctx, part, func(token xml.Token) {
+	skip := func(name xml.Name) bool {
+		return (name.Space == odtOffice && (name.Local == "annotation" || name.Local == "annotation-end")) ||
+			(name.Space == odtText && name.Local == "note-citation")
+	}
+	err = tokens(ctx, part, skip, func(token xml.Token) {
 		switch t := token.(type) {
 		case xml.StartElement:
 			if t.Name.Space != odtText {
 				return
 			}
 			switch t.Name.Local {
-			case "p", "h":
-				// A paragraph inside another, such as a note's, joins it
-				// as a separate word.
-				depth++
-				if depth > 1 {
-					collected.text.WriteByte(' ')
-				}
-				if depth == 1 && t.Name.Local == "h" {
-					collected.heading = 1
-					for _, attribute := range t.Attr {
-						if attribute.Name.Local == "outline-level" {
-							if level, err := strconv.Atoi(attribute.Value); err == nil && level >= 1 {
-								collected.heading = min(level, 6)
-							}
-						}
-					}
-				}
-			case "s":
-				spaces := 1
+			case "p":
+				collected.open(0)
+			case "h":
+				level := 1
 				for _, attribute := range t.Attr {
-					if attribute.Name.Local == "c" {
-						if count, err := strconv.Atoi(attribute.Value); err == nil && count > 0 {
-							spaces = min(count, 64)
+					if attribute.Name.Local == "outline-level" {
+						if declared, err := strconv.Atoi(attribute.Value); err == nil && declared >= 1 {
+							level = min(declared, 6)
 						}
 					}
 				}
-				collected.text.WriteString(strings.Repeat(" ", spaces))
-			case "tab", "line-break":
+				collected.open(level)
+			case "s", "tab", "line-break":
 				collected.text.WriteByte(' ')
 			}
 		case xml.EndElement:
 			if t.Name.Space == odtText && (t.Name.Local == "p" || t.Name.Local == "h") {
-				depth--
-				if depth == 0 {
-					collected.end()
-				}
+				collected.close()
 			}
 		case xml.CharData:
-			if depth > 0 {
+			if collected.inside() {
 				collected.text.Write(t)
 			}
 		}
@@ -255,6 +297,7 @@ func (ODT) Extract(ctx context.Context, content io.Reader, limits extraction.Lim
 	if err != nil {
 		return extraction.Text{}, err
 	}
+	collected.flush()
 	return one(collected.list), nil
 }
 

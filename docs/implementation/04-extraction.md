@@ -61,12 +61,15 @@ The work queue that claims the documents to process belongs to epic 5
   headings the format marks. Chunking (epic 5) decides what to make of it.
 - The native extractors (#29) read: plain text by paragraphs separated by
   blank lines; Markdown with its ATX headings, the rest of its markup kept as
-  written; CSV with one paragraph per record, its fields joined by ` | `;
-  DOCX from the paragraphs and tables of `word/document.xml`, its headings
-  from the built-in heading styles (`Heading1`, `Titre1`, `Title`); ODT from
-  the paragraphs and headings of `content.xml`, with their outline level.
-  Headers, footers and comments are left out, and a text file with a NUL
-  byte in its first 8 KiB is corrupted. Deciding that a document needs OCR
+  written, outside fenced and indented code; CSV with one paragraph per
+  record, its fields joined by ` | ` in their place, separated by the comma,
+  the semicolon or the tab its first line holds the most of; DOCX from the
+  paragraphs, tables and text boxes of `word/document.xml`, its headings from
+  the built-in heading styles (`Heading1`, `Titre1`, `Title`); ODT from the
+  paragraphs, headings and notes of `content.xml`, with their outline level.
+  A text box or a note is a paragraph of its own. Headers, footers and
+  comments, with their author, are left out, and a text file with a NUL byte
+  in its first 8 KiB is corrupted. Deciding that a document needs OCR
   concerns PDF only, which indecis-ocr does page by page (#30).
 - A document whose text comes, for at least one page, from OCR carries the
   OCR flag.

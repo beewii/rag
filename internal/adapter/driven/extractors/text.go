@@ -79,9 +79,10 @@ func (Text) Extract(ctx context.Context, content io.Reader, _ extraction.Limits)
 	return one(blocks(text)), nil
 }
 
-// Markdown extracts a Markdown document: an ATX heading ("#" to "######")
-// is a paragraph of its own with its level; the other lines form paragraphs
-// as in plain text. The markup is kept as written.
+// Markdown extracts a Markdown document: an ATX heading ("#" to "######",
+// indented by three spaces at most, outside a fenced code block) is a
+// paragraph of its own with its level; the other lines form paragraphs as in
+// plain text. The markup is kept as written.
 type Markdown struct{}
 
 func (Markdown) Extract(ctx context.Context, content io.Reader, _ extraction.Limits) (extraction.Text, error) {
@@ -95,13 +96,16 @@ func (Markdown) Extract(ctx context.Context, content io.Reader, _ extraction.Lim
 		paragraphs = append(paragraphs, blocks(strings.Join(body, "\n"))...)
 		body = nil
 	}
-	fenced := false
+	var fence string
 	for _, line := range strings.Split(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fenced = !fenced
+		if fence == "" {
+			fence = openingFence(line)
+		} else if closesFence(line, fence) {
+			fence = ""
+			body = append(body, line)
+			continue
 		}
-		if level, title, ok := atxHeading(trimmed); ok && !fenced {
+		if level, title, ok := atxHeading(line); ok && fence == "" {
 			flush()
 			if title != "" {
 				paragraphs = append(paragraphs, extraction.Paragraph{Text: title, Heading: level})
@@ -114,8 +118,58 @@ func (Markdown) Extract(ctx context.Context, content io.Reader, _ extraction.Lim
 	return one(paragraphs), nil
 }
 
-// atxHeading reads "## Title ##" as a level 2 heading "Title".
+// openingFence returns the fence a line opens: three or more backticks or
+// tildes, indented by three spaces at most.
+func openingFence(line string) string {
+	line, ok := unindented(line)
+	if !ok || len(line) < 3 || (line[0] != '`' && line[0] != '~') {
+		return ""
+	}
+	n := 0
+	for n < len(line) && line[n] == line[0] {
+		n++
+	}
+	if n < 3 || (line[0] == '`' && strings.Contains(line[n:], "`")) {
+		return ""
+	}
+	return line[:n]
+}
+
+// closesFence reports a line of at least as many of the fence characters,
+// and nothing else.
+func closesFence(line, fence string) bool {
+	line, ok := unindented(line)
+	line = strings.TrimSpace(line)
+	return ok && len(line) >= len(fence) && strings.Trim(line, fence[:1]) == ""
+}
+
+// unindented removes up to three leading spaces; a line indented further, or
+// by a tab, is a code block line.
+func unindented(line string) (string, bool) {
+	for i := 0; i < 4 && i < len(line); i++ {
+		switch line[i] {
+		case ' ':
+			continue
+		case '\t':
+			return "", false
+		default:
+			return line[i:], true
+		}
+	}
+	if strings.TrimSpace(line) == "" {
+		return "", true
+	}
+	return "", len(line) < 4
+}
+
+// atxHeading reads "## Title ##" as a level 2 heading "Title". A closing run
+// of "#" is dropped only after a space, so "# C#" keeps its title.
 func atxHeading(line string) (int, string, bool) {
+	line, ok := unindented(line)
+	if !ok {
+		return 0, "", false
+	}
+	line = strings.TrimRight(line, " \t")
 	level := 0
 	for level < len(line) && line[level] == '#' {
 		level++
@@ -123,13 +177,21 @@ func atxHeading(line string) (int, string, bool) {
 	if level == 0 || level > 6 || (level < len(line) && line[level] != ' ' && line[level] != '\t') {
 		return 0, "", false
 	}
-	title := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(line[level:]), "#"))
+	title := strings.TrimSpace(line[level:])
+	if closing := strings.TrimRight(title, "#"); closing == "" {
+		title = ""
+	} else if strings.HasSuffix(closing, " ") || strings.HasSuffix(closing, "\t") {
+		title = strings.TrimSpace(closing)
+	}
 	return level, title, true
 }
 
 // CSV extracts a table: each record is a paragraph of its fields, separated
-// by " | ". Records may hold different numbers of fields, and quotes are read
-// leniently, as spreadsheets write them.
+// by " | ", an empty field kept in its place; a record whose fields are all
+// empty is left out. The separator is the comma, the semicolon or the tab
+// that the first line holds the most of: spreadsheets set to French write
+// semicolons. Records may hold different numbers of fields, and quotes are
+// read leniently, as spreadsheets write them.
 type CSV struct{}
 
 func (CSV) Extract(ctx context.Context, content io.Reader, _ extraction.Limits) (extraction.Text, error) {
@@ -138,6 +200,7 @@ func (CSV) Extract(ctx context.Context, content io.Reader, _ extraction.Limits) 
 		return extraction.Text{}, err
 	}
 	reader := csv.NewReader(strings.NewReader(text))
+	reader.Comma = separator(text)
 	reader.FieldsPerRecord, reader.LazyQuotes, reader.ReuseRecord = -1, true, true
 	var paragraphs []extraction.Paragraph
 	for {
@@ -151,15 +214,38 @@ func (CSV) Extract(ctx context.Context, content io.Reader, _ extraction.Limits) 
 		if err := ctx.Err(); err != nil {
 			return extraction.Text{}, err
 		}
-		fields := make([]string, 0, len(record))
-		for _, field := range record {
-			if field = strings.TrimSpace(field); field != "" {
-				fields = append(fields, field)
-			}
+		fields := make([]string, len(record))
+		blank := true
+		for i, field := range record {
+			fields[i] = strings.TrimSpace(field)
+			blank = blank && fields[i] == ""
 		}
-		if len(fields) > 0 {
+		if !blank {
 			paragraphs = append(paragraphs, extraction.Paragraph{Text: strings.Join(fields, " | ")})
 		}
 	}
 	return one(paragraphs), nil
+}
+
+// separator picks the field separator from the first line of a table,
+// outside quoted fields.
+func separator(text string) rune {
+	line, _, _ := strings.Cut(strings.TrimLeft(text, "\n"), "\n")
+	counts := map[rune]int{}
+	quoted := false
+	for _, r := range line {
+		switch {
+		case r == '"':
+			quoted = !quoted
+		case !quoted && (r == ',' || r == ';' || r == '\t'):
+			counts[r]++
+		}
+	}
+	best := ','
+	for _, candidate := range []rune{';', '\t'} {
+		if counts[candidate] > counts[best] {
+			best = candidate
+		}
+	}
+	return best
 }

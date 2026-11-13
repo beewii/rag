@@ -71,11 +71,12 @@ func TestMarkdownKeepsItsHeadings(t *testing.T) {
 }
 
 func TestCSVReadsEachRecord(t *testing.T) {
-	got, err := extract(t, CSV{}, []byte("name,amount\nAda,\"4,242\"\n,,\nBob,7,extra\nlazy \"quote\",1\n"))
+	got, err := extract(t, CSV{}, []byte("name,amount\nAda,\"4,242\"\n,,\nBob,,extra\nlazy \"quote\",1\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantParagraphs(t, got, p("name | amount"), p("Ada | 4,242"), p("Bob | 7 | extra"), p(`lazy "quote" | 1`))
+	// An empty field keeps its place; a record of empty fields is left out.
+	wantParagraphs(t, got, p("name | amount"), p("Ada | 4,242"), p("Bob |  | extra"), p(`lazy "quote" | 1`))
 }
 
 func TestTextFormatsRefuseBinaryContent(t *testing.T) {
@@ -152,7 +153,7 @@ func TestODTReadsParagraphsAndHeadingLevels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantParagraphs(t, got, h(1, "Policy"), h(6, "Deep"), p("Two spaces, a tab and a span."), p("An item its note"))
+	wantParagraphs(t, got, h(1, "Policy"), h(6, "Deep"), p("Two spaces, a tab and a span."), p("An item"), p("its note"))
 }
 
 func TestCorruptedDocumentsAreRefused(t *testing.T) {
@@ -290,4 +291,79 @@ func TestABoundedPartStopsWhateverItsHeaderSays(t *testing.T) {
 	if data, err := io.ReadAll(exact); err != nil || len(data) != 10 {
 		t.Fatalf("at the bound: %d bytes, %v", len(data), err)
 	}
+}
+
+func TestMarkdownFencesAndHeadingsFollowCommonMark(t *testing.T) {
+	source := strings.Join([]string{
+		"# C#",
+		"## Issue #123#",
+		"### Closed ###",
+		"````",
+		"```",
+		"# inside a longer fence",
+		"```",
+		"````",
+		"~~~",
+		"```",
+		"# inside a tilde fence",
+		"~~~",
+		"    # indented code",
+		"\t# tab code",
+		"   # Three spaces",
+		"",
+	}, "\n")
+	got, err := extract(t, Markdown{}, []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParagraphs(t, got, h(1, "C#"), h(2, "Issue #123#"), h(3, "Closed"),
+		p("```` ``` # inside a longer fence ``` ```` ~~~ ``` # inside a tilde fence ~~~ # indented code # tab code"), h(1, "Three spaces"))
+}
+
+func TestDOCXTextBoxesAreParagraphsOfTheirOwn(t *testing.T) {
+	document := `<w:document xmlns:w="` + wordNamespace + `" xmlns:mc="` + compatibilityNamespace + `"><w:body>
+<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t xml:space="preserve">Before </w:t></w:r>
+<mc:AlternateContent><mc:Choice><w:txbxContent><w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr><w:r><w:t>Inside</w:t></w:r></w:p></w:txbxContent></mc:Choice>
+<mc:Fallback><w:txbxContent><w:p><w:r><w:t>Inside</w:t></w:r></w:p></w:txbxContent></mc:Fallback></mc:AlternateContent>
+<w:r><w:t>After</w:t></w:r></w:p>
+</w:body></w:document>`
+	got, err := extract(t, DOCX{}, archive(t, [2]string{"word/document.xml", document}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParagraphs(t, got, h(1, "Before"), h(3, "Inside"), h(1, "After"))
+}
+
+func TestODTLeavesCommentsAndCitationsOut(t *testing.T) {
+	content := `<office:document-content xmlns:office="` + odtOffice + `" xmlns:text="` + odtText + `" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:body><office:text>
+<text:p>Budget<office:annotation><dc:creator>Hugo Marchetti</dc:creator><dc:date>2026-10-01</dc:date><text:p>À revoir avec la DRH</text:p></office:annotation> validé<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>Voir annexe.</text:p></text:note-body></text:note> en comité.</text:p>
+<office:annotation><dc:creator>Inès Carvalho</dc:creator><text:p>Comment between paragraphs</text:p></office:annotation>
+<text:p>Fin.</text:p>
+</office:text></office:body></office:document-content>`
+	got, err := extract(t, ODT{}, odt(t, odtMediaType, content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParagraphs(t, got, p("Budget validé"), p("Voir annexe."), p("en comité."), p("Fin."))
+}
+
+func TestCSVFindsItsSeparator(t *testing.T) {
+	for name, source := range map[string]string{
+		"semicolon": "nom;montant;note\nAda;\"4,242\";bonne, très\n",
+		"tab":       "nom\tmontant\tnote\nAda\t4,242\tbonne, très\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := extract(t, CSV{}, []byte(source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantParagraphs(t, got, p("nom | montant | note"), p("Ada | 4,242 | bonne, très"))
+		})
+	}
+	// A comma inside a quoted header does not decide.
+	got, err := extract(t, CSV{}, []byte("\"a;b\",c\n1,2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParagraphs(t, got, p("a;b | c"), p("1 | 2"))
 }
