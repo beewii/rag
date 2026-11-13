@@ -198,10 +198,10 @@ func (s *SynchronizationStore) Begin(ctx context.Context, claim synchronization.
 		run := &start.Run
 		var version time.Time
 		err = tx.QueryRow(ctx, `
-			SELECT id, trigger, COALESCE(cursor, ''), source_version, items_seen, items_new, items_changed, items_unchanged, items_newly_missed, items_removed
+			SELECT id, trigger, COALESCE(cursor, ''), discovered, source_version, items_seen, items_new, items_changed, items_unchanged, items_newly_missed, items_removed
 			FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND state = 'running'
 			FOR UPDATE`, claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID).
-			Scan(&run.ID, &run.Trigger, &run.Cursor, &version, &run.Counters.Seen, &run.Counters.New, &run.Counters.Changed,
+			Scan(&run.ID, &run.Trigger, &run.Cursor, &run.Discovered, &version, &run.Counters.Seen, &run.Counters.New, &run.Counters.Changed,
 				&run.Counters.Unchanged, &run.Counters.NewlyMissed, &run.Counters.Removed)
 		resumed := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -223,9 +223,9 @@ func (s *SynchronizationStore) Begin(ctx context.Context, claim synchronization.
 		case resumed && !version.Equal(source.UpdatedAt):
 			// The source changed while the run walked it: the discovery
 			// restarts with the new configuration.
-			run.Cursor, run.Counters = "", synchronization.Counters{}
+			run.Cursor, run.Discovered, run.Counters = "", false, synchronization.Counters{}
 			if _, err := tx.Exec(ctx, `
-				UPDATE source_runs SET cursor = NULL, source_version = $2, items_seen = 0, items_new = 0, items_changed = 0,
+				UPDATE source_runs SET cursor = NULL, discovered = false, source_version = $2, items_seen = 0, items_new = 0, items_changed = 0,
 					items_unchanged = 0, items_newly_missed = 0, items_removed = 0
 				WHERE id = $1`, run.ID, source.UpdatedAt); err != nil {
 				return err
@@ -302,19 +302,122 @@ func (s *SynchronizationStore) Commit(ctx context.Context, claim synchronization
 				return err
 			}
 		}
-		if page.Next != "" {
-			return renew(ctx, tx, claim)
+		if page.Next == "" {
+			// The run walked its whole discovery: a resumed run sweeps.
+			if _, err := tx.Exec(ctx, `UPDATE source_runs SET discovered = true WHERE id = $1`, page.RunID); err != nil {
+				return err
+			}
 		}
-		// The last page ends the run with its discovery.
-		if _, err := tx.Exec(ctx, `UPDATE source_runs SET state = 'succeeded', ended_at = now() WHERE id = $1`, page.RunID); err != nil {
+		return renew(ctx, tx, claim)
+	})
+}
+
+// sweepable runs a sweep write of a discovered run, after the checks Commit
+// makes: the lease, an active source, and the version its discovery walked.
+func (s *SynchronizationStore) sweepable(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, operation string, write func(pgx.Tx) error) error {
+	return s.write(ctx, claim, operation, func(tx pgx.Tx) error {
+		source, active, err := activeSource(ctx, tx, claim.Scope, claim.SourceID)
+		if err != nil {
+			return err
+		}
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		if !active {
+			return synchronization.ErrInactive
+		}
+		if !source.UpdatedAt.Equal(sweep.SourceVersion) {
+			return synchronization.ErrSourceChanged
+		}
+		var discovered bool
+		err = tx.QueryRow(ctx, `SELECT discovered FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running' FOR UPDATE`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID).Scan(&discovered)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return synchronization.ErrLeaseLost
+		}
+		if err != nil {
+			return err
+		}
+		if !discovered {
+			return errors.New("the run has not walked its whole discovery")
+		}
+		return write(tx)
+	})
+}
+
+// removableEntries are the entries of a source an earlier complete discovery
+// missed and the run did not see.
+const removableEntries = `tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND missed AND last_seen_run_id <> $4`
+
+func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronization.Claim, runID string, limit int) ([]string, error) {
+	var ids []string
+	err := s.write(ctx, claim, "read removable entries", func(tx pgx.Tx) error {
+		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM catalog_entries WHERE `+removableEntries+` ORDER BY id LIMIT $5`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, runID, limit)
+		if err != nil {
+			return err
+		}
+		if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		return renew(ctx, tx, claim)
+	})
+	return ids, err
+}
+
+// Remove deletes only entries still removable, so a retry after a failure
+// neither deletes an entry seen since nor counts one twice.
+func (s *SynchronizationStore) Remove(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, entryIDs []string) (int, error) {
+	var removed int64
+	err := s.sweepable(ctx, claim, sweep, "remove missed entries", func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE `+removableEntries+` AND id = ANY($5::uuid[])`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, entryIDs)
+		if err != nil {
+			return err
+		}
+		removed = tag.RowsAffected()
+		if _, err := tx.Exec(ctx, `UPDATE source_runs SET items_removed = items_removed + $2, heartbeat_at = now() WHERE id = $1`, sweep.RunID, removed); err != nil {
+			return err
+		}
+		return renew(ctx, tx, claim)
+	})
+	return int(removed), err
+}
+
+func (s *SynchronizationStore) Complete(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep) (int, error) {
+	var missed int64
+	err := s.sweepable(ctx, claim, sweep, "complete synchronization run", func(tx pgx.Tx) error {
+		var left bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM catalog_entries WHERE `+removableEntries+`)`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID).Scan(&left); err != nil {
+			return err
+		}
+		if left {
+			return errors.New("removable entries remain")
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE catalog_entries SET missed = true, updated_at = now()
+			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND NOT missed AND last_seen_run_id <> $4`,
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID)
+		if err != nil {
+			return err
+		}
+		missed = tag.RowsAffected()
+		if _, err := tx.Exec(ctx, `
+			UPDATE source_runs SET state = 'succeeded', ended_at = now(), heartbeat_at = now(), items_newly_missed = $2
+			WHERE id = $1`, sweep.RunID, missed); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE source_schedules SET lease_token = NULL, lease_expires_at = NULL, failures = 0,
 				next_due_at = CASE WHEN manual THEN now() ELSE now() + make_interval(secs => $2) END
-			WHERE source_id = $1`, claim.SourceID, page.Interval.Seconds())
+			WHERE source_id = $1`, claim.SourceID, sweep.Interval.Seconds())
 		return err
 	})
+	return int(missed), err
 }
 
 func (s *SynchronizationStore) Restart(ctx context.Context, claim synchronization.Claim, runID string) error {
@@ -323,7 +426,7 @@ func (s *SynchronizationStore) Restart(ctx context.Context, claim synchronizatio
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE source_runs SET cursor = NULL, heartbeat_at = now(), items_seen = 0, items_new = 0, items_changed = 0,
+			UPDATE source_runs SET cursor = NULL, discovered = false, heartbeat_at = now(), items_seen = 0, items_new = 0, items_changed = 0,
 				items_unchanged = 0, items_newly_missed = 0, items_removed = 0
 			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running'`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, runID)

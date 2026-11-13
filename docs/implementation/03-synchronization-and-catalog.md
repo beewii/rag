@@ -80,7 +80,12 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
 - A fingerprint replaces the comparison only when the connector declares
   `ContentFingerprint`; neither connector of the first batch does.
 - A change of name or path alone updates the entry without marking its content
-  changed. A change of version, size or fingerprint marks it `changed`, which
+  changed.
+- An identical item keeps the state the catalog holds: a `new`, `changed` or
+  `failed` entry stays pending until a later epic processes it. A changed
+  entry still `new` stays `new`, as it was never processed. A connector that
+  declares `ContentFingerprint` but reports an item without one falls back
+  to the version and the size. A change of version, size or fingerprint marks it `changed`, which
   later epics reprocess; an identical item stays `unchanged` and is not
   reprocessed.
 - A connector that declares `IncrementalChanges` may later replace the full
@@ -123,6 +128,12 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   during one walk can be missed by it.
 - A reliable discovery of an empty source is a valid result: it marks every
   entry missed, and a second one removes them.
+- A run that walked every page records it before its sweep: it first
+  removes the entries the previous reliable discovery missed and it did not
+  see, then marks missed the ones it did not see and ends, in one
+  transaction. Removing first keeps an entry this run marks missed from being
+  removed by the same run, even when its sweep is retried; an interrupted
+  sweep resumes without walking the source again.
 - An entry leaves the catalog only after its index content is deleted
   (`Index.Delete` in the same tenant and organization scope), so a failure in
   between leaves an entry that the next run deletes again. Both deletions are
@@ -179,9 +190,8 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   source is cancelled. The reasons are the failure classes of a connection test,
   `credential_missing` for a source without a credential, and
   `credential_unavailable` for a credential no configured key opens.
-- Until change detection (#23), a page writes a new item as `new` and keeps
-  the content state of a known one, and a run counts the items seen and the
-  new ones only.
+- A run counts as changed the entries whose change it detected and as
+  unchanged the identical ones, whatever state they keep.
 - While a run is in progress, it keeps the cursor of its last committed page,
   so that it can resume. A cursor is opaque but can hold a path, as the SMB
   cursor does: it is document-derived data, cleared when the run ends, never

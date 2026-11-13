@@ -19,9 +19,18 @@
 // an exponential backoff. A manual trigger makes a source due at once and
 // never starts a second run.
 //
-// The page writes new entries as new and keeps the content state of known
-// ones: the change decision, the missed marker and the removal rule are not
-// decided here yet.
+// Decide gives the content state of each item a page reports: new when the
+// catalog does not know it, changed when its version, its size, or a
+// fingerprint the connector declares differs, and the stored state
+// otherwise, so a pending change is never lost. A rename alone changes no
+// content.
+//
+// A run that walked every page of its discovery without an error ends with
+// its sweep: it deletes the index content, then the entry, of what the
+// previous complete discovery missed and this one did not see, then marks
+// missed what this one did not see, and ends the run. A failed, cancelled or
+// partial run never sweeps. A sweep that stops resumes as a sweep, without
+// walking the source again.
 //
 // Removing a source leaves a cleanup to the worker: it deletes the index
 // content of the entries of the source, then the entries, a page at a time,

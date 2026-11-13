@@ -208,7 +208,10 @@ states, and the persistence adapter stores it.
 `internal/core/sources/synchronization` is the worker loop that keeps it up to
 date: it claims a due source under a lease, walks its discovery page by page,
 commits each page with its cursor, and cleans up the catalog and the index
-content of removed sources.
+content of removed sources. It decides the content state of each entry from
+the change indicators of its connector, and applies the removal rule: an
+entry leaves the catalog, with its index content, after two complete
+discoveries omit it.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -441,6 +444,10 @@ a source turns its schedule into the cleanup of the catalog it leaves. A purge
 removes schedules and runs. Rolling back discards run history and refuses
 while a cleanup is pending; see
 [the epic 3 review](docs/implementation/03-synchronization-and-catalog.md#scheduling).
+
+Migration `000027` records on a run that it walked its whole discovery, so
+that a run interrupted during its sweep resumes with the sweep; see
+[the removal rule](docs/implementation/03-synchronization-and-catalog.md#removal-rule).
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
