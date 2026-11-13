@@ -416,6 +416,33 @@ func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 	}
 }
 
+func TestDiscoverReportsARefusedContinuationToken(t *testing.T) {
+	fake := newFakeS3(t)
+	fake.put("a.txt", fakeObject{body: "alpha"})
+	fake.answer("list", scripted{status: 400, body: s3Error("InvalidArgument", "The continuation token provided is incorrect")})
+	connector := newConnector(t, loopback)
+	_, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "token:stale", 10)
+	if !errors.Is(err, domain.ErrCursorRefused) || strings.Contains(err.Error(), "stale") || strings.Contains(err.Error(), "incorrect") {
+		t.Fatalf("err = %v, want a refused cursor that quotes neither the cursor nor the provider", err)
+	}
+	// Without a cursor, the same answer is a classified failure.
+	_, err = connector.Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+	var classified domain.Classified
+	if errors.Is(err, domain.ErrCursorRefused) || !errors.As(err, &classified) || classified.Outcome() != domain.TestFailed {
+		t.Fatalf("err = %v, want a failed outcome", err)
+	}
+}
+
+func TestDiscoverFailuresCarryTheirClass(t *testing.T) {
+	fake := newFakeS3(t)
+	fake.answer("list", scripted{status: 403, body: s3Error("AccessDenied", "denied")})
+	_, err := newConnector(t, loopback).Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+	var classified domain.Classified
+	if !errors.As(err, &classified) || classified.Outcome() != domain.TestPermissionMissing {
+		t.Fatalf("err = %v, want permission_missing", err)
+	}
+}
+
 func TestOpenStreamsTheObject(t *testing.T) {
 	fake := newFakeS3(t)
 	fake.put("docs/a.txt", fakeObject{body: "alpha"})

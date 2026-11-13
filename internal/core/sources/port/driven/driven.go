@@ -88,7 +88,9 @@ type Connector interface {
 	// Discover returns one page of at most limit items, starting at cursor,
 	// an opaque value from a previous page; an empty cursor starts the
 	// listing. The caller asks for 1 to domain.MaxPageLength items. A failure
-	// returns an error and never a partial page.
+	// returns an error and never a partial page: a cursor the provider
+	// refuses is domain.ErrCursorRefused, and a provider failure implements
+	// domain.Classified.
 	Discover(ctx context.Context, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error)
 	// Open streams the content of one item. The caller closes the reader;
 	// canceling ctx ends the read. The connector never writes the content to

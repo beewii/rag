@@ -46,5 +46,7 @@
 // it closes the connection without waiting for the server. Errors
 // name the operation and a classified reason only, never a host, a share, a
 // path, a server message or a credential, and unwrap to a context error
-// alone. See docs/implementation/02-sources-and-connectors.md.
+// alone; their Outcome is that reason. A cursor bound to another location is
+// sources.ErrCursorRefused. See
+// docs/implementation/02-sources-and-connectors.md.
 package smb

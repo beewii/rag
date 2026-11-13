@@ -92,6 +92,13 @@ type Config struct {
 	SourceCredentialKey         string `env:"SOURCE_CREDENTIAL_KEY" envDefault:""`
 	SourceCredentialRetiredKeys string `env:"SOURCE_CREDENTIAL_RETIRED_KEYS" envDefault:""`
 
+	SyncInterval          time.Duration `env:"SYNC_INTERVAL" envDefault:"1h"`
+	SyncConcurrency       int           `env:"SYNC_CONCURRENCY" envDefault:"4"`
+	SyncTenantConcurrency int           `env:"SYNC_TENANT_CONCURRENCY" envDefault:"2"`
+	SyncLease             time.Duration `env:"SYNC_LEASE" envDefault:"5m"`
+	SyncMaxBackoff        time.Duration `env:"SYNC_MAX_BACKOFF" envDefault:"6h"`
+	SyncRunRetention      time.Duration `env:"SYNC_RUN_RETENTION" envDefault:"720h"`
+
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
 	ProvisioningTLSKeyFile        string        `env:"PROVISIONING_TLS_KEY_FILE"`
@@ -415,6 +422,24 @@ func (c Config) Validate() error {
 	}
 	if _, _, err := c.SourceCredentialKeys(); err != nil {
 		errs = append(errs, err)
+	}
+	if c.SyncInterval < 5*time.Minute || c.SyncInterval > 24*time.Hour {
+		errs = append(errs, errors.New("sync interval must be between 5 minutes and 24 hours"))
+	}
+	if c.SyncConcurrency < 1 || c.SyncConcurrency > 64 {
+		errs = append(errs, errors.New("sync concurrency must be between 1 and 64"))
+	}
+	if c.SyncTenantConcurrency < 1 || c.SyncTenantConcurrency > c.SyncConcurrency {
+		errs = append(errs, errors.New("sync tenant concurrency must be between 1 and the sync concurrency"))
+	}
+	if c.SyncLease < time.Minute || c.SyncLease > 30*time.Minute || c.SyncLease <= c.SourceDialTimeout {
+		errs = append(errs, errors.New("sync lease must be between 1 and 30 minutes and longer than the source dial timeout"))
+	}
+	if c.SyncMaxBackoff < time.Minute || c.SyncMaxBackoff > 24*time.Hour {
+		errs = append(errs, errors.New("sync max backoff must be between 1 minute and 24 hours"))
+	}
+	if c.SyncRunRetention < time.Hour || c.SyncRunRetention > 10*365*24*time.Hour {
+		errs = append(errs, errors.New("sync run retention must be between 1 hour and 10 years"))
 	}
 
 	if c.ProvisioningRateLimitPerURI <= 0 {

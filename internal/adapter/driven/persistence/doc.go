@@ -197,4 +197,21 @@
 // purge_product_resources deletes the entries of a purged tenant or
 // organization before its sources. Rollback refuses while an entry exists,
 // then restores the 000023 hook.
+// Migration 000026 adds source_schedules, one row per source without
+// row-level security, holding identifiers, the due time, a pending manual
+// trigger, the failure count and a lease, and source_runs under forced
+// row-level security, which keep their cursor while running only. Existing
+// sources are due at once. SourceStore.Create schedules a source, and
+// SourceStore.Delete deletes its runs and turns its schedule into a cleanup,
+// taking the lease back. SynchronizationStore claims a due source with FOR
+// UPDATE SKIP LOCKED, counting the unexpired leases of its tenant again under
+// an advisory lock on that tenant; every other write runs under the tenant
+// context and the lifecycle barrier, locks the schedule row, and refuses a
+// lease that expired or changed hands. A page, the cursor after it and the
+// run counters commit in one transaction, the last page ending the run with
+// them; a failure ending a run rechecks the source and its owner, and ends
+// it cancelled when either is no longer active. The order of locks is the
+// barrier, the source row, the schedule row, then runs and entries. The purge
+// hook deletes runs and schedules first. Rollback discards run history and
+// refuses while a cleanup is pending.
 package persistence
