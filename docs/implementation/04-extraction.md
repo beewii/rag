@@ -177,7 +177,7 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
 | `RAG_EXTRACTION_CONCURRENCY` | `4` | 1 to 64 |
 | `RAG_OCR_MAX_PAGES` | `500` | 1 to 5000 |
 | `RAG_OCR_MAX_PIXELS` | `40000000` | 1 to 200 million |
-| `RAG_OCR_CONCURRENCY` | `2` | 1 to `RAG_EXTRACTION_CONCURRENCY` |
+| `RAG_OCR_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower | 1 to `RAG_EXTRACTION_CONCURRENCY` |
 | `RAG_OCR_MODELS` | empty (OCR unavailable) | a readable directory |
 
 The `RAG_EXTRACTION_*` variables come with #28, the `RAG_OCR_*` ones with

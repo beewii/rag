@@ -717,6 +717,10 @@ func TestOCRSettings(t *testing.T) {
 	if cfg, err := Load(); err != nil || cfg.OCRConcurrency != 1 {
 		t.Fatalf("extraction concurrency 1 alone = %d, %v", cfg.OCRConcurrency, err)
 	}
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "")
+	if cfg, err := Load(); err != nil || cfg.OCRConcurrency != 1 {
+		t.Fatalf("an empty OCR concurrency = %d, %v", cfg.OCRConcurrency, err)
+	}
 	t.Setenv(Prefix+"OCR_CONCURRENCY", "2")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OCR concurrency") {
 		t.Fatalf("an explicit OCR concurrency above the extraction one = %v", err)

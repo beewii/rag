@@ -531,7 +531,7 @@ Important variables:
 | `RAG_OCR_MODELS` | empty (OCR unavailable); absolute path of the indecis-ocr models |
 | `RAG_OCR_MAX_PAGES` | `500`; 1 to 5000 pages of one PDF |
 | `RAG_OCR_MAX_PIXELS` | `40000000`; 1 to 200 million pixels of one image or rendered page |
-| `RAG_OCR_CONCURRENCY` | `2`; 1 to `RAG_EXTRACTION_CONCURRENCY` documents read by OCR at once |
+| `RAG_OCR_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` documents read by OCR at once |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |
@@ -566,8 +566,13 @@ gh repo deploy-key add /tmp/indecis-ocr-ci.pub -R beewii/indecis-ocr --title 'ra
 gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag < /tmp/indecis-ocr-ci
 gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag --app dependabot < /tmp/indecis-ocr-ci
 rm /tmp/indecis-ocr-ci /tmp/indecis-ocr-ci.pub
-``` The OCR tests that need the models run
-when `RAG_TEST_OCR_MODELS` names their directory, with `pdftoppm` installed.
+```
+
+The OCR tests that need the models run
+when `RAG_TEST_OCR_MODELS` names their directory, with `pdftoppm` and
+`pdfinfo` installed. In CI, set the repository variable `RAG_TEST_OCR_MODELS`
+to a directory of the self-hosted runner that holds the checked models, and
+the Checks job runs them; left empty, they are skipped.
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for

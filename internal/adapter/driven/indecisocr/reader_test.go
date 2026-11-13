@@ -244,15 +244,22 @@ func TestScansAreReadByOCR(t *testing.T) {
 	if entries, err := os.ReadDir(temporary); err != nil || len(entries) != 0 {
 		t.Fatalf("OCR left %d files in TMPDIR", len(entries))
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	held := &session{reader: reader}
+}
+
+// A canceled recognition stops before its first stage; this needs no model.
+func TestACanceledRecognitionStops(t *testing.T) {
+	reader := newReader(t, &Models{}, Options{})
 	page, err := decodeBounded(read(t, samples+"/smb/medical/certificat-aptitude-traore.png"), 40_000_000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := held.recognize(ctx, page); !errors.Is(err, context.Canceled) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (&session{reader: reader}).recognize(ctx, page); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a canceled recognition = %v", err)
+	}
+	if _, err := route(t, reader, FormatPNG).Extract(ctx, bytes.NewReader(read(t, samples+"/smb/medical/certificat-aptitude-traore.png")), limits); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a canceled image = %v", err)
 	}
 }
 

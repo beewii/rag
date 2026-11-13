@@ -73,7 +73,11 @@ jobs:
       - name: Check shadcn-templ version
         run: make shadcn-templ-latest || echo "::warning file=go.mod::A newer shadcn-templ release is available. Run 'go get github.com/axadrn/shadcn-templ/v2@latest'."
 
+      # With the repository variable set to checked models on the runner, the
+      # OCR tests that need them run too.
       - name: Test
+        env:
+          RAG_TEST_OCR_MODELS: ${{ vars.RAG_TEST_OCR_MODELS }}
         run: make test
 
       - name: Build

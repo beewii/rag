@@ -171,6 +171,9 @@ func (s *session) release() {
 // The library takes no context: a cancellation ends the page at its next
 // stage, a fraction of a second on a page.
 func (s *session) recognize(ctx context.Context, page *image.Gray) ([]extraction.Paragraph, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	detector, recognizer := s.reader.models.detector, s.reader.models.recognizer
 	page, _, boxes, lines := ocr.Orient(detector, recognizer, page)
 	if err := ctx.Err(); err != nil {

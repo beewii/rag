@@ -265,7 +265,7 @@ func Load() (Config, error) {
 	if err := env.ParseWithOptions(&cfg, env.Options{Prefix: Prefix}); err != nil {
 		return Config{}, fmt.Errorf("parse environment: %w", err)
 	}
-	if _, set := os.LookupEnv(Prefix + "OCR_CONCURRENCY"); !set {
+	if value, set := os.LookupEnv(Prefix + "OCR_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
 		cfg.OCRConcurrency = min(2, cfg.ExtractionConcurrency)
 	}
 	if err := cfg.Validate(); err != nil {
