@@ -6,9 +6,11 @@
 # there; the marker lives outside the share.
 set -eu
 # copy_missing copies each file of /samples into $1 unless a file of that
-# name is already there.
+# name is already there. A failed copy stops the entrypoint before the
+# marker is written, so the next start tries again.
 copy_missing() {
 	(cd /samples && find . -type f -exec sh -c '
+		set -eu
 		dest=$1; shift
 		for file; do
 			[ -e "$dest/$file" ] && continue

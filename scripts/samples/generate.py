@@ -5,7 +5,8 @@ Every person, company, identifier and figure here is invented. Emails use the
 reserved example.com and example.org domains, phone numbers the ranges ARCEP
 reserves for fiction (01 99 00, 06 39 98), and IBAN, SIRET and social
 security numbers are made up, with valid check digits so that detectors
-recognize them. The documents are meant to look like what an organization
+recognize them. IBANs use bank codes no French bank holds (99xxx) and BICs
+of no bank, so none can be a real account. The documents are meant to look like what an organization
 stores: HR files, interviews, minutes, procedures and protocols, some of them
 holding personal and special-category data (health, union membership,
 political opinions).
@@ -73,14 +74,14 @@ CLINIC = "Clinique des Glycines"
 
 PEOPLE = [
     # first, last, email, phone, NIR parts, IBAN parts, job, salary
-    ("Camille", "Durandeau", "1", "88", "04", "69", "381", "042", "30004", "01234", "00012345678", "Chargée de recrutement", 3150),
-    ("Yanis", "Belkacem", "1", "92", "11", "13", "055", "117", "20041", "01005", "00987654321", "Développeur back-end", 3900),
-    ("Margaux", "Lefebvre-Ruiz", "2", "85", "07", "75", "112", "208", "10107", "00201", "00456789123", "Responsable qualité", 4200),
-    ("Thibault", "Ngoma", "1", "79", "02", "33", "063", "091", "30066", "10021", "00321654987", "Technicien support", 2650),
-    ("Inès", "Carvalho", "2", "95", "09", "44", "109", "330", "17515", "90000", "00741852963", "Assistante de direction", 2800),
-    ("Hugo", "Marchetti", "1", "83", "12", "06", "088", "014", "12548", "02998", "00159753486", "Directeur administratif", 5600),
-    ("Léa", "Vasseur", "2", "90", "05", "59", "350", "276", "30003", "02145", "00852963741", "Infirmière coordinatrice", 3050),
-    ("Mamadou", "Traoré", "1", "87", "03", "93", "066", "152", "14505", "00001", "00963852741", "Agent logistique", 2300),
+    ("Camille", "Durandeau", "1", "88", "04", "69", "381", "042", "99001", "01234", "00012345678", "Chargée de recrutement", 3150),
+    ("Yanis", "Belkacem", "1", "92", "11", "13", "055", "117", "99002", "01005", "00987654321", "Développeur back-end", 3900),
+    ("Margaux", "Lefebvre-Ruiz", "2", "85", "07", "75", "112", "208", "99003", "00201", "00456789123", "Responsable qualité", 4200),
+    ("Thibault", "Ngoma", "1", "79", "02", "33", "063", "091", "99004", "10021", "00321654987", "Technicien support", 2650),
+    ("Inès", "Carvalho", "2", "95", "09", "44", "109", "330", "99005", "90000", "00741852963", "Assistante de direction", 2800),
+    ("Hugo", "Marchetti", "1", "83", "12", "06", "088", "014", "99006", "02998", "00159753486", "Directeur administratif", 5600),
+    ("Léa", "Vasseur", "2", "90", "05", "59", "350", "276", "99007", "02145", "00852963741", "Infirmière coordinatrice", 3050),
+    ("Mamadou", "Traoré", "1", "87", "03", "93", "066", "152", "99008", "00001", "00963852741", "Agent logistique", 2300),
 ]
 
 
@@ -279,10 +280,10 @@ après avis de la médecine du travail. Cette information ne doit pas intervenir
 
 def finance_files(work):
     suppliers = [
-        ("Papeterie du Rhône SARL", siret("50312847", "0018"), iban_fr("30004", "00819", "00010736209"), "BNPAFRPPXXX", "commandes@example.com"),
-        ("Nettoyage Pro Services", siret("81946027", "0031"), iban_fr("10278", "07300", "00020591801"), "CMCIFR2AXXX", "facturation@example.org"),
-        ("InfoGérance Alpes SAS", siret("79120543", "0012"), iban_fr("18206", "00400", "60412387003"), "AGRIFRPPXXX", "compta@example.net"),
-        ("Traiteur Les Saisons", siret("43567812", "0027"), iban_fr("11315", "00001", "08001234567"), "CEPAFRPPXXX", "contact@example.com"),
+        ("Papeterie du Rhône SARL", siret("50312847", "0018"), iban_fr("99012", "00819", "00010736209"), "EXPAFRP1XXX", "commandes@example.com"),
+        ("Nettoyage Pro Services", siret("81946027", "0031"), iban_fr("99013", "07300", "00020591801"), "EXPBFRP2XXX", "facturation@example.org"),
+        ("InfoGérance Alpes SAS", siret("79120543", "0012"), iban_fr("99014", "00400", "60412387003"), "EXPCFRP3XXX", "compta@example.net"),
+        ("Traiteur Les Saisons", siret("43567812", "0027"), iban_fr("99015", "00001", "08001234567"), "EXPDFRP4XXX", "contact@example.com"),
     ]
     write_csv("s3", "finance/fournisseurs.csv", [["raison_sociale", "siret", "iban", "bic", "contact"]] + [list(s) for s in suppliers])
     write_csv("s3", "finance/notes-de-frais-2026-t3.csv", [
