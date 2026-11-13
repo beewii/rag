@@ -155,3 +155,29 @@ func TestListRequestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractionOutcomesValidate(t *testing.T) {
+	for _, tc := range []struct {
+		outcome Extraction
+		valid   bool
+	}{
+		{Extraction{State: ExtractionPending}, true},
+		{Extraction{State: ExtractionExtracted}, true},
+		{Extraction{State: ExtractionExtracted, OCR: true}, true},
+		{Extraction{State: ExtractionUnsupported, Reason: ReasonUnsupportedFormat}, true},
+		{Extraction{State: ExtractionFailed, Reason: ReasonTooLarge}, true},
+		{Extraction{State: "skipped"}, false},
+		{Extraction{State: ExtractionFailed}, false},
+		{Extraction{State: ExtractionExtracted, Reason: ReasonTimeout}, false},
+		{Extraction{State: ExtractionFailed, Reason: "provider said no"}, false},
+		{Extraction{State: ExtractionFailed, Reason: ReasonCorrupted, OCR: true}, false},
+		{Extraction{State: ExtractionPending, OCR: true}, false},
+	} {
+		if err := tc.outcome.Validate(); (err == nil) != tc.valid {
+			t.Errorf("%+v: err = %v, want valid %t", tc.outcome, err, tc.valid)
+		}
+	}
+	if len(ExtractionStates()) != 4 || len(ExtractionReasons()) != 14 {
+		t.Fatalf("states = %v, reasons = %v", ExtractionStates(), ExtractionReasons())
+	}
+}

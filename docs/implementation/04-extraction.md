@@ -149,8 +149,8 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
 | `RAG_OCR_CONCURRENCY` | `2` | 1 to `RAG_EXTRACTION_CONCURRENCY` |
 | `RAG_OCR_MODELS` | empty (OCR unavailable) | a readable directory |
 
-These variables do not exist yet: #28 and #30 add them with these defaults
-and rules.
+The `RAG_EXTRACTION_*` variables exist (#28); #30 adds the `RAG_OCR_*` ones
+with these defaults and rules.
 
 ### Extraction outcome
 
@@ -160,8 +160,18 @@ and rules.
   `too_many_pages`, `timeout`, `corrupted`, `ocr_unavailable`, or a
   connector class), and the OCR flag. Extraction never changes the content
   state: the processing of epic 5 does, once the text is indexed.
+- The outcome describes one revision of the content: each content change
+  synchronization detects advances the revision of the entry and makes its
+  extraction pending again, while a rename or an identical discovery keeps
+  both. An extraction records its outcome only if the revision it read is
+  still the current one.
 - A document with no text at all, such as a blank scan, is extracted with an
   empty text, not failed.
+- The extraction step (`internal/core/sources/extraction`) is called by the
+  processing of epic 5 with the revision to extract, and returns the text in
+  memory. It runs no loop of its own: claiming, leasing and retrying belong
+  to the work queue (#33). A caller that stops it records nothing, and the
+  entry stays pending.
 - A failed or unsupported document is shown with its reason on the Source
   catalog screen. No manual retry is added: a changed document is processed
   again, and the retry of a failure is the policy of the work queue (#33).

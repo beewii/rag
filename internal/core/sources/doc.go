@@ -33,4 +33,9 @@
 // package is the worker that keeps it up to date, page by page and resumable,
 // and cleans up the catalog of removed sources. See
 // docs/implementation/03-synchronization-and-catalog.md.
+//
+// The extraction package obtains the text of a catalog entry: it streams the
+// document from its connector, in memory and within bounds, routes it to the
+// extractor of its format, records the outcome on the entry, and hands the
+// text on without keeping it. See docs/implementation/04-extraction.md.
 package sources

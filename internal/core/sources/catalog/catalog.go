@@ -3,6 +3,7 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,9 @@ var (
 	// ErrStaleCursor reports a listing that continues after an entry that
 	// left the catalog: the listing restarts from its first page.
 	ErrStaleCursor = errors.New("catalog listing cursor is stale")
+	// ErrStaleRevision reports an extraction outcome for a content that
+	// changed since it was read: the outcome no longer describes the entry.
+	ErrStaleRevision = errors.New("catalog entry revision is stale")
 )
 
 // Byte bounds of the stored text. An S3 key holds at most 1024 bytes; the
@@ -78,9 +82,85 @@ type Entry struct {
 	// LastSeenRunID is the synchronization run that last saw the entry.
 	LastSeenRunID string
 	// Missed is set when the last complete discovery did not see the entry.
-	Missed    bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Missed bool
+	// Revision counts the content changes synchronization detected: an
+	// extraction records its outcome for the revision it read only.
+	Revision int64
+	// Extraction is the outcome of the last extraction of this revision.
+	Extraction Extraction
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// ExtractionState is where the extraction of an entry stands.
+type ExtractionState string
+
+const (
+	// ExtractionPending: not extracted since the content last changed.
+	ExtractionPending     ExtractionState = "pending"
+	ExtractionExtracted   ExtractionState = "extracted"
+	ExtractionUnsupported ExtractionState = "unsupported"
+	ExtractionFailed      ExtractionState = "failed"
+)
+
+// ExtractionStates lists every state, in a stable order.
+func ExtractionStates() []ExtractionState {
+	return []ExtractionState{ExtractionPending, ExtractionExtracted, ExtractionUnsupported, ExtractionFailed}
+}
+
+// ExtractionReason classifies why an extraction did not yield text. It never
+// holds a provider message.
+type ExtractionReason string
+
+const (
+	ReasonUnsupportedFormat ExtractionReason = "unsupported_format"
+	ReasonTooLarge          ExtractionReason = "too_large"
+	ReasonTooManyPages      ExtractionReason = "too_many_pages"
+	ReasonTimeout           ExtractionReason = "timeout"
+	ReasonCorrupted         ExtractionReason = "corrupted"
+	ReasonOCRUnavailable    ExtractionReason = "ocr_unavailable"
+	// The classes of a connector failure, as for a connection test.
+	ReasonUnreachable       ExtractionReason = "unreachable"
+	ReasonAddressRefused    ExtractionReason = "address_refused"
+	ReasonCredentialRefused ExtractionReason = "credential_refused"
+	ReasonPermissionMissing ExtractionReason = "permission_missing"
+	ReasonLocationMissing   ExtractionReason = "location_missing"
+	// The source has no credential, or no configured key opens it.
+	ReasonCredentialMissing     ExtractionReason = "credential_missing"
+	ReasonCredentialUnavailable ExtractionReason = "credential_unavailable"
+	ReasonFailed                ExtractionReason = "failed"
+)
+
+// ExtractionReasons lists every reason, in a stable order.
+func ExtractionReasons() []ExtractionReason {
+	return []ExtractionReason{ReasonUnsupportedFormat, ReasonTooLarge, ReasonTooManyPages, ReasonTimeout, ReasonCorrupted, ReasonOCRUnavailable,
+		ReasonUnreachable, ReasonAddressRefused, ReasonCredentialRefused, ReasonPermissionMissing, ReasonLocationMissing,
+		ReasonCredentialMissing, ReasonCredentialUnavailable, ReasonFailed}
+}
+
+// Extraction is the outcome of the extraction of an entry. Only an
+// unsupported or a failed one has a reason; OCR says that the text came, for
+// at least one page, from OCR.
+type Extraction struct {
+	State  ExtractionState
+	Reason ExtractionReason
+	OCR    bool
+}
+
+// Validate refuses an unknown state or reason, and a reason that does not
+// go with its state.
+func (e Extraction) Validate() error {
+	if !slices.Contains(ExtractionStates(), e.State) {
+		return fmt.Errorf("%w: unknown extraction state", ErrInvalidEntry)
+	}
+	failed := e.State == ExtractionUnsupported || e.State == ExtractionFailed
+	if failed != (e.Reason != "") || (e.Reason != "" && !slices.Contains(ExtractionReasons(), e.Reason)) {
+		return fmt.Errorf("%w: an unsupported or failed extraction, and only one, has a known reason", ErrInvalidEntry)
+	}
+	if e.OCR && e.State != ExtractionExtracted {
+		return fmt.Errorf("%w: only an extracted entry comes from OCR", ErrInvalidEntry)
+	}
+	return nil
 }
 
 // Validate checks the fields a write supplies. The identifiers, the run and

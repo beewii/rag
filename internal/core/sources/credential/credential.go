@@ -1,6 +1,7 @@
 package credential
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -164,6 +165,33 @@ func (k *Keyring) Open(scope domain.Scope, sourceID string, sealed Sealed) (doma
 		return domain.Credential{}, domain.ErrCredentialUnreadable
 	}
 	return item, nil
+}
+
+// Loader loads the sealed credential of a source.
+type Loader interface {
+	LoadCredential(ctx context.Context, scope domain.Scope, id string) (Sealed, error)
+}
+
+// OpenFor opens the credential of a source for one connector call. A nil
+// keyring is domain.ErrCredentialUnavailable, a source without a credential
+// the error of loader, and a credential that does not fit the provider of
+// the source domain.ErrCredentialUnreadable.
+func (k *Keyring) OpenFor(ctx context.Context, loader Loader, scope domain.Scope, item domain.Source) (domain.Credential, error) {
+	if k == nil {
+		return domain.Credential{}, domain.ErrCredentialUnavailable
+	}
+	sealed, err := loader.LoadCredential(ctx, scope, item.ID)
+	if err != nil {
+		return domain.Credential{}, fmt.Errorf("load source credential: %w", err)
+	}
+	secret, err := k.Open(scope, item.ID, sealed)
+	if err != nil {
+		return domain.Credential{}, err
+	}
+	if _, err := domain.NormalizeCredential(item.Provider, secret); err != nil {
+		return domain.Credential{}, domain.ErrCredentialUnreadable
+	}
+	return secret, nil
 }
 
 // Reseal moves a record under the current key, for the same source. A record

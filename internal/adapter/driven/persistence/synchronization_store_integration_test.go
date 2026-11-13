@@ -1018,6 +1018,7 @@ func TestSynchronizationMigrationRollback(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				_, _ = owner.Exec(`UPDATE schema_migrations SET version=26, dirty=false WHERE dirty AND version=25`)
+				_, _ = owner.Exec(`UPDATE schema_migrations SET version=28, dirty=false WHERE dirty AND version=27`)
 				_, _ = owner.Exec(`DELETE FROM source_schedules`)
 				for _, table := range []string{"source_runs", "catalog_entries", "source_credentials", "sources"} {
 					_, _ = owner.Exec(`ALTER TABLE ` + table + ` NO FORCE ROW LEVEL SECURITY`)
@@ -1113,6 +1114,23 @@ func TestSynchronizationMigrationRollback(t *testing.T) {
 			}
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 27 again: %v", err)
+			}
+			extraction := func() bool {
+				t.Helper()
+				var present bool
+				if err := owner.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.catalog_entries'::regclass AND attname = 'extraction_state' AND NOT attisdropped)`).Scan(&present); err != nil {
+					t.Fatal(err)
+				}
+				return present
+			}
+			if err := engine.Steps(1); err != nil || !extraction() {
+				t.Fatalf("migrate to 28: %v, extraction columns %t", err, extraction())
+			}
+			if err := engine.Steps(-1); err != nil || extraction() {
+				t.Fatalf("roll back 000028: %v, extraction columns %t", err, extraction())
+			}
+			if err := engine.Steps(1); err != nil {
+				t.Fatalf("migrate to 28 again: %v", err)
 			}
 		})
 	}

@@ -166,7 +166,7 @@ internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/indexing/                       search index port, scoped by tenant and organization
-internal/core/sources/                        organization sources, their document catalog, and the connector contract
+internal/core/sources/                        organization sources, their document catalog, its synchronization and extraction, and the connector contract
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
@@ -213,11 +213,13 @@ content of removed sources. It decides the content state of each entry from
 the change indicators of its connector, and applies the removal rule: an
 entry leaves the catalog, with its index content, after two complete
 discoveries omit it.
-Extraction is not built yet:
-[the epic 4 review](docs/implementation/04-extraction.md) settles its formats
-(PDF, PNG and JPEG images, plain text, Markdown, CSV, DOCX, ODT), OCR through
-indecis-ocr inside the worker, and in-memory processing with no temporary
-file and no persisted extracted text.
+`internal/core/sources/extraction` is the extraction step that
+[the epic 4 review](docs/implementation/04-extraction.md) settles: it streams
+a document from its connector, in memory and within bounds, routes it to the
+extractor of its format, records the outcome on the catalog entry, and
+returns the text without storing it. Its extractors (PDF, PNG and JPEG
+images, plain text, Markdown, CSV, DOCX, ODT) and its caller, the processing
+of epic 5, come next; nothing calls it yet.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -455,6 +457,11 @@ Migration `000027` records on a run that it walked its whole discovery, so
 that a run interrupted during its sweep resumes with the sweep; see
 [the removal rule](docs/implementation/03-synchronization-and-catalog.md#removal-rule).
 
+Migration `000028` adds to each catalog entry the revision of its content
+and the outcome of its last extraction, never extracted text; rolling back
+drops the outcomes. See
+[the extraction outcome](docs/implementation/04-extraction.md#extraction-outcome).
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -503,6 +510,10 @@ Important variables:
 | `RAG_SYNC_LEASE` | `5m`; 1 to 30 minutes, longer than `RAG_SOURCE_DIAL_TIMEOUT` |
 | `RAG_SYNC_MAX_BACKOFF` | `6h`; 1 minute to 24 hours, the cap of the delay after a failed run |
 | `RAG_SYNC_RUN_RETENTION` | `720h`; 1 hour to 10 years of run history |
+| `RAG_EXTRACTION_MAX_BYTES` | `64MiB`; 1 MiB to 1 GiB read from one document, in memory |
+| `RAG_EXTRACTION_MAX_EXPANDED` | `256MiB`; `RAG_EXTRACTION_MAX_BYTES` to 4 GiB a document may expand to |
+| `RAG_EXTRACTION_TIMEOUT` | `10m`; 1 minute to 1 hour for one document |
+| `RAG_EXTRACTION_CONCURRENCY` | `4`; 1 to 64 documents extracted at once by one worker |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |

@@ -645,3 +645,60 @@ func TestSyncSettings(t *testing.T) {
 		t.Errorf("lease longer than the dial timeout: Load() error = %v", err)
 	}
 }
+
+func TestByteSizeReadsBinaryUnits(t *testing.T) {
+	for text, want := range map[string]ByteSize{"0": 0, "1024": 1024, "64MiB": 64 * MiB, " 2 KiB ": 2 * KiB, "1GiB": GiB} {
+		var size ByteSize
+		if err := size.UnmarshalText([]byte(text)); err != nil || size != want {
+			t.Errorf("%q = %d, %v, want %d", text, size, err, want)
+		}
+	}
+	for _, text := range []string{"", "-1", "1.5MiB", "64MB", "MiB", "9223372036854775807GiB", "ten"} {
+		var size ByteSize
+		if err := size.UnmarshalText([]byte(text)); err == nil {
+			t.Errorf("%q accepted as %d", text, size)
+		}
+	}
+}
+
+func TestExtractionSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.ExtractionMaxBytes != 64*MiB || cfg.ExtractionMaxExpanded != 256*MiB || cfg.ExtractionTimeout != 10*time.Minute || cfg.ExtractionConcurrency != 4 {
+		t.Fatalf("extraction defaults = %d %d %v %d", cfg.ExtractionMaxBytes, cfg.ExtractionMaxExpanded, cfg.ExtractionTimeout, cfg.ExtractionConcurrency)
+	}
+	for _, values := range []map[string]string{
+		{"EXTRACTION_MAX_BYTES": "1MiB", "EXTRACTION_MAX_EXPANDED": "1MiB", "EXTRACTION_TIMEOUT": "1m", "EXTRACTION_CONCURRENCY": "1"},
+		{"EXTRACTION_MAX_BYTES": "1GiB", "EXTRACTION_MAX_EXPANDED": "4GiB", "EXTRACTION_TIMEOUT": "1h", "EXTRACTION_CONCURRENCY": "64"},
+	} {
+		for key, value := range values {
+			t.Setenv(Prefix+key, value)
+		}
+		if _, err := Load(); err != nil {
+			t.Errorf("bounds %v refused: %v", values, err)
+		}
+	}
+	for _, tc := range []struct{ variable, value, want string }{
+		{"EXTRACTION_MAX_BYTES", "1023KiB", "extraction max bytes"},
+		{"EXTRACTION_MAX_BYTES", "1025MiB", "extraction max bytes"},
+		{"EXTRACTION_MAX_BYTES", "64MB", "ExtractionMaxBytes"},
+		{"EXTRACTION_MAX_EXPANDED", "4097MiB", "extraction max expanded"},
+		{"EXTRACTION_MAX_EXPANDED", "512MiB", "extraction max expanded"},
+		{"EXTRACTION_TIMEOUT", "59s", "extraction timeout"},
+		{"EXTRACTION_TIMEOUT", "61m", "extraction timeout"},
+		{"EXTRACTION_CONCURRENCY", "0", "extraction concurrency"},
+		{"EXTRACTION_CONCURRENCY", "65", "extraction concurrency"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
+			t.Setenv(Prefix+"EXTRACTION_MAX_BYTES", "1GiB")
+			t.Setenv(Prefix+"EXTRACTION_MAX_EXPANDED", "1GiB")
+			t.Setenv(Prefix+tc.variable, tc.value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Load() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

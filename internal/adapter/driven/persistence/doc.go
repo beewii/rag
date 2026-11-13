@@ -220,4 +220,10 @@
 // the run, after the worker deleted their index content, and Complete marks
 // the unseen ones missed and ends the run in one transaction. Rollback drops
 // the column: a run in progress resumed afterwards walks its source again.
+// Migration 000028 adds the content revision and the extraction outcome of
+// catalog entries, never extracted text. A page that synchronization sees
+// change advances the revision and resets the outcome to pending in its own
+// transaction; CatalogStore.RecordExtraction writes an outcome under the
+// write barrier and the source lock, for the current revision only.
+// Rollback drops the outcomes, which extraction obtains again.
 package persistence

@@ -99,6 +99,11 @@ type Config struct {
 	SyncMaxBackoff        time.Duration `env:"SYNC_MAX_BACKOFF" envDefault:"6h"`
 	SyncRunRetention      time.Duration `env:"SYNC_RUN_RETENTION" envDefault:"720h"`
 
+	ExtractionMaxBytes    ByteSize      `env:"EXTRACTION_MAX_BYTES" envDefault:"64MiB"`
+	ExtractionMaxExpanded ByteSize      `env:"EXTRACTION_MAX_EXPANDED" envDefault:"256MiB"`
+	ExtractionTimeout     time.Duration `env:"EXTRACTION_TIMEOUT" envDefault:"10m"`
+	ExtractionConcurrency int           `env:"EXTRACTION_CONCURRENCY" envDefault:"4"`
+
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
 	ProvisioningTLSKeyFile        string        `env:"PROVISIONING_TLS_KEY_FILE"`
@@ -440,6 +445,18 @@ func (c Config) Validate() error {
 	}
 	if c.SyncRunRetention < time.Hour || c.SyncRunRetention > 10*365*24*time.Hour {
 		errs = append(errs, errors.New("sync run retention must be between 1 hour and 10 years"))
+	}
+	if c.ExtractionMaxBytes < MiB || c.ExtractionMaxBytes > GiB {
+		errs = append(errs, errors.New("extraction max bytes must be between 1 MiB and 1 GiB"))
+	}
+	if c.ExtractionMaxExpanded < c.ExtractionMaxBytes || c.ExtractionMaxExpanded > 4*GiB {
+		errs = append(errs, errors.New("extraction max expanded must be between the extraction max bytes and 4 GiB"))
+	}
+	if c.ExtractionTimeout < time.Minute || c.ExtractionTimeout > time.Hour {
+		errs = append(errs, errors.New("extraction timeout must be between 1 minute and 1 hour"))
+	}
+	if c.ExtractionConcurrency < 1 || c.ExtractionConcurrency > 64 {
+		errs = append(errs, errors.New("extraction concurrency must be between 1 and 64"))
 	}
 
 	if c.ProvisioningRateLimitPerURI <= 0 {
