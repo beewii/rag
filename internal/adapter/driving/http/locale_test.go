@@ -228,7 +228,7 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	// locale. keys belong to the selector and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {
@@ -265,6 +265,16 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	for _, state := range catalogdomain.ContentStates() {
 		if _, ok := catalog["sync.content."+string(state)]; !ok {
 			t.Errorf("missing content state %q", state)
+		}
+	}
+	for _, state := range catalogdomain.ExtractionStates() {
+		if _, ok := catalog["sync.extraction.state."+string(state)]; !ok {
+			t.Errorf("missing extraction state %q", state)
+		}
+	}
+	for _, reason := range catalogdomain.ExtractionReasons() {
+		if _, ok := catalog["sync.extraction.reason."+string(reason)]; !ok {
+			t.Errorf("missing extraction reason %q", reason)
 		}
 	}
 	for _, reason := range synchronization.Reasons() {

@@ -103,6 +103,7 @@ templ catalogMain(state catalogState) {
 							@table.Head() { { t(ctx, "sync.catalog.field.type") } }
 							@table.Head() { { t(ctx, "sync.catalog.field.modified") } }
 							@table.Head() { { t(ctx, "sync.catalog.field.state") } }
+							@table.Head() { { t(ctx, "sync.catalog.field.extraction") } }
 						}
 					}
 					@table.Body() {
@@ -131,6 +132,9 @@ templ catalogMain(state catalogState) {
 										}
 									</span>
 								}
+								@table.Cell(table.CellProps{Class: "min-w-40 whitespace-normal"}) {
+									@extractionOutcome(entry.Extraction)
+								}
 							}
 						}
 					}
@@ -150,6 +154,31 @@ templ contentStateBadge(state catalog.ContentState) {
 			@badge.Badge(badge.Props{Variant: badge.VariantOutline}) { { t(ctx, "sync.content."+string(state)) } }
 		default:
 			@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { t(ctx, "sync.content."+string(state)) } }
+	}
+}
+
+// extractionOutcome shows where the extraction of a document stands, in
+// words: the state, the reason of an unsupported or failed one, and the OCR
+// badge of a text read by OCR, which a screen reader announces in full.
+templ extractionOutcome(outcome catalog.Extraction) {
+	<span class="flex flex-wrap items-center gap-1">
+		switch outcome.State {
+			case catalog.ExtractionFailed:
+				@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) { { t(ctx, "sync.extraction.state."+string(outcome.State)) } }
+			case catalog.ExtractionExtracted:
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { t(ctx, "sync.extraction.state."+string(outcome.State)) } }
+			default:
+				@badge.Badge(badge.Props{Variant: badge.VariantOutline}) { { t(ctx, "sync.extraction.state."+string(outcome.State)) } }
+		}
+		if outcome.OCR {
+			@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+				<span aria-hidden="true">{ t(ctx, "sync.extraction.ocr") }</span>
+				<span class="sr-only">{ t(ctx, "sync.extraction.ocr_detail") }</span>
+			}
+		}
+	</span>
+	if outcome.Reason != "" {
+		<span class="mt-1 block text-xs text-muted-foreground">{ t(ctx, "sync.extraction.reason."+string(outcome.Reason)) }</span>
 	}
 }
 
