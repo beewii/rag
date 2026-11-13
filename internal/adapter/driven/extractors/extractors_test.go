@@ -380,3 +380,15 @@ func TestODTLeavesTrackedDeletionsOut(t *testing.T) {
 	}
 	wantParagraphs(t, got, p("Current text."))
 }
+
+func TestDOCXReadsATrackedMoveOnce(t *testing.T) {
+	document := `<w:document xmlns:w="` + wordNamespace + `"><w:body>
+<w:p><w:moveFrom w:id="1"><w:r><w:t>Moved sentence.</w:t></w:r></w:moveFrom><w:r><w:t>First.</w:t></w:r></w:p>
+<w:p><w:r><w:t>Second.</w:t></w:r><w:moveTo w:id="2"><w:r><w:t>Moved sentence.</w:t></w:r></w:moveTo></w:p>
+</w:body></w:document>`
+	got, err := extract(t, DOCX{}, archive(t, [2]string{"word/document.xml", document}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantParagraphs(t, got, p("First."), p("Second.Moved sentence."))
+}

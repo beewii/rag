@@ -179,7 +179,8 @@ var headingStyle = regexp.MustCompile(`(?i)^(?:heading|titre|t[i√≠]tulo|titolo|√
 
 // DOCX extracts the paragraphs of word/document.xml, tables and text boxes
 // included, with the headings their built-in styles mark. The fallback copy
-// Word writes of a text box is left out.
+// Word writes of a text box, deleted text and the source of a tracked move
+// are left out, so moved text is read once, where it went.
 type DOCX struct{}
 
 func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Limits) (extraction.Text, error) {
@@ -190,7 +191,9 @@ func (DOCX) Extract(ctx context.Context, content io.Reader, limits extraction.Li
 	defer part.Close()
 	var collected paragraphs
 	inText := false
-	skip := func(name xml.Name) bool { return name.Space == compatibilityNamespace && name.Local == "Fallback" }
+	skip := func(name xml.Name) bool {
+		return (name.Space == compatibilityNamespace && name.Local == "Fallback") || (name.Space == wordNamespace && name.Local == "moveFrom")
+	}
 	err = tokens(ctx, part, skip, func(token xml.Token) {
 		switch t := token.(type) {
 		case xml.StartElement:
