@@ -127,9 +127,12 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
   OCR and the `pdftoppm` subprocess.
 - One worker extracts at most `RAG_EXTRACTION_CONCURRENCY` documents at once,
   of which at most `RAG_OCR_CONCURRENCY` through OCR. The memory a worker
-  needs for extraction is therefore bounded by its concurrency times the
-  bytes and the expansion of one document, which the operator sizes with
-  the worker.
+  needs for extraction is therefore bounded by `RAG_EXTRACTION_CONCURRENCY`
+  times the bytes and the expansion of one document, plus, for each of
+  `RAG_OCR_CONCURRENCY` documents, one decoded page of up to
+  `RAG_OCR_MAX_PIXELS` pixels at up to 4 bytes a pixel before it is turned
+  gray (160 MB at the default) and the working memory of the OCR; the
+  operator sizes the worker from it.
 - No temporary file is written. An extractor that would need one is a new,
   explicit decision of a later review.
 - The credential of the source is opened for the read only, as for
