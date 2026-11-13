@@ -312,25 +312,28 @@ func (s *SynchronizationStore) Commit(ctx context.Context, claim synchronization
 	})
 }
 
-// sweepable runs a sweep write of a discovered run, after the checks Commit
-// makes: the lease, an active source, and the version its discovery walked.
-func (s *SynchronizationStore) sweepable(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, operation string, write func(pgx.Tx) error) error {
+// sweepable runs a sweep step of a discovered run under its lease. With
+// current, it also makes the checks Commit makes: an active source, at the
+// version its discovery walked.
+func (s *SynchronizationStore) sweepable(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, current bool, operation string, write func(pgx.Tx) error) error {
 	return s.write(ctx, claim, operation, func(tx pgx.Tx) error {
-		source, active, err := activeSource(ctx, tx, claim.Scope, claim.SourceID)
-		if err != nil {
-			return err
+		if current {
+			source, active, err := activeSource(ctx, tx, claim.Scope, claim.SourceID)
+			if err != nil {
+				return err
+			}
+			if !active {
+				return synchronization.ErrInactive
+			}
+			if !source.UpdatedAt.Equal(sweep.SourceVersion) {
+				return synchronization.ErrSourceChanged
+			}
 		}
 		if _, err := fence(ctx, tx, claim); err != nil {
 			return err
 		}
-		if !active {
-			return synchronization.ErrInactive
-		}
-		if !source.UpdatedAt.Equal(sweep.SourceVersion) {
-			return synchronization.ErrSourceChanged
-		}
 		var discovered bool
-		err = tx.QueryRow(ctx, `SELECT discovered FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running' FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT discovered FROM source_runs WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = $4 AND state = 'running' FOR UPDATE`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID).Scan(&discovered)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return synchronization.ErrLeaseLost
@@ -349,14 +352,14 @@ func (s *SynchronizationStore) sweepable(ctx context.Context, claim synchronizat
 // missed and the run did not see.
 const removableEntries = `tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND missed AND last_seen_run_id <> $4`
 
-func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronization.Claim, runID string, limit int) ([]string, error) {
+// Removable makes every check of Commit before the worker deletes any index
+// content: nothing is removed for a source disabled or edited since its
+// discovery.
+func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, limit int) ([]string, error) {
 	var ids []string
-	err := s.write(ctx, claim, "read removable entries", func(tx pgx.Tx) error {
-		if _, err := fence(ctx, tx, claim); err != nil {
-			return err
-		}
+	err := s.sweepable(ctx, claim, sweep, true, "read removable entries", func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id FROM catalog_entries WHERE `+removableEntries+` ORDER BY id LIMIT $5`,
-			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, runID, limit)
+			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, limit)
 		if err != nil {
 			return err
 		}
@@ -369,10 +372,13 @@ func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronizat
 }
 
 // Remove deletes only entries still removable, so a retry after a failure
-// neither deletes an entry seen since nor counts one twice.
+// neither deletes an entry seen since nor counts one twice. It does not
+// refuse a source disabled or edited since Removable: their index content is
+// already deleted, and an entry kept without it would never be indexed
+// again. A document the edited source still holds comes back as new.
 func (s *SynchronizationStore) Remove(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, entryIDs []string) (int, error) {
 	var removed int64
-	err := s.sweepable(ctx, claim, sweep, "remove missed entries", func(tx pgx.Tx) error {
+	err := s.sweepable(ctx, claim, sweep, false, "remove missed entries", func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE `+removableEntries+` AND id = ANY($5::uuid[])`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, entryIDs)
 		if err != nil {
@@ -389,7 +395,7 @@ func (s *SynchronizationStore) Remove(ctx context.Context, claim synchronization
 
 func (s *SynchronizationStore) Complete(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep) (int, error) {
 	var missed int64
-	err := s.sweepable(ctx, claim, sweep, "complete synchronization run", func(tx pgx.Tx) error {
+	err := s.sweepable(ctx, claim, sweep, true, "complete synchronization run", func(tx pgx.Tx) error {
 		var left bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM catalog_entries WHERE `+removableEntries+`)`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID).Scan(&left); err != nil {

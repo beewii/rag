@@ -314,7 +314,7 @@ func (w *Worker) page(ctx context.Context, claim Claim, runID string, source dom
 func (w *Worker) sweep(ctx context.Context, claim Claim, run *Run, source domain.Source) error {
 	sweep := Sweep{RunID: run.ID, SourceVersion: source.UpdatedAt, Interval: w.options.Interval}
 	for {
-		ids, err := w.store.Removable(ctx, claim, run.ID, CleanupPageLength)
+		ids, err := w.store.Removable(ctx, claim, sweep, CleanupPageLength)
 		if err != nil {
 			return err
 		}

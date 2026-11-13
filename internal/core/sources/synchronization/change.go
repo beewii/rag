@@ -12,9 +12,9 @@ import (
 // An unknown item is new. A known one changed when its version or its size
 // differs: the version is what the connector reports as its change
 // indicator, the S3 version identifier or entity tag, the SMB last write
-// time. A fingerprint takes part only for a connector that declares
-// ContentFingerprint, and only when both sides have one. The name and the
-// path never do: a rename alone changes no content.
+// time. For a connector that declares ContentFingerprint, the fingerprints
+// replace that comparison when both sides have one. The name and the path
+// never count: a rename alone changes no content.
 //
 // A changed entry becomes changed, unless it is still new: it was never
 // processed, so it stays new. An identical item keeps the stored state, so a
@@ -24,8 +24,8 @@ func Decide(item catalog.Entry, stored *catalog.Entry, capabilities domain.Capab
 		return catalog.ContentNew, false
 	}
 	changed := item.Version != stored.Version || item.Size != stored.Size
-	if capabilities.ContentFingerprint && item.Fingerprint != "" && stored.Fingerprint != "" && item.Fingerprint != stored.Fingerprint {
-		changed = true
+	if capabilities.ContentFingerprint && item.Fingerprint != "" && stored.Fingerprint != "" {
+		changed = item.Fingerprint != stored.Fingerprint
 	}
 	switch {
 	case !changed:

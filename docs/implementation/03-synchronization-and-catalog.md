@@ -78,16 +78,16 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   - SMB: the last write time and the size. A rename is a removal and an
     addition, as the path is the identifier.
 - A fingerprint replaces the comparison only when the connector declares
-  `ContentFingerprint`; neither connector of the first batch does.
+  `ContentFingerprint`; neither connector of the first batch does. An item
+  such a connector reports without a fingerprint falls back to the version
+  and the size.
 - A change of name or path alone updates the entry without marking its content
   changed.
-- An identical item keeps the state the catalog holds: a `new`, `changed` or
-  `failed` entry stays pending until a later epic processes it. A changed
-  entry still `new` stays `new`, as it was never processed. A connector that
-  declares `ContentFingerprint` but reports an item without one falls back
-  to the version and the size. A change of version, size or fingerprint marks it `changed`, which
-  later epics reprocess; an identical item stays `unchanged` and is not
-  reprocessed.
+- A change of version, size or fingerprint marks the entry `changed`, which
+  later epics reprocess; an entry still `new` stays `new`, as it was never
+  processed. An identical item keeps the state the catalog holds: an
+  `unchanged` entry is not reprocessed, and a `new`, `changed` or `failed`
+  one stays pending until a later epic processes it.
 - A connector that declares `IncrementalChanges` may later replace the full
   discovery with its change feed; neither connector of the first batch does,
   and no adapter emulates one.
@@ -133,7 +133,9 @@ collection (epic 6) and no search (epic 7). It ingests no provider event.
   see, then marks missed the ones it did not see and ends, in one
   transaction. Removing first keeps an entry this run marks missed from being
   removed by the same run, even when its sweep is retried; an interrupted
-  sweep resumes without walking the source again.
+  sweep resumes without walking the source again. A sweep deletes no index
+  content once its source is disabled or edited; a removal whose index
+  content is already deleted still completes, so no entry outlives it.
 - An entry leaves the catalog only after its index content is deleted
   (`Index.Delete` in the same tenant and organization scope), so a failure in
   between leaves an entry that the next run deletes again. Both deletions are

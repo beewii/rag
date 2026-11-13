@@ -7,9 +7,12 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/beewii/rag/internal/core/sources/catalog"
+	sources "github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/synchronization"
 )
 
@@ -211,6 +214,66 @@ func TestARemovalNeverReachesAnEntrySeenSince(t *testing.T) {
 		}
 		if run := h.lastRun(t, source.ID); run.Gone != 0 || run.Missed != 0 {
 			t.Fatalf("run = %+v", run)
+		}
+	})
+}
+
+func TestASourceEditedAfterItsDiscoveryKeepsItsIndexContent(t *testing.T) {
+	eachSyncCluster(t, func(t *testing.T, h *syncHarness) {
+		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
+		connector := newPagedConnector(3)
+		worker, store := h.worker(t, connector, &recordingIndex{})
+		worker.Process(t.Context(), h.claim(t, store))
+		connector.gone["doc-001"] = true
+		h.due(t, source.ID)
+		worker.Process(t.Context(), h.claim(t, store))
+		entries := byProvider(h.catalog(t, h.a1, source.ID))
+
+		// A third discovery walks its pages, then the source is edited
+		// before its sweep.
+		h.due(t, source.ID)
+		claim := h.claim(t, store)
+		start, err := store.Begin(t.Context(), claim, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := []catalog.Entry{catalogEntry("doc-000"), catalogEntry("doc-002")}
+		seen[0].Version, seen[1].Version = entries["doc-000"].Version, entries["doc-002"].Version
+		if err := store.Commit(t.Context(), claim, synchronization.Page{RunID: start.Run.ID, SourceVersion: source.UpdatedAt, Entries: seen}); err != nil {
+			t.Fatal(err)
+		}
+		sweep := synchronization.Sweep{RunID: start.Run.ID, SourceVersion: source.UpdatedAt, Interval: time.Hour}
+		ids, err := store.Removable(t.Context(), claim, sweep, 10)
+		if err != nil || len(ids) != 1 || ids[0] != entries["doc-001"].ID {
+			t.Fatalf("removable = %v, %v", ids, err)
+		}
+		edited := source
+		edited.Name = "Edited archives"
+		updated, err := h.store.Update(t.Context(), h.a1, h.actorA, edited, source.UpdatedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// No index content is deleted for the edited source...
+		if _, err := store.Removable(t.Context(), claim, sweep, 10); !errors.Is(err, synchronization.ErrSourceChanged) {
+			t.Fatalf("removable after an edit = %v", err)
+		}
+		// ...but a removal whose index content is already gone completes.
+		if removed, err := store.Remove(t.Context(), claim, sweep, ids); err != nil || removed != 1 {
+			t.Fatalf("remove after an edit = %d, %v", removed, err)
+		}
+		if _, err := store.Complete(t.Context(), claim, sweep); !errors.Is(err, synchronization.ErrSourceChanged) {
+			t.Fatalf("complete after an edit = %v", err)
+		}
+
+		// A disabled source deletes no index content either.
+		off := updated
+		off.State = sources.StateDisabled
+		if _, err := h.store.Update(t.Context(), h.a1, h.actorA, off, updated.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		sweep.SourceVersion = updated.UpdatedAt
+		if _, err := store.Removable(t.Context(), claim, sweep, 10); !errors.Is(err, synchronization.ErrInactive) {
+			t.Fatalf("removable for a disabled source = %v", err)
 		}
 	})
 }

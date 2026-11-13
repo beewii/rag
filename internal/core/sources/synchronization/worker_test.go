@@ -113,7 +113,7 @@ func (s *fakeStore) succeeded() bool {
 	return len(s.failed) == 0 && len(s.completed) == 1
 }
 
-func (s *fakeStore) Removable(context.Context, Claim, string, int) ([]string, error) {
+func (s *fakeStore) Removable(context.Context, Claim, Sweep, int) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.removable) == 0 {

@@ -79,6 +79,12 @@ func TestDecideUsesAFingerprintOnlyWhereItIsDeclared(t *testing.T) {
 	if state, changed := Decide(item, stored, domain.Capabilities{ContentFingerprint: true}); state != catalog.ContentChanged || !changed {
 		t.Fatalf("declared fingerprint: %q, %t", state, changed)
 	}
+	// Equal fingerprints say that the content is the same, whatever the
+	// version.
+	same := catalog.Entry{Version: "v2", Size: 4, Fingerprint: "sha256:a"}
+	if state, changed := Decide(same, stored, domain.Capabilities{ContentFingerprint: true}); state != catalog.ContentUnchanged || changed {
+		t.Fatalf("equal fingerprints, new version: %q, %t", state, changed)
+	}
 	// An item reported without a fingerprint falls back to the indicators.
 	item.Fingerprint = ""
 	if state, changed := Decide(item, stored, domain.Capabilities{ContentFingerprint: true}); state != catalog.ContentUnchanged || changed {
