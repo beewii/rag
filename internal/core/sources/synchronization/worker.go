@@ -235,19 +235,9 @@ func (w *Worker) discover(ctx context.Context, claim Claim, source domain.Source
 	if !ok {
 		return domain.Page{}, domain.ErrProviderUnavailable
 	}
-	if w.keyring == nil {
-		return domain.Page{}, domain.ErrCredentialUnavailable
-	}
-	sealed, err := w.credentials.LoadCredential(ctx, claim.Scope, source.ID)
+	secret, err := w.keyring.OpenFor(ctx, w.credentials, claim.Scope, source)
 	if err != nil {
 		return domain.Page{}, err
-	}
-	secret, err := w.keyring.Open(claim.Scope, source.ID, sealed)
-	if err != nil {
-		return domain.Page{}, err
-	}
-	if _, err := domain.NormalizeCredential(source.Provider, secret); err != nil {
-		return domain.Page{}, domain.ErrCredentialUnreadable
 	}
 	pageCtx, cancel := context.WithTimeout(ctx, claim.Lease/2)
 	defer cancel()
@@ -298,6 +288,7 @@ func (w *Worker) page(ctx context.Context, claim Claim, runID string, source dom
 			commit.Counters.New++
 		case changed:
 			commit.Counters.Changed++
+			commit.Changed = append(commit.Changed, entry.ProviderID)
 		default:
 			commit.Counters.Unchanged++
 		}

@@ -48,7 +48,10 @@ type Page struct {
 	SourceVersion time.Time
 	Entries       []catalog.Entry
 	// Next is the cursor after the page; empty ends the discovery.
-	Next     string
+	Next string
+	// Changed holds the provider identifiers of the known entries whose
+	// content changed: their extraction is pending again.
+	Changed  []string
 	Counters Counters
 }
 

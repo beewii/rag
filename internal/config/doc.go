@@ -21,6 +21,11 @@
 // minutes, from 1 to 30 minutes and longer than the dial timeout;
 // SyncMaxBackoff, 6 hours, from 1 minute to 24 hours; SyncRunRetention, 30
 // days, from 1 hour to 10 years.
+// The RAG_EXTRACTION_* settings bound the extraction of one document:
+// ExtractionMaxBytes, 64 MiB by default, from 1 MiB to 1 GiB, read as a
+// ByteSize (plain bytes, KiB, MiB or GiB); ExtractionMaxExpanded, 256 MiB,
+// from ExtractionMaxBytes to 4 GiB; ExtractionTimeout, 10 minutes, from 1
+// minute to 1 hour; ExtractionConcurrency, 4, from 1 to 64.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate

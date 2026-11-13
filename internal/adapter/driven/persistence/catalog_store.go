@@ -26,12 +26,14 @@ var _ driven.Catalog = (*CatalogStore)(nil)
 func NewCatalogStore(pool *pgxpool.Pool) *CatalogStore { return &CatalogStore{pool: pool} }
 
 const entryColumns = `id, source_id, provider_id, name, path, size, content_type, modified_at, version, fingerprint,
-	content_state, last_seen_run_id, missed, created_at, updated_at`
+	content_state, last_seen_run_id, missed, content_revision, extraction_state, COALESCE(extraction_reason, ''), extraction_ocr,
+	created_at, updated_at`
 
 func scanEntry(row pgx.Row) (catalog.Entry, error) {
 	var item catalog.Entry
 	err := row.Scan(&item.ID, &item.SourceID, &item.ProviderID, &item.Name, &item.Path, &item.Size, &item.ContentType,
 		&item.ModifiedAt, &item.Version, &item.Fingerprint, &item.State, &item.LastSeenRunID, &item.Missed,
+		&item.Revision, &item.Extraction.State, &item.Extraction.Reason, &item.Extraction.OCR,
 		&item.CreatedAt, &item.UpdatedAt)
 	return item, err
 }
@@ -44,7 +46,8 @@ func catalogError(err error, operation string) error {
 		return nil
 	case errors.Is(err, tenancy.ErrDeleted):
 		return domain.ErrOwnerDeleted
-	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrOwnerDeleted), errors.Is(err, catalog.ErrInvalidEntry), errors.Is(err, catalog.ErrStaleCursor):
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrOwnerDeleted), errors.Is(err, catalog.ErrInvalidEntry), errors.Is(err, catalog.ErrStaleCursor),
+		errors.Is(err, catalog.ErrStaleRevision):
 		return err
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
@@ -81,8 +84,19 @@ func lockCatalogSource(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourc
 
 // recordCatalogPage writes a validated page inside the caller's transaction,
 // after lockCatalogSource, so that synchronization can commit it with its
-// cursor. It returns the stored entries in the order given.
-func recordCatalogPage(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourceID, runID string, entries []catalog.Entry) ([]catalog.Entry, error) {
+// cursor. The known entries whose content changed, by provider identifier,
+// get a new revision and a pending extraction first; a rename, or a page
+// written again, keeps both. It returns the stored entries in the order
+// given.
+func recordCatalogPage(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourceID, runID string, entries []catalog.Entry, changed []string) ([]catalog.Entry, error) {
+	if len(changed) > 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE catalog_entries SET content_revision = content_revision + 1, extraction_state = 'pending', extraction_reason = NULL, extraction_ocr = false
+			WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND provider_id = ANY($4::text[])`,
+			scope.TenantID(), scope.OrganizationID(), sourceID, changed); err != nil {
+			return nil, err
+		}
+	}
 	var (
 		providerIDs, names, paths, contentTypes, versions, fingerprints, states []string
 		sizes                                                                   []int64
@@ -163,7 +177,7 @@ func (s *CatalogStore) RecordPage(ctx context.Context, scope domain.Scope, sourc
 			return err
 		}
 		var err error
-		stored, err = recordCatalogPage(ctx, tx, scope, sourceID, runID, entries)
+		stored, err = recordCatalogPage(ctx, tx, scope, sourceID, runID, entries, nil)
 		return err
 	})
 	if err := catalogError(err, "record catalog page"); err != nil {
@@ -300,4 +314,47 @@ func (s *CatalogStore) List(ctx context.Context, scope domain.Scope, sourceID st
 		return catalog.Page{}, err
 	}
 	return page, nil
+}
+
+// RecordExtraction keeps the outcome of the extraction of one revision of an
+// entry, under the write barrier and the source lock of every catalog
+// write. A content that changed since is catalog.ErrStaleRevision, and an
+// entry that left the catalog domain.ErrNotFound: neither writes anything.
+// It stores no text.
+func (s *CatalogStore) RecordExtraction(ctx context.Context, scope domain.Scope, sourceID, entryID string, revision int64, outcome catalog.Extraction) error {
+	if err := validateCatalogScope(scope, sourceID); err != nil {
+		return err
+	}
+	if err := validateEntryUUID(entryID, "entry"); err != nil {
+		return err
+	}
+	if err := outcome.Validate(); err != nil {
+		return err
+	}
+	err := withTenant(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+		if err := RequireLiveResource(ctx, tx, "organization", scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
+		if err := lockCatalogSource(ctx, tx, scope, sourceID); err != nil {
+			return err
+		}
+		var current int64
+		err := tx.QueryRow(ctx, `SELECT content_revision FROM catalog_entries WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3 AND id=$4 FOR UPDATE`,
+			scope.TenantID(), scope.OrganizationID(), sourceID, entryID).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if current != revision {
+			return catalog.ErrStaleRevision
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE catalog_entries SET extraction_state = $5, extraction_reason = NULLIF($6, ''), extraction_ocr = $7
+			WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3 AND id=$4`,
+			scope.TenantID(), scope.OrganizationID(), sourceID, entryID, string(outcome.State), string(outcome.Reason), outcome.OCR)
+		return err
+	})
+	return catalogError(err, "record extraction outcome")
 }

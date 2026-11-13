@@ -299,7 +299,7 @@ func (s *SynchronizationStore) Commit(ctx context.Context, claim synchronization
 			return synchronization.ErrLeaseLost
 		}
 		if len(page.Entries) > 0 {
-			if _, err := recordCatalogPage(ctx, tx, claim.Scope, claim.SourceID, page.RunID, page.Entries); err != nil {
+			if _, err := recordCatalogPage(ctx, tx, claim.Scope, claim.SourceID, page.RunID, page.Entries, page.Changed); err != nil {
 				return err
 			}
 		}

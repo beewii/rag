@@ -260,21 +260,7 @@ func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id str
 
 // credential opens the credential of a source for its connector.
 func (s *Sources) credential(ctx context.Context, scope domain.Scope, item domain.Source) (domain.Credential, error) {
-	if s.keyring == nil {
-		return domain.Credential{}, domain.ErrCredentialUnavailable
-	}
-	sealed, err := s.store.LoadCredential(ctx, scope, item.ID)
-	if err != nil {
-		return domain.Credential{}, fmt.Errorf("load source credential: %w", err)
-	}
-	secret, err := s.keyring.Open(scope, item.ID, sealed)
-	if err != nil {
-		return domain.Credential{}, err
-	}
-	if _, err := domain.NormalizeCredential(item.Provider, secret); err != nil {
-		return domain.Credential{}, domain.ErrCredentialUnreadable
-	}
-	return secret, nil
+	return s.keyring.OpenFor(ctx, s.store, scope, item)
 }
 
 func validate(scope domain.Scope, actor domain.Actor) error {
