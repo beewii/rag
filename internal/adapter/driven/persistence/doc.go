@@ -182,4 +182,19 @@
 // owner. SourceCredentialRotation runs on the owner connection, tenant by
 // tenant, and re-encrypts one credential per transaction, skipping rows a
 // concurrent write holds. Rollback refuses while a credential exists.
+// Migration 000025 adds catalog_entries, the document catalog of sources under
+// forced row-level security, read and written by rag_app only: one row per
+// source and provider identifier, compared and ordered bytewise, holding
+// metadata only. It has a foreign key on the organization without cascade and
+// none on the source: CatalogStore locks the source row FOR KEY SHARE in every
+// write and refuses an absent source, and every read checks the source in the
+// repeatable-read snapshot it reads the entries from, so the entries a
+// removed source leaves wait for its cleanup. SourceStore locks
+// its rows FOR NO KEY UPDATE, so a source edit never waits for a catalog
+// write while a removal does. A page is one upsert that keeps entry UUIDs,
+// records the run and clears the missed marker, and records no audit fact.
+// The guard of sources freezes the catalog of a deleted owner, and
+// purge_product_resources deletes the entries of a purged tenant or
+// organization before its sources. Rollback refuses while an entry exists,
+// then restores the 000023 hook.
 package persistence
