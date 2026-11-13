@@ -88,7 +88,7 @@ not decisions: each one is reviewed and confirmed in the review of its epic.
 | 1 | Index isolation between tenants and organizations; database | Settled: [epic 1 review](01-indexing-foundation.md) |
 | 2 | Connectors of the first batch; storage of source credentials | Settled: [epic 2 review](02-sources-and-connectors.md) |
 | 3 | Change detection, provider notifications, removal rule | Settled: [epic 3 review](03-synchronization-and-catalog.md) |
-| 4 | Supported formats, maturity of indecis-ocr, transient processing | - |
+| 4 | Supported formats, maturity of indecis-ocr, transient processing | Settled: [epic 4 review](04-extraction.md) |
 | 5 | Source of embeddings; indexing profiles; work queue | External `indecis-serve` |
 | 6 | Access model (collection grants or identity-provider groups) | - |
 | 8 | Answer generation in RAG; contract for Chat; authentication of external clients; identity toward Xolo | Cited answer in RAG, OpenAI-compatible API for Chat, scoped API keys, one Xolo application token per organization |

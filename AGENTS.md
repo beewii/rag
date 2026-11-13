@@ -11,7 +11,7 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 
 ## Product invariants
 
-- Never persist source files durably; stream and process them transiently. A temporary file or persisted extracted text is an explicit, documented decision. The index keeps the text of indexed passages (`docs/implementation/01-indexing-foundation.md`). Never accept a file upload as a source.
+- Never persist source files durably; stream and process them transiently, in memory: no temporary file, and never persist extracted text, which goes in memory from extraction to indexing (`docs/implementation/04-extraction.md`). A temporary file would be a new, explicit decision. The index keeps the text of indexed passages (`docs/implementation/01-indexing-foundation.md`). Never accept a file upload as a source.
 - Store only metadata and derived indexes; the external source stays the reference.
 - Never generate answers: RAG returns documents and passages, and Chat performs retrieval-augmented generation. Serve retrieval only within the access of the member who carries the request's token.
 - Collections are the unit of access, distinct from sources and indexes. Every search, retrieval, and API or MCP response enforces tenant isolation and collection grants through the same core services.
