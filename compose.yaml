@@ -77,6 +77,7 @@ services:
     volumes:
       - s3_data:/data
       - ./scripts/s3/entrypoint.dev.sh:/usr/local/bin/rag-dev-entrypoint.sh:ro
+      - ./scripts/samples/s3:/samples:ro
     healthcheck:
       test: ["CMD", "nc", "-z", "127.0.0.1", "7070"]
       interval: 2s
@@ -96,6 +97,7 @@ services:
       - "127.0.0.1:${SMB_PORT:-1445}:445"
     volumes:
       - smb_data:/shared
+      - ./scripts/samples/smb:/samples:ro
       - ./scripts/smb/smb.dev.conf:/etc/samba/smb.conf:ro
       - ./scripts/smb/entrypoint.dev.sh:/etc/samba/rag-dev-entrypoint.sh:ro
     healthcheck:
