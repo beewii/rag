@@ -30,6 +30,14 @@
 // models; OCRMaxPages, 500, from 1 to 5000; OCRMaxPixels, 40 million, from 1
 // to 200 million; OCRConcurrency, 2 or ExtractionConcurrency when lower if
 // left unset or empty, from 1 to ExtractionConcurrency.
+// The RAG_EMBEDDING_* settings reach indecis-serve: EmbeddingURL, empty by
+// default, which leaves indexing off, is an absolute http or https base URL
+// with no userinfo, query or fragment, https outside development except for
+// a loopback host; EmbeddingAPIKey, empty, at most 1 KiB of visible ASCII
+// since it goes in a header, requires the URL; EmbeddingTimeout, 60 seconds,
+// from 1 second to 10 minutes; EmbeddingBatchSize, 32, from 1 to 2048;
+// EmbeddingConcurrency, 2, from 1 to 64. Neither the URL nor the key is ever
+// quoted in an error.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate

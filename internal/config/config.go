@@ -113,6 +113,15 @@ type Config struct {
 	// OCRConcurrency left unset is 2, or ExtractionConcurrency when lower.
 	OCRConcurrency int `env:"OCR_CONCURRENCY"`
 
+	// EmbeddingURL is the base URL of the indecis-serve embedding endpoint.
+	// Empty leaves indexing off.
+	EmbeddingURL string `env:"EMBEDDING_URL" envDefault:""`
+	// EmbeddingAPIKey is the bearer key of the deployment, never logged.
+	EmbeddingAPIKey      string        `env:"EMBEDDING_API_KEY" envDefault:""`
+	EmbeddingTimeout     time.Duration `env:"EMBEDDING_TIMEOUT" envDefault:"60s"`
+	EmbeddingBatchSize   int           `env:"EMBEDDING_BATCH_SIZE" envDefault:"32"`
+	EmbeddingConcurrency int           `env:"EMBEDDING_CONCURRENCY" envDefault:"2"`
+
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
 	ProvisioningTLSKeyFile        string        `env:"PROVISIONING_TLS_KEY_FILE"`
@@ -482,6 +491,7 @@ func (c Config) Validate() error {
 	if c.OCRConcurrency < 1 || c.OCRConcurrency > c.ExtractionConcurrency {
 		errs = append(errs, errors.New("OCR concurrency must be between 1 and the extraction concurrency"))
 	}
+	errs = append(errs, c.validateEmbedding()...)
 
 	if c.ProvisioningRateLimitPerURI <= 0 {
 		errs = append(errs, errors.New("provisioning per-URI rate limit must be positive"))
@@ -590,6 +600,57 @@ func validateDatabaseURL(name, value string, environment Environment) (*url.URL,
 		return nil, fmt.Errorf("production %s must set sslmode=verify-full", name)
 	}
 	return parsed, nil
+}
+
+// EmbeddingEnabled reports whether an embedding endpoint is configured.
+func (c Config) EmbeddingEnabled() bool {
+	return c.EmbeddingURL != ""
+}
+
+// maxEmbeddingAPIKeyBytes bounds the key sent in the Authorization header.
+const maxEmbeddingAPIKeyBytes = 1024
+
+// validateEmbedding never quotes the URL or the key: either may carry a
+// secret.
+func (c Config) validateEmbedding() []error {
+	var errs []error
+	if c.EmbeddingURL != "" {
+		parsed, err := url.Parse(c.EmbeddingURL)
+		switch {
+		case err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.Hostname() == "" || parsed.Opaque != "":
+			errs = append(errs, errors.New("embedding URL must be an absolute http or https URL with a host"))
+		case parsed.Scheme != "http" && parsed.Scheme != "https":
+			errs = append(errs, errors.New("embedding URL must use http or https"))
+		case parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(c.EmbeddingURL, "#"):
+			errs = append(errs, errors.New("embedding URL must not hold userinfo, a query or a fragment"))
+		case parsed.Scheme == "http" && c.Environment != Development && !loopbackHost(parsed.Hostname()):
+			errs = append(errs, errors.New("embedding URL must use https outside development, except for a loopback host"))
+		}
+	}
+	if len(c.EmbeddingAPIKey) > maxEmbeddingAPIKeyBytes || strings.ContainsFunc(c.EmbeddingAPIKey, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
+		errs = append(errs, errors.New("embedding API key must hold at most 1 KiB of visible ASCII characters"))
+	}
+	if c.EmbeddingAPIKey != "" && c.EmbeddingURL == "" {
+		errs = append(errs, errors.New("embedding API key requires an embedding URL"))
+	}
+	if c.EmbeddingTimeout < time.Second || c.EmbeddingTimeout > 10*time.Minute {
+		errs = append(errs, errors.New("embedding timeout must be between 1 second and 10 minutes"))
+	}
+	if c.EmbeddingBatchSize < 1 || c.EmbeddingBatchSize > 2048 {
+		errs = append(errs, errors.New("embedding batch size must be between 1 and 2048"))
+	}
+	if c.EmbeddingConcurrency < 1 || c.EmbeddingConcurrency > 64 {
+		errs = append(errs, errors.New("embedding concurrency must be between 1 and 64"))
+	}
+	return errs
+}
+
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.Unmap().IsLoopback()
 }
 
 func validateCredentialPair(name, clientID, clientSecret string) []error {

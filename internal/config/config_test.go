@@ -750,3 +750,89 @@ func TestOCRSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestEmbeddingSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.EmbeddingEnabled() || cfg.EmbeddingAPIKey != "" || cfg.EmbeddingTimeout != time.Minute || cfg.EmbeddingBatchSize != 32 || cfg.EmbeddingConcurrency != 2 {
+		t.Fatalf("embedding defaults = %v %v %d %d", cfg.EmbeddingEnabled(), cfg.EmbeddingTimeout, cfg.EmbeddingBatchSize, cfg.EmbeddingConcurrency)
+	}
+	for _, values := range []map[string]string{
+		{"EMBEDDING_URL": "https://embed.internal", "EMBEDDING_TIMEOUT": "1s", "EMBEDDING_BATCH_SIZE": "1", "EMBEDDING_CONCURRENCY": "1"},
+		{"EMBEDDING_URL": "http://127.0.0.1:8080/api", "EMBEDDING_API_KEY": strings.Repeat("k", 1024), "EMBEDDING_TIMEOUT": "10m", "EMBEDDING_BATCH_SIZE": "2048", "EMBEDDING_CONCURRENCY": "64"},
+	} {
+		for key, value := range values {
+			t.Setenv(Prefix+key, value)
+		}
+		cfg, err := Load()
+		if err != nil || !cfg.EmbeddingEnabled() {
+			t.Errorf("bounds %v refused: %v", values, err)
+		}
+	}
+	const secret = "sk-sentinel"
+	for _, tc := range []struct{ variable, value, want string }{
+		{"EMBEDDING_URL", "embed.internal", "absolute http or https URL"},
+		{"EMBEDDING_URL", "ftp://embed.internal", "http or https"},
+		{"EMBEDDING_URL", "https://" + secret + "@embed.internal", "userinfo"},
+		{"EMBEDDING_URL", "https://embed.internal/?key=" + secret, "query"},
+		{"EMBEDDING_URL", "https://embed.internal/?", "query"},
+		{"EMBEDDING_URL", "https://embed.internal/#" + secret, "fragment"},
+		{"EMBEDDING_API_KEY", strings.Repeat("k", 1025), "embedding API key"},
+		{"EMBEDDING_API_KEY", secret + "\r\nX-Injected: 1", "embedding API key"},
+		{"EMBEDDING_API_KEY", secret + " two", "embedding API key"},
+		{"EMBEDDING_API_KEY", secret + "\u00a0", "embedding API key"},
+		{"EMBEDDING_API_KEY", secret + "é", "embedding API key"},
+		{"EMBEDDING_API_KEY", secret + "\xff", "embedding API key"},
+		{"EMBEDDING_API_KEY", secret + "\x7f", "embedding API key"},
+		{"EMBEDDING_TIMEOUT", "999ms", "embedding timeout"},
+		{"EMBEDDING_TIMEOUT", "11m", "embedding timeout"},
+		{"EMBEDDING_BATCH_SIZE", "0", "embedding batch size"},
+		{"EMBEDDING_BATCH_SIZE", "2049", "embedding batch size"},
+		{"EMBEDDING_CONCURRENCY", "0", "embedding concurrency"},
+		{"EMBEDDING_CONCURRENCY", "65", "embedding concurrency"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
+			t.Setenv(Prefix+"EMBEDDING_URL", "https://embed.internal")
+			t.Setenv(Prefix+"EMBEDDING_API_KEY", "")
+			t.Setenv(Prefix+tc.variable, tc.value)
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load() error = %v, want %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("error quotes the secret: %v", err)
+			}
+		})
+	}
+	t.Run("key without URL", func(t *testing.T) {
+		t.Setenv(Prefix+"EMBEDDING_URL", "")
+		t.Setenv(Prefix+"EMBEDDING_API_KEY", secret)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "requires an embedding URL") {
+			t.Fatalf("Load() error = %v", err)
+		}
+	})
+}
+
+func TestEmbeddingURLNeedsHTTPSInProduction(t *testing.T) {
+	for _, tc := range []struct {
+		url   string
+		env   Environment
+		valid bool
+	}{
+		{"https://embed.internal", Production, true},
+		{"http://localhost:8080", Production, true},
+		{"http://127.0.0.1:8080", Production, true},
+		{"http://[::1]:8080", Production, true},
+		{"http://embed.internal:8080", Production, false},
+		{"http://10.0.0.5:8080", Production, false},
+		{"http://embed.internal:8080", Development, true},
+	} {
+		cfg := Config{Environment: tc.env, EmbeddingURL: tc.url, EmbeddingTimeout: time.Minute, EmbeddingBatchSize: 32, EmbeddingConcurrency: 2}
+		if errs := cfg.validateEmbedding(); tc.valid != (len(errs) == 0) {
+			t.Errorf("%s in %s: errors = %v, want valid %v", tc.url, tc.env, errs, tc.valid)
+		}
+	}
+}

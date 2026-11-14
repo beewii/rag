@@ -187,6 +187,7 @@ internal/adapter/driven/s3/                   S3-compatible object storage conne
 internal/adapter/driven/smb/                  SMB file share connector
 internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT extractors, in pure Go
 internal/adapter/driven/indecisocr/           PDF and image extraction with indecis-ocr and pdftoppm
+internal/adapter/driven/indecisserve/         embeddings through the OpenAI-compatible API of indecis-serve
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -238,7 +239,12 @@ OCR, and PNG and JPEG images; the caller of the step, the processing of epic
 [the epic 5 review](docs/implementation/05-indexing.md) settles embeddings
 from indecis-serve with the deployment key, immutable indexing profiles with
 one index schema per tenant and profile, heading-aware chunking, and a
-leased PostgreSQL task queue in the worker.
+leased PostgreSQL task queue in the worker. Its first piece is the embedding
+port of `internal/core/indexing`, which turns texts into the vectors of a
+model of an exact dimension, and `internal/adapter/driven/indecisserve`,
+which implements it over the OpenAI-compatible API of indecis-serve, with
+batching, a shared concurrency bound, and retries of the failures that can
+clear on their own; the pipeline of #36 will compose it.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -537,6 +543,11 @@ Important variables:
 | `RAG_OCR_MAX_PAGES` | `500`; 1 to 5000 pages of one PDF |
 | `RAG_OCR_MAX_PIXELS` | `40000000`; 1 to 200 million pixels of one image or rendered page |
 | `RAG_OCR_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` documents read by OCR at once |
+| `RAG_EMBEDDING_URL` | empty (indexing off); base URL of indecis-serve, without userinfo, query or fragment, `https` except for a loopback host or in development |
+| `RAG_EMBEDDING_API_KEY` | empty; the bearer key of indecis-serve, at most 1 KiB of visible ASCII, never logged; requires `RAG_EMBEDDING_URL` |
+| `RAG_EMBEDDING_TIMEOUT` | `60s`; 1 second to 10 minutes for one request |
+| `RAG_EMBEDDING_BATCH_SIZE` | `32`; 1 to 2048 texts in one request |
+| `RAG_EMBEDDING_CONCURRENCY` | `2`; 1 to 64 requests one worker sends at once |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |

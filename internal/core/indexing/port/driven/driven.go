@@ -1,4 +1,5 @@
-// Package driven declares the search engine seam consumed by indexing.
+// Package driven declares the search engine and embedding seams consumed by
+// indexing.
 package driven
 
 import (
@@ -24,4 +25,14 @@ type Index interface {
 	// Those pieces come back as one passage, so a search may return fewer
 	// passages than limit even when more match.
 	Search(ctx context.Context, scope domain.Scope, query string, limit int) ([]domain.SearchResult, error)
+}
+
+// Embedder computes the vectors of texts with the model of a profile. It
+// returns one vector per text, in the order of the texts, each of exactly the
+// dimension of the model, or an error and no vector. A failure wraps
+// ErrEmbeddingRefused, ErrEmbeddingUnavailable or ErrEmbeddingMisconfigured,
+// or is the error of ctx. The texts are document content: an implementation
+// never keeps, logs or quotes them.
+type Embedder interface {
+	Embed(ctx context.Context, model domain.EmbeddingModel, texts []string) (domain.Embeddings, error)
 }

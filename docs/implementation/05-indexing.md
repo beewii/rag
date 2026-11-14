@@ -288,8 +288,10 @@ For one claimed task:
   unreachable or slow endpoint, a server error, a rate limit, an
   authentication failure, an unknown model, a `400`, or a response with the wrong
   count, model or dimension.
-  - The adapter retries one request up to three times, after 1, 2 and 4
-    seconds, or after the `Retry-After` it receives, 30 seconds at most.
+  - The adapter retries a request that can succeed later, after a transport
+    error, a timeout, a `408`, a `429` or a server error, up to three times,
+    after 1, 2 and 4 seconds, or after the `Retry-After` it receives, 30
+    seconds at most. The other failures are not retried.
   - A request lasts at most `RAG_EMBEDDING_TIMEOUT`, and one worker sends at
     most `RAG_EMBEDDING_CONCURRENCY` requests at once.
   - When the retries are spent, the task returns to pending without counting
@@ -325,8 +327,8 @@ For one claimed task:
 | Variable | Default | Rule |
 | --- | --- | --- |
 | `RAG_INDEX_PROFILE` | `bekko-a25m-384-v1` | a registered profile, not retired |
-| `RAG_EMBEDDING_URL` | empty (indexing off) | absolute URL without userinfo, query or fragment; `https` except for a loopback host or in development |
-| `RAG_EMBEDDING_API_KEY` | empty | at most 1 KiB; never logged |
+| `RAG_EMBEDDING_URL` | empty (indexing off) | absolute base URL, to which `/v1/embeddings` is added, without userinfo, query or fragment; `https` except for a loopback host or in development |
+| `RAG_EMBEDDING_API_KEY` | empty | at most 1 KiB of visible ASCII; requires `RAG_EMBEDDING_URL`; never logged |
 | `RAG_EMBEDDING_TIMEOUT` | `60s` | 1 second to 10 minutes |
 | `RAG_EMBEDDING_BATCH_SIZE` | `32` | 1 to 2048 |
 | `RAG_EMBEDDING_CONCURRENCY` | `2` | 1 to 64 |
