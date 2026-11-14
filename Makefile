@@ -24,7 +24,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools dev up down roles run-with-env generate assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
+.PHONY: setup tools dev up down roles ocr-models run-with-env generate assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
 
 setup: .env
 	$(GO) mod download
@@ -66,6 +66,12 @@ dev: $(MODD)
 
 up:
 	$(MAKE) run-with-env CMD="docker compose up -d --wait"
+
+# OCR models of the pinned indecis-ocr release, for the local stack.
+OCR_MODELS_DIR ?= $(CURDIR)/.tmp/indecis-ocr-models
+
+ocr-models:
+	scripts/dev/ocr-models.sh "$(OCR_MODELS_DIR)"
 
 down:
 	$(MAKE) run-with-env CMD="docker compose down"
