@@ -254,3 +254,35 @@ func TestReindexSwitchIgnoresADisabledSource(t *testing.T) {
 		}
 	})
 }
+
+func TestReindexTargetGivesNewOrganizationsTheirProfile(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store := NewReindexStore(f.app)
+		f.registerSecondProfile(t)
+		if err := store.SetTarget(ctx, 2); err != nil {
+			t.Fatal(err)
+		}
+		source := f.source(t, f.a1, f.actorA, "New")
+		entry := f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"))[0]
+		if serving, err := store.Serving(ctx, indexingScope(t, f.a1)); err != nil || serving != 2 {
+			t.Fatalf("a new organization serves %d, %v, want the target", serving, err)
+		}
+		if _, _, ok := f.taskOf(t, entry.ID, 2); !ok {
+			t.Fatal("a new organization did not queue its target")
+		}
+		// A retired or unknown profile is never the target.
+		if _, err := f.owner.Exec(ctx, `UPDATE index_profiles SET retired_at = now() WHERE storage_number = 2`); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetTarget(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetTarget(ctx, 2); err == nil {
+			t.Fatal("a retired profile became the target")
+		}
+		if err := store.SetTarget(ctx, 7); err == nil {
+			t.Fatal("an unknown profile became the target")
+		}
+	})
+}

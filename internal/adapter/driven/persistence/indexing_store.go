@@ -99,8 +99,11 @@ func (s *IndexingStore) claim(ctx context.Context, storages []int, lease time.Du
 	err = tx.QueryRow(ctx, `
 		UPDATE indexing_tasks SET lease_token = gen_random_uuid(), lease_expires_at = clock_timestamp() + make_interval(secs => $2), updated_at = now()
 		WHERE id = $1
-		RETURNING lease_token, organization_id, source_id, entry_id, storage_number, revision, attempts`, taskID, lease.Seconds()).
-		Scan(&task.Token, &organizationID, &task.SourceID, &task.EntryID, &task.Storage, &task.Revision, &task.Attempts)
+		RETURNING lease_token, organization_id, source_id, entry_id, storage_number, revision, attempts,
+			EXISTS (SELECT 1 FROM organization_index_profiles o
+				WHERE o.tenant_id = indexing_tasks.tenant_id AND o.organization_id = indexing_tasks.organization_id AND o.serving_storage = indexing_tasks.storage_number)`,
+		taskID, lease.Seconds()).
+		Scan(&task.Token, &organizationID, &task.SourceID, &task.EntryID, &task.Storage, &task.Revision, &task.Attempts, &task.Serving)
 	if err != nil {
 		return pipeline.Task{}, "", err
 	}

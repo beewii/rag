@@ -111,10 +111,10 @@ collection (epic 6), and no quality tuning (epic 10).
 - Each organization records the profile its search reads, `serving`, and the
   profile being built for it, `building`, if any. A new organization serves
   the target profile from the start.
-- The indexing worker records `RAG_INDEX_PROFILE` as the target of the
-  deployment (`index_target`), which the first catalog page of a new
-  organization takes as its served profile, and reconciles every
-  organization each minute (#37).
+- The workers record `RAG_INDEX_PROFILE` as the target of the deployment
+  (`index_target`) when they start, which the first catalog page of a new
+  organization takes as its served profile, and the indexing worker
+  reconciles every organization each minute (#37).
 - When `RAG_INDEX_PROFILE` names a profile an organization does not serve,
   the worker starts building it for that organization: every catalog entry
   gets a task for the new profile, at reindex priority. Meanwhile each
@@ -133,11 +133,13 @@ collection (epic 6), and no quality tuning (epic 10).
   document while its source answers (`permission_missing`,
   `location_missing`, an extraction `timeout`, `embedding_refused`) keeps
   the ordinary policy: it is retried with backoff up to
-  `RAG_INDEXING_MAX_ATTEMPTS` attempts in all, then is final. A build task failed for a permanent reason is final: that
-  document leaves search at the switch, as it would on a new revision, and
-  the Indexing screen lists it as failed with its reason. The build progress
-  shows these failures before the switch. The tasks of a disabled source do
-  not hold the switch; they run when it is enabled again.
+  `RAG_INDEXING_MAX_ATTEMPTS` attempts in all, then is final. A build task
+  failed for a permanent reason is final: that document leaves search at the
+  switch, as it would on a new revision, since its final failure deletes it
+  from the index of the profile being built, which may hold passages of an
+  earlier build; and the Indexing screen lists it as failed with its reason.
+  The build progress shows these failures before the switch. The tasks of a
+  disabled source do not hold the switch; they run when it is enabled again.
 - Naming the serving profile again in `RAG_INDEX_PROFILE` cancels a build:
   `building` is cleared, its tasks are deleted, and what it already wrote
   stays in its schema until the profile is retired. An organization that

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
 	"github.com/beewii/rag/internal/core/indexing/domain"
 	"github.com/beewii/rag/internal/core/indexing/pipeline"
@@ -117,6 +119,81 @@ func TestReindexServesOneProfileBeforeDuringAndAfterTheSwitch(t *testing.T) {
 		}
 		if got := found(); !slices.Equal(got, []string{entry.ID}) {
 			t.Fatalf("a cancel changed what search reads: %v", got)
+		}
+	})
+}
+
+// switchableExtractor yields its text, or fails the document once failing
+// is set.
+type switchableExtractor struct {
+	text    pipeline.Text
+	failing bool
+}
+
+func (e *switchableExtractor) Extract(context.Context, domain.Scope, string, string, int64) (pipeline.Text, error) {
+	if e.failing {
+		return pipeline.Text{}, pipeline.DocumentError{Reason: pipeline.ReasonUnsupportedFormat}
+	}
+	return e.text, nil
+}
+
+func TestAFailedRebuildLeavesNoStalePassagesBehindTheSwitch(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		second := secondProfile()
+		fixture.registerProfile(t, second)
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
+		_, entry := fixture.catalogEntry(t, scope)
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		tasks := persistence.NewIndexingStore(fixture.app)
+		extractor := &switchableExtractor{text: pipeline.Text{Pages: []pipeline.Page{{Paragraphs: []pipeline.Paragraph{{Text: "The indigo ledger."}}}}}}
+		worker, err := pipeline.NewWorker(tasks, extractor, &countingEmbedder{}, fixture.adapter, []domain.Profile{testProfile, second}, logger,
+			pipeline.Options{Concurrency: 1, TenantConcurrency: 1, Lease: time.Minute, MaxAttempts: 3, MaxBackoff: time.Hour, MaxPassages: 100, Poll: time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reconcile := func(target domain.Profile) *reindex.Service {
+			t.Helper()
+			s, err := reindex.NewService(persistence.NewReindexStore(fixture.app), fixture.adapter, []domain.Profile{testProfile, second}, target, time.Hour, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		// Serve the first profile, then move to the second and back: the
+		// first one is built again over the passages it still holds.
+		indexDue(t, worker, tasks, testProfile, second)
+		reconcile(second)
+		indexDue(t, worker, tasks, testProfile, second)
+		reconcile(second)
+		reconcile(testProfile)
+		if chunks := fixture.chunksUnder(t, scope, testProfile); chunks != 1 {
+			t.Fatalf("the old index of the first profile holds %d chunks, want its earlier passage", chunks)
+		}
+		// The document fails its rebuild for good: it leaves that index.
+		extractor.failing = true
+		indexDue(t, worker, tasks, testProfile, second)
+		if chunks := fixture.chunksUnder(t, scope, testProfile); chunks != 0 {
+			t.Fatalf("a failed rebuild kept %d stale chunks", chunks)
+		}
+		service := reconcile(testProfile)
+		progress, err := service.Progress(ctx, scope)
+		if err != nil || progress.State != (reindex.State{Serving: testProfile.Storage}) {
+			t.Fatalf("progress after the switch = %+v, %v", progress, err)
+		}
+		results, err := service.Search(ctx, scope, "indigo", 10)
+		if err != nil || len(results) != 0 {
+			t.Fatalf("search after the switch found %v, %v: a failed document must leave search", results, err)
+		}
+		var state string
+		if err := fixture.asTenant(tenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT content_state FROM catalog_entries WHERE id = $1`, entry.ID).Scan(&state)
+		}); err != nil || state != "failed" {
+			t.Fatalf("content state = %s, %v, want failed", state, err)
 		}
 	})
 }

@@ -34,9 +34,21 @@ const sourceOutages = `('unreachable', 'address_refused', 'credential_refused', 
 // switch.
 const enabledSource = `EXISTS (SELECT 1 FROM sources s WHERE s.tenant_id = t.tenant_id AND s.organization_id = t.organization_id AND s.id = t.source_id AND s.disabled_at IS NULL)`
 
+// SetTarget refuses a retired profile. A retirement locks the state tables
+// EXCLUSIVE: the update waits for it, then reads it.
 func (s *ReindexStore) SetTarget(ctx context.Context, storage int) error {
-	if _, err := s.pool.Exec(ctx, `UPDATE index_target SET storage_number = $1, updated_at = now() WHERE storage_number <> $1`, storage); err != nil {
+	var usable bool
+	err := s.pool.QueryRow(ctx, `
+		WITH updated AS (
+			UPDATE index_target SET storage_number = $1, updated_at = now()
+			WHERE storage_number <> $1 AND EXISTS (SELECT 1 FROM index_profiles WHERE storage_number = $1 AND retired_at IS NULL)
+			RETURNING 1)
+		SELECT EXISTS (SELECT 1 FROM index_profiles WHERE storage_number = $1 AND retired_at IS NULL)`, storage).Scan(&usable)
+	if err != nil {
 		return fmt.Errorf("record the target index profile: %w", err)
+	}
+	if !usable {
+		return fmt.Errorf("record the target index profile: storage %d is not registered or retired", storage)
 	}
 	return nil
 }
@@ -95,8 +107,8 @@ func (s *ReindexStore) Start(ctx context.Context, scope indexing.Scope, storage 
 		if storage == state.Building {
 			return nil
 		}
-		// A retirement locks the state table: it waits for this build, or
-		// this build waits for it and reads it.
+		// A retirement locks the state table EXCLUSIVE: it waits for the
+		// row lock of this build, or this build waited for it and reads it.
 		var retired bool
 		if err := tx.QueryRow(ctx, `SELECT retired_at IS NOT NULL FROM index_profiles WHERE storage_number = $1`, storage).Scan(&retired); err != nil {
 			return err
@@ -350,9 +362,10 @@ func retire(ctx context.Context, tx pgx.Tx, id string, dropped *int) error {
 	if retired {
 		return fmt.Errorf("index profile %s is already retired", id)
 	}
-	// The state table is locked against writes, so that no build of the
-	// profile starts meanwhile and a build in flight is waited for.
-	if _, err := tx.Exec(ctx, `LOCK TABLE organization_index_profiles IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+	// The state tables are locked EXCLUSIVE, against the row locks of a
+	// build and the update of the target: one in flight is waited for, and
+	// none starts before this retirement ends.
+	if _, err := tx.Exec(ctx, `LOCK TABLE organization_index_profiles, index_target IN EXCLUSIVE MODE`); err != nil {
 		return err
 	}
 	var used bool

@@ -27,9 +27,9 @@ CREATE TABLE organization_index_profiles (
 REVOKE ALL ON organization_index_profiles FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON organization_index_profiles TO rag_app;
 
--- Every organization that has a catalog serves the first profile, the only
--- one an earlier release indexed. Its sources, removed ones included, have a
--- schedule.
+-- Every organization that has a source, removed ones included, serves the
+-- first profile: no release registered another one before this migration.
+-- A deployment that registered one by hand reaches it through a build.
 INSERT INTO organization_index_profiles (tenant_id, organization_id, serving_storage)
 SELECT DISTINCT tenant_id, organization_id, 1 FROM source_schedules;
 

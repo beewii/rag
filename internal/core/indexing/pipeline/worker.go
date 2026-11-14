@@ -344,6 +344,19 @@ func outcomeOf(err error) string {
 func (w *Worker) fail(ctx context.Context, task Task, reason Reason, log *slog.Logger) {
 	final := reason.Final() || task.Attempts+1 >= w.options.MaxAttempts
 	delay := Backoff(task.Attempts+1, w.options.MaxBackoff, w.jitter())
+	if final && !task.Serving {
+		// A document that fails a build leaves the index of that profile,
+		// which may hold passages of an earlier build, so that it leaves
+		// search at the switch. The served index keeps what it holds.
+		if profile, ok := w.profiles[task.Storage]; ok {
+			if err := w.index.Apply(ctx, task.Scope, profile, task.Fence(), domain.Document{ID: task.EntryID}); err != nil {
+				if !errors.Is(err, domain.ErrFenced) {
+					log.ErrorContext(ctx, "failed document not cleared from the profile it builds", "error", err)
+				}
+				return
+			}
+		}
+	}
 	if err := w.store.Fail(ctx, task, reason, final, delay); err != nil {
 		if !errors.Is(err, ErrLeaseLost) {
 			log.ErrorContext(ctx, "indexing failure not recorded", "error", err)

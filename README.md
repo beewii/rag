@@ -528,7 +528,8 @@ Migration `000031` adds `organization_index_profiles`, the profile each
 organization serves and the one being built for it, and `index_target`, the
 target the indexing worker records from `RAG_INDEX_PROFILE`. Both hold
 identifiers only, without row-level security, for rag_app. Every
-organization with a catalog serves the first profile. Rolling it back is
+organization with a source, removed ones included, serves the first
+profile, the only one a release registered before it. Rolling it back is
 refused while an organization serves or builds another profile.
 
 The local stack runs the `pgvector/pgvector` image, and

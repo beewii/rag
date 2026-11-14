@@ -29,8 +29,13 @@ func synchronizationWorker(ctx context.Context, cfg config.Config, logger *slog.
 		return err
 	}
 	defer pool.Close()
-	_, profiles, err := indexProfiles(ctx, pool, cfg.IndexProfile)
+	target, profiles, err := indexProfiles(ctx, pool, cfg.IndexProfile)
 	if err != nil {
+		return err
+	}
+	// A first catalog page gives a new organization the target, even when
+	// indexing is off.
+	if err := persistence.NewReindexStore(pool).SetTarget(ctx, target.Storage); err != nil {
 		return err
 	}
 	base, err := pgxpool.ParseConfig(cfg.DatabaseURL)

@@ -79,7 +79,11 @@ func indexingWorker(ctx context.Context, cfg config.Config, logger *slog.Logger)
 	if err != nil {
 		return err
 	}
-	reindexing, err := reindex.NewService(persistence.NewReindexStore(pool), index, profiles, target, cfg.IndexingMaxBackoff, logger)
+	store := persistence.NewReindexStore(pool)
+	if err := store.SetTarget(ctx, target.Storage); err != nil {
+		return err
+	}
+	reindexing, err := reindex.NewService(store, index, profiles, target, cfg.IndexingMaxBackoff, logger)
 	if err != nil {
 		return err
 	}

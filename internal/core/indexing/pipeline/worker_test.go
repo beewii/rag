@@ -183,7 +183,7 @@ func testTask(t *testing.T, attempts int) Task {
 		t.Fatal(err)
 	}
 	return Task{ID: "11111111-2222-4333-8444-555555555555", Scope: scope, SourceID: "22222222-3333-4444-8555-666666666666",
-		EntryID: "33333333-4444-4555-8666-777777777777", Storage: 1, Revision: 4, Attempts: attempts,
+		EntryID: "33333333-4444-4555-8666-777777777777", Storage: 1, Revision: 4, Attempts: attempts, Serving: true,
 		Token: "44444444-5555-4666-8777-888888888888", Lease: time.Hour}
 }
 
@@ -426,6 +426,26 @@ func TestProcessStopsWhenTheSourceIsPausedDuringTheTask(t *testing.T) {
 			}
 			if stage == "before the embedding" && embedded != 0 {
 				t.Fatal("a paused source had its text embedded")
+			}
+		})
+	}
+}
+
+func TestProcessClearsADocumentThatFailsABuild(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		serving bool
+		cleared bool
+	}{{"build task", false, true}, {"served task", true, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Options{})
+			h.worker.extractor = &fakeExtractor{err: DocumentError{ReasonUnsupportedFormat}}
+			task := testTask(t, 0)
+			task.Serving = tc.serving
+			h.worker.Process(context.Background(), task)
+			cleared := len(h.index.applied) == 1 && len(h.index.applied[0].Passages) == 0
+			if cleared != tc.cleared || len(h.store.failed) != 1 {
+				t.Fatalf("applied %+v, failed %v: cleared=%t, want %t", h.index.applied, h.store.failed, cleared, tc.cleared)
 			}
 		})
 	}
