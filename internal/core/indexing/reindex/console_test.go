@@ -44,6 +44,10 @@ func TestConsoleSnapshotNamesItsProfiles(t *testing.T) {
 	if snapshot.ServingProfile != "p1-v1" || snapshot.BuildingProfile != "" || !snapshot.Busy() || snapshot.Empty() {
 		t.Fatalf("snapshot = %+v", snapshot)
 	}
+	finished := Snapshot{Progress: Progress{State: State{Serving: 1, Building: 2}, Building: Counts{Indexed: 3}}}
+	if !finished.Busy() {
+		t.Fatal("a build whose tasks all ended is busy until its switch")
+	}
 	if (Snapshot{}).Busy() || !(Snapshot{}).Empty() {
 		t.Fatal("an organization with no task is idle and empty")
 	}

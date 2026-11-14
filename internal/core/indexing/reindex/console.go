@@ -67,9 +67,11 @@ type Snapshot struct {
 	ServingProfile, BuildingProfile string
 }
 
-// Busy reports work pending or in progress under either profile.
+// Busy reports work pending or in progress under either profile, or a build
+// not switched yet: the reconciliation switches it, or queues its source
+// outages again, after its last task ends.
 func (s Snapshot) Busy() bool {
-	return s.Serving.Pending+s.Serving.Indexing+s.Building.Pending+s.Building.Indexing > 0
+	return s.State.Building != 0 || s.Serving.Pending+s.Serving.Indexing+s.Building.Pending+s.Building.Indexing > 0
 }
 
 // Empty reports an organization with no task at all.

@@ -328,3 +328,20 @@ func TestIndexingRefreshKeepsTheActionsAndFailuresCurrent(t *testing.T) {
 	}
 	assertContains(t, "the final refresh", done.Body.String(), `id="indexing-retry"`, "scan.tiff")
 }
+
+// A build whose tasks all ended keeps refreshing until the organization
+// switches to it.
+func TestIndexingRefreshesUntilTheSwitch(t *testing.T) {
+	indexing := newFakeIndexing()
+	indexing.snapshot = reindex.Snapshot{Progress: reindex.Progress{State: reindex.State{Serving: 1, Building: 2},
+		Serving: reindex.Counts{Indexed: 10}, Building: reindex.Counts{Indexed: 10}}, ServingProfile: "bekko-a25m-384-v1", BuildingProfile: "granite-768-v1"}
+	handler := newIndexingTestHandler(tenantdomain.OrganizationRoleAdmin, indexing)
+	assertContains(t, "a build not switched yet", getSource(t, handler, "/o/main/indexing", false).Body.String(), `hx-trigger="every 5s"`)
+	if rec := getSource(t, handler, "/o/main/indexing/progress", true); rec.Code != http.StatusOK {
+		t.Fatalf("refresh before the switch status = %d, want 200", rec.Code)
+	}
+	indexing.snapshot = reindex.Snapshot{Progress: reindex.Progress{State: reindex.State{Serving: 2}, Serving: reindex.Counts{Indexed: 10}}, ServingProfile: "granite-768-v1"}
+	if rec := getSource(t, handler, "/o/main/indexing/progress", true); rec.Code != 286 {
+		t.Fatalf("refresh after the switch status = %d, want 286", rec.Code)
+	}
+}

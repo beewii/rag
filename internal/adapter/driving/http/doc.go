@@ -78,7 +78,7 @@
 // JavaScript. While work runs, the progress region, role status and polite,
 // with no control inside, is refreshed in place every five seconds from
 // /indexing/progress, which answers 286 to stop the refresh once the work is
-// done. Each refresh also replaces, out of band and outside the region, the
+// done and no build waits for its switch. Each refresh also replaces, out of band and outside the region, the
 // actions and the failures of the page shown, whose stable identifiers let
 // htmx give the focus back to the control that had it.
 //
