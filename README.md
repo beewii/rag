@@ -497,7 +497,10 @@ Migration `000029` registers the indexing profiles in `index_profiles` and
 gives each tenant one index schema per profile, `idx_<tenant>_p<n>`, in
 place of the profile-less schema of `000021`, which it drops only when it
 holds no passage and aborts otherwise. Stop every server and worker before
-it runs: older binaries look for the profile-less schema. Each tenant and
+it runs: older binaries look for the profile-less schema. A worker refuses to
+start while a migration registered a profile its binary does not define, so
+the release that defines a profile ships with, or before, the migration that
+registers it. Each tenant and
 profile in use opens its own pool of two connections at most. See
 [index storage per profile](docs/implementation/05-indexing.md#index-storage-per-profile).
 

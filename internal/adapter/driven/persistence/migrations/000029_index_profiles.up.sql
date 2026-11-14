@@ -14,7 +14,7 @@ GRANT SELECT ON index_profiles TO rag_app;
 
 -- The profile-less schema of epic 1 holds full-text passages with a
 -- placeholder vector column. No release wrote product content to it; one that
--- holds passages is never dropped.
+-- holds passages, or a table amoxtli does not create, is never dropped.
 DO $$
 DECLARE
     schema_name text;
@@ -22,8 +22,18 @@ DECLARE
     held boolean;
 BEGIN
     FOR schema_name IN SELECT nspname FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}$' LOOP
+        IF EXISTS (
+            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = schema_name AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND c.relname NOT IN ('amoxtli_chunks', 'amoxtli_chunk_collections', 'amoxtli_document_metadata',
+                  'amoxtli_lexeme_stats', 'amoxtli_lexeme_stats_meta', 'amoxtli_lexeme_changes')
+        ) THEN
+            RAISE EXCEPTION 'index schema % holds a table amoxtli does not create; migration 000029 will not drop it', schema_name
+                USING HINT = 'Stop every server and worker, then drop that table if losing its content is intended.';
+        END IF;
         FOREACH relation IN ARRAY ARRAY[
             to_regclass(format('%I.amoxtli_chunks', schema_name)),
+            to_regclass(format('%I.amoxtli_chunk_collections', schema_name)),
             to_regclass(format('%I.amoxtli_document_metadata', schema_name))] LOOP
             CONTINUE WHEN relation IS NULL;
             EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', relation);
@@ -68,7 +78,7 @@ END $$;
 
 -- Registering a profile creates its schema for every tenant.
 CREATE FUNCTION provision_index_profile() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
     PERFORM public.create_index_schema(t.id, NEW.storage_number) FROM public.tenants t;
     RETURN NULL;

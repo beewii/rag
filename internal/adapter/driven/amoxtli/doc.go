@@ -50,8 +50,8 @@
 // again. Scheduling a deletion and purging take the lock exclusively, so
 // they wait for the writes in flight and no write runs beside them. A write
 // for a purged tenant, whose schema is gone, reports ErrOwnerDeleted as well.
-// Searches and the first use of an index, which only creates empty tables,
-// stay outside the barrier.
+// Searches and the first use of an index, which creates empty tables and
+// runs a delete that matches no row, stay outside the barrier.
 //
 // amoxtli creates its tables on the first call of an index value and
 // remembers a failure for good, so an index is published only after the

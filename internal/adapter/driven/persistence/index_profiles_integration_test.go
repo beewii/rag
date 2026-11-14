@@ -70,10 +70,25 @@ func TestIndexProfileMigrationReplacesTheProfileLessSchema(t *testing.T) {
 				t.Fatalf("a refused migration lost passages: %d %v", kept, err)
 			}
 
-			// An empty one is replaced by the schema of the first profile.
+			// Nor is one that holds a table amoxtli does not create.
 			if _, err := owner.Exec(`DELETE FROM ` + legacy + `.amoxtli_chunks`); err != nil {
 				t.Fatal(err)
 			}
+			if _, err := app.Exec(`CREATE TABLE ` + legacy + `.copied (source text)`); err != nil {
+				t.Fatal(err)
+			}
+			const foreign = "holds a table amoxtli does not create; migration 000029 will not drop it"
+			if err := engine.Steps(1); err == nil || !strings.Contains(err.Error(), foreign) {
+				t.Fatalf("migration over a schema with another table = %v, want %q", err, foreign)
+			}
+			if _, err := owner.Exec(`UPDATE schema_migrations SET version=28, dirty=false WHERE dirty AND version=29`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := owner.Exec(`DROP TABLE ` + legacy + `.copied`); err != nil {
+				t.Fatal(err)
+			}
+
+			// An empty one is replaced by the schema of the first profile.
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 29: %v", err)
 			}
