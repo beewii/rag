@@ -39,8 +39,8 @@ make setup
 make dev
 ```
 
-`make dev` recreates generated assets, starts PostgreSQL, Mailpit, and the
-development S3 and SMB servers, ensures
+`make dev` recreates generated assets, starts PostgreSQL, Mailpit, the
+development S3 and SMB servers and indecis-serve, ensures
 the four development database roles, applies migrations, and starts the HTTP
 server, Tailwind watcher, and access-email worker. It deliberately provisions
 no tenant: the first standalone journey uses the platform console. Set
@@ -92,6 +92,15 @@ For GitHub development, register exactly
 `/oidc/google/callback`; generic OIDC uses `/oidc/callback`. Direct GitHub and
 Google providers are rejected in production. See
 [Authentication](docs/authentication.md).
+
+The indexing worker embeds through the indecis-serve of the stack, at
+`http://127.0.0.1:8089` with the development key `rag-dev-embedding-key`, as
+`.env.dist` sets `RAG_EMBEDDING_URL` and `RAG_EMBEDDING_API_KEY`; without
+them indexing is off and the Indexing screen only shows queued work. Its
+image is built at the first `make dev` from indecis `v0.10.0` and the
+`bekko-embedding-v1-a25m` model at a pinned Hugging Face revision, each
+checked against its SHA-256 (`scripts/indecis`): the build downloads about
+500 MB once.
 
 `make setup` and `make dev` create `.env` from `.env.dist` only when it is
 missing. The Go process never reads `.env`; outside Make, inject `RAG_*`
