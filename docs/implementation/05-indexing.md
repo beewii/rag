@@ -234,7 +234,10 @@ paragraphs extraction returns. The rules of the first profile:
   all workers, counted as for synchronization, so a tenant reindexing a
   large catalog cannot hold every slot.
 - A suspended tenant or organization, or a disabled source, pauses its
-  tasks: none is claimed, a task in progress stops at its next stage, the
+  tasks: none is indexed. The claim reads the queue without the tenant
+  context the sources need, so a paused task can be claimed: its first check
+  gives it back, due after `RAG_INDEXING_MAX_BACKOFF`. A task in progress
+  stops at its next stage, the
   check running before the extraction, the embedding and the index write,
   and returns to pending, and the index is kept. A pause that lands during
   one stage takes effect at the next: no lock is held across a call to the
