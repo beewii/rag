@@ -115,20 +115,26 @@ collection (epic 6), and no quality tuning (epic 10).
   organization serves it in one transaction, and the tasks of the old
   profile are deleted. Search therefore reads exactly one profile before,
   during and after the switch.
-- A build task that failed with a connector class is not final for the
-  switch: it is queued again after `RAG_INDEXING_MAX_BACKOFF` until its
-  source answers or is disabled, so an outage of a source during a build
-  delays the switch instead of dropping its documents. A build task that
-  failed with an extraction `timeout` or `embedding_refused`, which often
-  repeat, is queued again the same way at most `RAG_INDEXING_MAX_ATTEMPTS`
-  times, then is final. A build task failed for a permanent reason is final: that
+- A build task that failed because its source did not answer
+  (`unreachable`, `address_refused`, `credential_refused`,
+  `credential_missing`) is not final for the switch: it is queued again
+  after `RAG_INDEXING_MAX_BACKOFF`, with fresh attempts, until its source
+  answers or is disabled, so an outage of a source during a build delays the
+  switch instead of dropping its documents. A build task that failed for one
+  document while its source answers (`permission_missing`,
+  `location_missing`, an extraction `timeout`, `embedding_refused`) is queued
+  again the same way at most `RAG_INDEXING_MAX_ATTEMPTS` times, then is
+  final. A build task failed for a permanent reason is final: that
   document leaves search at the switch, as it would on a new revision, and
   the Indexing screen lists it as failed with its reason. The build progress
   shows these failures before the switch. The tasks of a disabled source do
   not hold the switch; they run when it is enabled again.
 - Naming the serving profile again in `RAG_INDEX_PROFILE` cancels a build:
   `building` is cleared, its tasks are deleted, and what it already wrote
-  stays in its schema until the profile is retired.
+  stays in its schema until the profile is retired. An organization that
+  already switched no longer serves the named profile, so it builds it
+  again: a cancel after a partial switch rolls those organizations back
+  through a build, while search keeps reading their current profile.
 - Retiring a profile is a deliberate step, never a side effect: an operator
   command run as the migration owner drops the schemas of a profile and
   marks it retired. It refuses the target profile and a profile that an
@@ -272,13 +278,15 @@ For one claimed task:
   - after `RAG_INDEXING_MAX_ATTEMPTS` attempts, with an exponential backoff
     from one minute to `RAG_INDEXING_MAX_BACKOFF` with jitter, when it can:
     an extraction `timeout`, a connector class, or `embedding_refused`, when
-    the endpoint refuses a batch for its content (`400`, `413` or `422`).
+    the endpoint refuses a batch for its content (`413` or `422`). A `400`
+    can also mean an unknown model or a request the adapter built wrong, so
+    it counts as a configuration failure below, never as a document one.
   A failed task records the classified reason, and, for the serving profile,
   the content state `failed`. A new revision, a retry or a reindex queues it
   again.
 - Any other failure of the embedding service never fails a document: an
   unreachable or slow endpoint, a server error, a rate limit, an
-  authentication failure, an unknown model, or a response with the wrong
+  authentication failure, an unknown model, a `400`, or a response with the wrong
   count, model or dimension.
   - The adapter retries one request up to three times, after 1, 2 and 4
     seconds, or after the `Retry-After` it receives, 30 seconds at most.
@@ -289,8 +297,8 @@ For one claimed task:
     from one minute to `RAG_INDEXING_MAX_BACKOFF`, so an outage does not
     churn the queue.
   - Nothing is deleted: the catalog and the earlier passages stay.
-  - An authentication failure, an unknown model, or a wrong count, model or
-    dimension will not clear without the operator: each pause logs it at
+  - An authentication failure, an unknown model, a `400`, or a wrong count,
+    model or dimension will not clear without the operator: each pause logs it at
     error level with its class. The Indexing screen does not show it, and
     the documents stay pending, until the epic 9 review decides how an
     outage is shown.
@@ -358,8 +366,9 @@ and the `RAG_INDEXING_*` ones with #36.
 - An extracted document is split, embedded through indecis-serve and
   indexed under the target profile (#34, #35, #36).
 - Adapter tests against a fake endpoint cover a success, a timeout, a rate
-  limit with `Retry-After`, an authentication failure, a batch refused for
-  its content, and a wrong count, model or dimension; no log or error holds a text or the key (#34).
+  limit with `Retry-After`, an authentication failure, an unknown model, a
+  `400`, a batch refused for its content, and a wrong count, model or
+  dimension; no log or error holds a text or the key (#34).
 - Tests index one document under two profiles of different dimensions and
   prove that a search on one never returns passages of the other, and that a
   vector of the wrong dimension is refused (#35).
@@ -375,9 +384,9 @@ and the `RAG_INDEXING_*` ones with #36.
 - A profile change reindexes without any source change; search reads one
   profile before, during and after the switch; an empty extraction under
   the building profile, followed by a cancel, leaves the serving passages in
-  place; a build task failed with a connector class holds the switch, and
-  one that keeps failing with `timeout` or `embedding_refused` becomes final
-  after its attempts; a build is resumed and
+  place; a build task whose source does not answer holds the switch, and
+  one refused for one document, such as `permission_missing` on a source
+  that answers, becomes final after its attempts; a build is resumed and
   cancelled; retiring a profile is refused while it is in use (#37).
 - The Indexing screen covers its states, an empty organization and a build
   in progress, in the full document and the HTMX fragment (#38).
