@@ -72,7 +72,9 @@ and no inheritance of native source permissions (a later extension).
 - One core service of the collections context answers, for a member of an
   organization, the set of collections they may read: the collections
   granted to them directly, and those granted to a team they belong to.
-  Grants add up: removing one path leaves the others.
+  Grants add up: removing one path leaves the others. It also answers the
+  catalog entries linked to those collections, or to one of them, which is
+  what a search filters by: no read path reads the links itself.
 - A grant counts only while every link of its path is active: the account,
   its organization membership and the organization, and for a team grant
   the team and the team membership. Suspension keeps the grant, which works
@@ -106,12 +108,17 @@ and no inheritance of native source permissions (a later extension).
   and before the limit, so passages the member may not read never take a
   place in the results.
 - A request that names a collection the member may not read gets the same
-  answer as an unknown collection, and never falls back to the rest of the
-  readable set.
+  answer as an unknown collection, not found, and never falls back to the
+  rest of the readable set.
 - An empty readable set returns no result without querying the index.
   Never send an empty filter: amoxtli reads it as no filter, which matches
   every document. An index that does not offer filtering is an error,
   never an unfiltered search.
+- amoxtli v0.19.0 binds three parameters for each value of an `In` filter,
+  and PostgreSQL accepts at most 65,535 in one query, so a readable set
+  above about 21,800 entries cannot be sent. #43 fixes a bound below that
+  limit and answers a search over a larger set with an explicit error,
+  never a truncated filter; lifting the bound is deferred.
 - A document indexed without the entry key matches no filter, so it is
   unreachable until it is indexed again: #43 reindexes the serving profile
   of every organization for the documents indexed before it.
@@ -179,7 +186,7 @@ and no inheritance of native source permissions (a later extension).
 | Membership by rule, folder or source | The review that asks for it, after the MVP |
 | Rights other than read, such as delegated collection management | The review that asks for it, after the MVP |
 | Inheriting native permissions from sources | A later extension |
-| Caching or materializing effective access, and a ceiling on the size of the readable entry filter, for large organizations | Epic 7 or epic 9 review |
+| Caching or materializing effective access, and lifting the bound on the readable entry filter, for large organizations | Epic 7 or epic 9 review |
 | Whether the index of a suspended owner stays searchable | Epic 7 review |
 
 ## Exit criteria
@@ -198,7 +205,8 @@ and no inheritance of native source permissions (a later extension).
   naming a collection the member may not read, which reads nothing (#43).
 - Index tests prove that passages outside the readable set never take a
   place in the limit, that an empty set returns nothing without a search,
-  and that a document indexed without the entry key is unreachable (#43).
+  that a set above the bound is an error, and that a document indexed
+  without the entry key is unreachable (#43).
 - A test fails if a read path obtains collections or searches the index
   without going through the effective access service (#43).
 - The Collections, Collection documents and Collection access screens have
