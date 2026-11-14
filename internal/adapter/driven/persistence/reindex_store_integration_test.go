@@ -286,3 +286,42 @@ func TestReindexTargetGivesNewOrganizationsTheirProfile(t *testing.T) {
 		}
 	})
 }
+
+// A retirement locks the state tables before the profile row, as their
+// writers do through their foreign key: a writer in flight is waited for,
+// and neither side deadlocks.
+func TestRetirementWaitsForAWriterOfTheTarget(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		f.registerSecondProfile(t)
+		writer, err := f.app.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = writer.Rollback(ctx) }()
+		// The writer holds the target table, as SetTarget does before its
+		// foreign key check.
+		if _, err := writer.Exec(ctx, `UPDATE index_target SET updated_at = now() WHERE false`); err != nil {
+			t.Fatal(err)
+		}
+		retired := make(chan error, 1)
+		go func() {
+			_, err := RetireIndexProfile(context.Background(), f.owner, secondProfileID)
+			retired <- err
+		}()
+		select {
+		case err := <-retired:
+			t.Fatalf("a retirement ran beside a writer of the target: %v", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if _, err := writer.Exec(ctx, `UPDATE index_target SET storage_number = 2`); err != nil {
+			t.Fatalf("the writer was refused its foreign key check: %v", err)
+		}
+		if err := writer.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-retired; err == nil || !strings.Contains(err.Error(), "is the target") {
+			t.Fatalf("retirement of the new target = %v, want a refusal", err)
+		}
+	})
+}

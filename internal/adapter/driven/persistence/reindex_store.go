@@ -348,11 +348,20 @@ func RetireIndexProfile(ctx context.Context, pool *pgxpool.Pool, id string) (int
 }
 
 func retire(ctx context.Context, tx pgx.Tx, id string, dropped *int) error {
+	// The state tables are locked EXCLUSIVE first, against the row locks of
+	// a build and the update of the target: one in flight is waited for, and
+	// none starts before this retirement ends. Writers lock those tables,
+	// then check their foreign key on the profile row: taking that row
+	// first would deadlock with them. FOR NO KEY UPDATE leaves the foreign
+	// key checks of the queue free.
+	if _, err := tx.Exec(ctx, `LOCK TABLE organization_index_profiles, index_target IN EXCLUSIVE MODE`); err != nil {
+		return err
+	}
 	var (
 		storage int
 		retired bool
 	)
-	err := tx.QueryRow(ctx, `SELECT storage_number, retired_at IS NOT NULL FROM index_profiles WHERE id = $1 FOR UPDATE`, id).Scan(&storage, &retired)
+	err := tx.QueryRow(ctx, `SELECT storage_number, retired_at IS NOT NULL FROM index_profiles WHERE id = $1 FOR NO KEY UPDATE`, id).Scan(&storage, &retired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("index profile %s is not registered", id)
 	}
@@ -361,12 +370,6 @@ func retire(ctx context.Context, tx pgx.Tx, id string, dropped *int) error {
 	}
 	if retired {
 		return fmt.Errorf("index profile %s is already retired", id)
-	}
-	// The state tables are locked EXCLUSIVE, against the row locks of a
-	// build and the update of the target: one in flight is waited for, and
-	// none starts before this retirement ends.
-	if _, err := tx.Exec(ctx, `LOCK TABLE organization_index_profiles, index_target IN EXCLUSIVE MODE`); err != nil {
-		return err
 	}
 	var used bool
 	err = tx.QueryRow(ctx, `
