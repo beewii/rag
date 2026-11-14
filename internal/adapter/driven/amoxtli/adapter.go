@@ -111,7 +111,30 @@ func (a *Adapter) Replace(ctx context.Context, scope domain.Scope, profile domai
 	if err := item.ValidateFor(profile); err != nil {
 		return err
 	}
-	return a.write(ctx, scope, profile, item.ID, "replace document", func(tenant *postgres.Index) error {
+	return a.write(ctx, scope, profile, item.ID, nil, "replace document", func(tenant *postgres.Index) error {
+		return tenant.Index(withVectors(ctx, item), newDocument(scope, item))
+	})
+}
+
+func (a *Adapter) Apply(ctx context.Context, scope domain.Scope, profile domain.Profile, fence domain.Fence, item domain.Document) error {
+	if err := validate(scope, profile); err != nil {
+		return err
+	}
+	if err := fence.Validate(); err != nil {
+		return err
+	}
+	if len(item.Passages) == 0 {
+		if err := domain.ValidateDocumentID(item.ID); err != nil {
+			return err
+		}
+		return a.write(ctx, scope, profile, item.ID, &fence, "clear document", func(tenant *postgres.Index) error {
+			return tenant.DeleteBySource(ctx, source(scope.OrganizationID(), item.ID))
+		})
+	}
+	if err := item.ValidateFor(profile); err != nil {
+		return err
+	}
+	return a.write(ctx, scope, profile, item.ID, &fence, "apply document", func(tenant *postgres.Index) error {
 		return tenant.Index(withVectors(ctx, item), newDocument(scope, item))
 	})
 }
@@ -123,7 +146,7 @@ func (a *Adapter) Delete(ctx context.Context, scope domain.Scope, profile domain
 	if err := domain.ValidateDocumentID(id); err != nil {
 		return err
 	}
-	return a.write(ctx, scope, profile, id, "delete document", func(tenant *postgres.Index) error {
+	return a.write(ctx, scope, profile, id, nil, "delete document", func(tenant *postgres.Index) error {
 		return tenant.DeleteBySource(ctx, source(scope.OrganizationID(), id))
 	})
 }
@@ -186,7 +209,7 @@ func results(organizationID string, found []*index.SearchResult) []domain.Search
 // holding a lock on the document. amoxtli replaces a document by deleting
 // then inserting its rows without locking it, so two concurrent writes of one
 // document would otherwise both insert.
-func (a *Adapter) write(ctx context.Context, scope domain.Scope, profile domain.Profile, id, action string, operation func(*postgres.Index) error) error {
+func (a *Adapter) write(ctx context.Context, scope domain.Scope, profile domain.Profile, id string, fence *domain.Fence, action string, operation func(*postgres.Index) error) error {
 	schema, err := SchemaName(scope.TenantID(), profile)
 	if err != nil {
 		return err
@@ -213,6 +236,11 @@ func (a *Adapter) write(ctx context.Context, scope domain.Scope, profile domain.
 	err = a.withTransaction(ctx, func(tx pgx.Tx) error {
 		if err := requireLiveOwner(ctx, tx, scope); err != nil {
 			return err
+		}
+		if fence != nil {
+			if err := holdTask(ctx, tx, scope, profile, id, *fence); err != nil {
+				return err
+			}
 		}
 		if err := lock(ctx, tx, documentLockKey(schema, scope.OrganizationID(), id)); err != nil {
 			return err
@@ -264,6 +292,27 @@ func requireLiveOwner(ctx context.Context, tx pgx.Tx, scope domain.Scope) error 
 	}
 	if err != nil {
 		return fmt.Errorf("check index owner: %w", err)
+	}
+	return nil
+}
+
+// holdTask locks the indexing task of a fenced write FOR SHARE until the
+// write ends, and refuses one that is gone, at another revision, or no
+// longer leased by the writer. A removal deletes the task, which waits for
+// the lock, before it deletes the passages; a newer revision updates it the
+// same way. Lock order: the task row, then the document lock.
+func holdTask(ctx context.Context, tx pgx.Tx, scope domain.Scope, profile domain.Profile, documentID string, fence domain.Fence) error {
+	var held bool
+	err := tx.QueryRow(ctx, `
+		SELECT true FROM indexing_tasks
+		WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 AND entry_id::text = $4 AND storage_number = $5
+		  AND revision = $6 AND lease_token = $7 AND lease_expires_at > clock_timestamp()
+		FOR SHARE`, fence.TaskID, scope.TenantID(), scope.OrganizationID(), documentID, profile.Storage, fence.Revision, fence.Token).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrFenced
+	}
+	if err != nil {
+		return fmt.Errorf("hold indexing task: %w", err)
 	}
 	return nil
 }

@@ -234,17 +234,23 @@ extractor of its format, records the outcome on the catalog entry, and
 returns the text without storing it. `internal/adapter/driven/extractors`
 extracts plain text, Markdown, CSV, DOCX and ODT, and
 `internal/adapter/driven/indecisocr` PDF files, from their text layer or by
-OCR, and PNG and JPEG images; the caller of the step, the processing of epic
-5, comes next, so nothing calls it yet. Indexing is not built yet:
-[the epic 5 review](docs/implementation/05-indexing.md) settles embeddings
-from indecis-serve with the deployment key, immutable indexing profiles with
-one index schema per tenant and profile, heading-aware chunking, and a
-leased PostgreSQL task queue in the worker. Its first piece is the embedding
-port of `internal/core/indexing`, which turns texts into the vectors of a
-model of an exact dimension, and `internal/adapter/driven/indecisserve`,
-which implements it over the OpenAI-compatible API of indecis-serve, with
+OCR, and PNG and JPEG images; the indexing pipeline calls it.
+Indexing follows [the epic 5 review](docs/implementation/05-indexing.md).
+The embedding port of `internal/core/indexing` turns texts into the vectors
+of a model of an exact dimension, and `internal/adapter/driven/indecisserve`
+implements it over the OpenAI-compatible API of indecis-serve, with
 batching, a shared concurrency bound, and retries of the failures that can
-clear on their own; the pipeline of #36 will compose it. Indexing profiles
+clear on their own. `internal/core/indexing/pipeline` is the indexing loop
+of the worker: it claims a task under a lease, extracts the revision of its
+entry, chunks the text by headings within the bounds of the profile, embeds
+each distinct passage once, writes the passages fenced by the task, and
+records the task indexed or failed, with the content state of the entry.
+Each committed catalog page queues, in its transaction, a task per entry
+and profile at the current revision, and a removal deletes the tasks before
+the index content. Without `RAG_EMBEDDING_URL` the loop claims nothing and
+the tasks wait. Until #37 adds the serving and building profile of each
+organization, every profile in use is kept indexed and `RAG_INDEX_PROFILE`
+sets the content state. Indexing profiles
 are defined in `internal/core/indexing/domain` and registered by migration
 `000029`: every index operation names its profile, and passages carry their
 vectors, refused when their dimension is not the profile's. The worker
@@ -504,6 +510,14 @@ registers it. Each tenant and
 profile in use opens its own pool of two connections at most. See
 [index storage per profile](docs/implementation/05-indexing.md#index-storage-per-profile).
 
+Migration `000030` adds `indexing_tasks`, the indexing queue: one task per
+catalog entry and profile, with its revision, state, classified reason,
+attempts and lease, never text. It has no row-level security, like the
+schedule of sources, and rag_app alone reads and writes it. The purge hook
+deletes the tasks of its owner, and no entry is deleted before its tasks.
+Rolling it back discards the tasks, which the next synchronization queues
+again.
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -566,6 +580,12 @@ Important variables:
 | `RAG_EMBEDDING_BATCH_SIZE` | `32`; 1 to 2048 texts in one request |
 | `RAG_EMBEDDING_CONCURRENCY` | `2`; 1 to 64 requests one worker sends at once |
 | `RAG_INDEX_PROFILE` | `bekko-a25m-384-v1`; a profile the binary defines and the migrations registered, not retired |
+| `RAG_INDEXING_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` tasks one worker runs at once |
+| `RAG_INDEXING_TENANT_CONCURRENCY` | `1`; 1 to `RAG_INDEXING_CONCURRENCY` tasks of one tenant all workers run at once |
+| `RAG_INDEXING_LEASE` | `5m`; 1 to 30 minutes, renewed every third of its length |
+| `RAG_INDEXING_MAX_ATTEMPTS` | `5`; 1 to 20 attempts of a task whose failure can change |
+| `RAG_INDEXING_MAX_BACKOFF` | `1h`; 1 minute to 24 hours, the cap of the delay after a failure or an embedding outage |
+| `RAG_INDEXING_MAX_PASSAGES` | `10000`; 100 to 100,000 passages of one document |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |

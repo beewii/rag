@@ -124,6 +124,14 @@ type Config struct {
 	// IndexProfile is the target indexing profile. The worker checks it
 	// against the profiles the code defines and the migrations registered.
 	IndexProfile string `env:"INDEX_PROFILE" envDefault:"bekko-a25m-384-v1"`
+	// IndexingConcurrency left unset is 2, or ExtractionConcurrency when
+	// lower.
+	IndexingConcurrency       int           `env:"INDEXING_CONCURRENCY"`
+	IndexingTenantConcurrency int           `env:"INDEXING_TENANT_CONCURRENCY" envDefault:"1"`
+	IndexingLease             time.Duration `env:"INDEXING_LEASE" envDefault:"5m"`
+	IndexingMaxAttempts       int           `env:"INDEXING_MAX_ATTEMPTS" envDefault:"5"`
+	IndexingMaxBackoff        time.Duration `env:"INDEXING_MAX_BACKOFF" envDefault:"1h"`
+	IndexingMaxPassages       int           `env:"INDEXING_MAX_PASSAGES" envDefault:"10000"`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -279,6 +287,9 @@ func Load() (Config, error) {
 	}
 	if value, set := os.LookupEnv(Prefix + "OCR_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
 		cfg.OCRConcurrency = min(2, cfg.ExtractionConcurrency)
+	}
+	if value, set := os.LookupEnv(Prefix + "INDEXING_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
+		cfg.IndexingConcurrency = min(2, cfg.ExtractionConcurrency)
 	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -497,6 +508,24 @@ func (c Config) Validate() error {
 	errs = append(errs, c.validateEmbedding()...)
 	if !indexProfilePattern.MatchString(c.IndexProfile) {
 		errs = append(errs, errors.New("index profile must be a profile name followed by -v and its version"))
+	}
+	if c.IndexingConcurrency < 1 || c.IndexingConcurrency > c.ExtractionConcurrency {
+		errs = append(errs, errors.New("indexing concurrency must be between 1 and the extraction concurrency"))
+	}
+	if c.IndexingTenantConcurrency < 1 || c.IndexingTenantConcurrency > c.IndexingConcurrency {
+		errs = append(errs, errors.New("indexing tenant concurrency must be between 1 and the indexing concurrency"))
+	}
+	if c.IndexingLease < time.Minute || c.IndexingLease > 30*time.Minute {
+		errs = append(errs, errors.New("indexing lease must be between 1 and 30 minutes"))
+	}
+	if c.IndexingMaxAttempts < 1 || c.IndexingMaxAttempts > 20 {
+		errs = append(errs, errors.New("indexing max attempts must be between 1 and 20"))
+	}
+	if c.IndexingMaxBackoff < time.Minute || c.IndexingMaxBackoff > 24*time.Hour {
+		errs = append(errs, errors.New("indexing max backoff must be between 1 minute and 24 hours"))
+	}
+	if c.IndexingMaxPassages < 100 || c.IndexingMaxPassages > 100_000 {
+		errs = append(errs, errors.New("indexing max passages must be between 100 and 100000"))
 	}
 
 	if c.ProvisioningRateLimitPerURI <= 0 {

@@ -28,6 +28,9 @@
 // profile, each profile has its own storage, and a passage carries its
 // vector, refused before any write when its dimension is not the profile's,
 // so a search never mixes vectors of two profiles. Search stays lexical
-// until the vector leg of epics 7 and 8. See
-// docs/implementation/05-indexing.md.
+// until the vector leg of epics 7 and 8.
+//
+// The pipeline subpackage indexes the catalog: it claims the tasks of the
+// queue, extracts, chunks, embeds and writes each document, fenced by its
+// task, through Index.Apply. See docs/implementation/05-indexing.md.
 package indexing

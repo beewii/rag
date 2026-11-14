@@ -243,4 +243,18 @@
 // then restores the 000021 and 000022 functions and the empty profile-less
 // schemas. ListIndexProfiles reads the registry. See
 // docs/implementation/05-indexing.md#index-storage-per-profile.
+// Migration 000030 adds indexing_tasks, one task per catalog entry and
+// profile: identifiers, revision, state, classified reason, attempts, due
+// time and lease, never text. Like source_schedules it has no row-level
+// security and belongs to rag_app; its foreign key on the entry has no
+// cascade, so every path that deletes an entry deletes its tasks first, and
+// purge_product_resources deletes the tasks of its owner. Each committed
+// catalog page queues the tasks of its entries under every profile not
+// retired, a newer revision making a task pending again, and keeps the
+// content state indexing recorded for an entry whose content did not change.
+// IndexingStore claims a due task as SynchronizationStore claims a source,
+// under the tenant cap, and every later write locks the entry, then the task,
+// and checks its lease and revision. Removable, Remove, Forget and the removal
+// of a source delete the tasks before the index content. Rollback discards
+// the tasks.
 package persistence

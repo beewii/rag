@@ -464,6 +464,9 @@ func TestCatalogListPagesByPath(t *testing.T) {
 		if _, err := f.catalog.List(ctx, f.a1, source.ID, catalog.ListRequest{Limit: 2, After: otherEntry.ID}); !errors.Is(err, catalog.ErrStaleCursor) {
 			t.Fatalf("cursor of another source: %v", err)
 		}
+		if err := f.appExec(t, sourceTenantA, `DELETE FROM indexing_tasks WHERE entry_id=$1`, stored[3].ID); err != nil {
+			t.Fatal(err)
+		}
 		if err := f.appExec(t, sourceTenantA, `DELETE FROM catalog_entries WHERE id=$1`, stored[3].ID); err != nil {
 			t.Fatal(err)
 		}

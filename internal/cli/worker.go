@@ -21,7 +21,7 @@ import (
 )
 
 func newWorkerCommand(options Options) *cobra.Command {
-	return &cobra.Command{Use: "worker", Short: "Process access emails, externally owned webhooks and source synchronization", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	return &cobra.Command{Use: "worker", Short: "Process access emails, externally owned webhooks, source synchronization and indexing", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		cfg, err := options.LoadConfig()
 		if err != nil {
 			return err
@@ -44,7 +44,7 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	loops := []func(context.Context, config.Config, *slog.Logger) error{accessEmailWorker, purgeWorker, synchronizationWorker}
+	loops := []func(context.Context, config.Config, *slog.Logger) error{accessEmailWorker, purgeWorker, synchronizationWorker, indexingWorker}
 	if cfg.Ownership()["webhook_subscription"] == "control_plane" {
 		loops = append(loops, managedWorker)
 	}
