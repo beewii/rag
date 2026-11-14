@@ -2,7 +2,7 @@
 
 ## Project and source routing
 
-RAG is the document knowledge service of the BeeWii ecosystem, built on a server-first foundation: Console provisions it, Chat queries it for retrieval-augmented generation, and Xolo serves its embeddings. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
+RAG is the document knowledge service of the BeeWii ecosystem, built on a server-first foundation: Console provisions it, Chat queries it for retrieval-augmented generation, and indecis-serve computes its embeddings. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
 
 - Read `docs/product-vision.md` before adding product behavior; it defines the goal, the product invariants, and the MVP boundaries.
 - Read `README.md` for setup, commands, structure, and runtime behavior.
@@ -15,8 +15,8 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 - Store only metadata and derived indexes; the external source stays the reference.
 - Never generate answers: RAG returns documents and passages, and Chat performs retrieval-augmented generation. Serve retrieval only within the access of the member who carries the request's token.
 - Collections are the unit of access, distinct from sources and indexes. Every search, retrieval, and API or MCP response enforces tenant isolation and collection grants through the same core services.
-- Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables. Index storage is one PostgreSQL schema per tenant without RLS: the index adapter enforces the organization scope on every write and every search.
-- Keep connector, embedding, and search contracts in the consuming core context; never mix vectors from different model profiles.
+- Scope metadata, tasks, indexes, and results by tenant and organization, including tables owned by third-party libraries; existing RLS does not cover new tables. Index storage is one PostgreSQL schema per tenant, and per indexing profile from #35, without RLS: the index adapter enforces the organization scope on every write and every search.
+- Keep connector, embedding, and search contracts in the consuming core context; never mix vectors from different model profiles. An indexing profile never changes in place: a change is a new version, indexed in its own schema beside the old one (`docs/implementation/05-indexing.md`).
 - Make synchronization and indexing resumable, idempotent, and observable; an unreachable source never deletes its catalog, and a document leaves it only after two complete discoveries omit it (`docs/implementation/03-synchronization-and-catalog.md`).
 - Store source credentials only encrypted, under a key held outside the database, and keep them out of logs, responses, and audit facts (`docs/implementation/02-sources-and-connectors.md`). Keep access tokens out of storage, logs, and responses; verify tokens received from Chat without persisting them.
 

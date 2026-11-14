@@ -144,10 +144,13 @@ RAG processes documents it does not own. See
       [epic 4 review](implementation/04-extraction.md).
 - [ ] A deletion in the source propagates to the catalog, chunks, embeddings,
       and search indexes.
-- [ ] Embedding calls send document text to Xolo, and passages returned to
-      Chat reach Xolo and its model providers. Xolo, those providers, and any
-      external extraction or OCR provider appear in the processor inventory,
-      including any transfer outside the EEA.
+- [ ] Embedding calls send passage text to indecis-serve, which the
+      operator runs; a third party running it is a processor. Vectors are
+      derived personal data, protected like passage text. Passages returned
+      to Chat reach Xolo and its model providers. Those providers, and any
+      external embedding, extraction or OCR provider, appear in the processor
+      inventory, including any transfer outside the EEA. See the
+      [epic 5 review](implementation/05-indexing.md#personal-data).
 - [ ] Access tokens received from Chat are verified, never stored, and never
       logged.
 - [ ] Search queries and retrieved passages stay out of logs.

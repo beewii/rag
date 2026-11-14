@@ -6,8 +6,8 @@ sync, index content, and group documents into collections that carry access.
 People find documents with a catalog and keyword search. Chat performs
 retrieval-augmented generation: when a prompt is linked to a collection, it
 asks RAG, through its API or MCP server and with the member's delegated
-token, for the passages that member may read. Embeddings come from the Xolo
-model gateway, and Console provisions tenants, members, and teams. Source
+token, for the passages that member may read. Embeddings come from
+indecis-serve, and Console provisions tenants, members, and teams. Source
 files stay where they are: RAG keeps only metadata and derived indexes. See
 [Product vision](docs/product-vision.md) for the goal, invariants, and MVP
 boundaries.
@@ -234,7 +234,11 @@ returns the text without storing it. `internal/adapter/driven/extractors`
 extracts plain text, Markdown, CSV, DOCX and ODT, and
 `internal/adapter/driven/indecisocr` PDF files, from their text layer or by
 OCR, and PNG and JPEG images; the caller of the step, the processing of epic
-5, comes next, so nothing calls it yet.
+5, comes next, so nothing calls it yet. Indexing is not built yet:
+[the epic 5 review](docs/implementation/05-indexing.md) settles embeddings
+from indecis-serve with the deployment key, immutable indexing profiles with
+one index schema per tenant and profile, heading-aware chunking, and a
+leased PostgreSQL task queue in the worker.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -540,7 +544,7 @@ Important variables:
 | `RAG_ORPHAN_PRINCIPAL_RETENTION` | `720h` |
 
 The `RAG_EXTRACTION_*` settings take effect with the processing of epic 5
-(#33), which calls the extraction step. A worker needs up to
+(#36), which calls the extraction step. A worker needs up to
 `RAG_EXTRACTION_CONCURRENCY` times the bytes and the expansion of one document
 for it; see [transient processing](docs/implementation/04-extraction.md#transient-processing).
 

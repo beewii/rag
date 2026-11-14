@@ -20,9 +20,10 @@ reindex runs from an indexing profile change alone, without waiting for a
 source change. Synchronization runs in the `worker` command over a
 PostgreSQL schedule table claimed with a lease, as `rag_app`; see the
 [epic 3 review](implementation/03-synchronization-and-catalog.md#run-identity).
-Indexing obtains embeddings from Xolo without a member's token;
-the service identity it uses for those calls is still an open decision. See
-[Product vision](product-vision.md).
+Indexing is another loop of the same command, over a PostgreSQL task table
+claimed with a lease, and obtains embeddings from indecis-serve with the
+deployment key, without a member's token; see the
+[epic 5 review](implementation/05-indexing.md#work-queue).
 
 ## Keep the business boundary explicit
 

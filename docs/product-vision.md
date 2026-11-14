@@ -34,8 +34,10 @@ RAG runs beside the other BeeWii applications:
   service binding and calls it with the signed-in member's delegated access
   token, issued by the shared identity provider for the `rag` audience.
   RAG applies that member's tenant, organization, and collection access.
-- **Xolo** is the model gateway. RAG obtains embeddings from Xolo's
-  embedding models through a rag-to-xolo service binding.
+- **Xolo** is the model gateway, through which Chat reaches its models. RAG
+  does not call it for embeddings: they come from `indecis-serve`, which the
+  operator runs beside RAG (see the
+  [epic 5 review](implementation/05-indexing.md)).
 
 A binding is a link, never a credential. RAG still enforces its own tenant,
 domain, member, and collection rules on every call.
@@ -69,10 +71,17 @@ domain, member, and collection rules on every call.
 
 - Extract usable content, including through OCR when needed, then produce and
   store embeddings and search indexes inside RAG. Embeddings come from
-  Xolo, behind a port that keeps the domain independent of the gateway.
+  `indecis-serve`, over its OpenAI-compatible endpoint, behind a port that
+  keeps the domain independent of the provider. Background calls carry the
+  key of the deployment, never a member's token.
 - Reindex independently of any source change when the extraction pipeline, the
   chunking, or the embedding model changes.
 - Identify and version indexing profiles, and let indexes coexist when needed.
+  A profile fixes the extraction pipeline, the chunking and the embedding
+  model with its dimension; it never changes in place, and each profile has
+  its own index storage. The deployment chooses the active profile, and an
+  organization switches to a new one only once it is fully built. See the
+  [epic 5 review](implementation/05-indexing.md).
 
 ### Search in RAG
 
@@ -174,10 +183,11 @@ DOCX and ODT. See the [epic 4 review](implementation/04-extraction.md).
 - Sources, catalog entries, and collections are organization data: they carry
   `tenant_id` and `organization_id` and run under forced RLS. A tenant role
   never opens them, as for any organization content.
-- Index storage is one PostgreSQL schema per tenant. Its tables belong to the
-  search engine and carry no scope column: the index adapter scopes every
-  passage and every search to an organization. See the
-  [epic 1 review](implementation/01-indexing-foundation.md).
+- Index storage is one PostgreSQL schema per tenant and indexing profile. Its
+  tables belong to the search engine and carry no scope column: the index
+  adapter scopes every passage and every search to an organization. See the
+  [epic 1 review](implementation/01-indexing-foundation.md) and the
+  [epic 5 review](implementation/05-indexing.md#index-storage-per-profile).
 - Teams grant no access by themselves. A collection grant that names a team is
   what opens access to its members.
 - Product resources take part in the [resource lifecycle](resource-lifecycle.md):
@@ -189,9 +199,9 @@ DOCX and ODT. See the [epic 4 review](implementation/04-extraction.md).
 
 Included: S3 and SMB sources, inventory and periodic incremental
 synchronization, extraction and OCR for the retained formats, persisted
-embeddings obtained through Xolo, collections, member and team access, catalog
-and keyword search, retrieval for Chat, and the API and MCP authenticated by
-the member's delegated token.
+embeddings obtained from indecis-serve, collections, member and team access,
+catalog and keyword search, retrieval for Chat, and the API and MCP
+authenticated by the member's delegated token.
 
 Not RAG's role: generating answers, the conversation interface, and storing
 conversations. Chat owns them.
@@ -214,9 +224,6 @@ for that member, without durable retention of original files.
   which requires moving extraction and indexing next to the sources. The MVP
   commits to no durable storage of originals only; the stricter reading is
   revisited after the MVP.
-- Background indexing calls Xolo without a member's token. The service
-  identity RAG uses for those calls, and how Xolo accounts for them, is not
-  decided yet.
 
 ## Current state
 

@@ -184,9 +184,9 @@ of its tenant or organization.
 
 | Topic | Decided in |
 | --- | --- |
-| Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Epic 5 review |
-| Export coverage of index content, before real content is indexed. | Epic 5 review, with epic 9 |
-| Suspension. This epic adds no rule: the index data of a suspended tenant or organization is kept, and the write barrier refuses deleted owners only. Synchronization pauses for a suspended owner ([epic 3 review](03-synchronization-and-catalog.md#scheduling)); whether indexing continues and whether its index stays searchable. | Epic 5 review for indexing, epic 7 review for search |
+| Index identity per indexing profile and vector dimension. The schema name leaves room for a profile suffix. | Settled: one index schema per tenant and profile, [epic 5 review](05-indexing.md#index-storage-per-profile) |
+| Export coverage of index content, before real content is indexed. | Settled: index content leaves the export, [epic 5 review](05-indexing.md#persisted-content) |
+| Suspension. This epic adds no rule: the index data of a suspended tenant or organization is kept, and the write barrier refuses deleted owners only. Synchronization pauses for a suspended owner ([epic 3 review](03-synchronization-and-catalog.md#scheduling)); whether indexing continues and whether its index stays searchable. | Indexing pauses, [epic 5 review](05-indexing.md#work-queue); epic 7 review for search |
 
 ## Exit criteria
 
