@@ -14,7 +14,12 @@
 // tenant or the organization of its scope is deleted, and their purge removes
 // their passages.
 //
-// The engine and its storage stay behind the port in port/driven. Indexing
-// profiles and embeddings join this context with the indexing epic; until
-// then the index is full-text only.
+// The engine and its storage stay behind the port in port/driven, and so does
+// the embedding service: Embedder turns texts into the vectors of a model,
+// named with its exact dimension by domain.EmbeddingModel. A vector of
+// another dimension is an error, never truncated. Its failures come in three
+// classes: a batch refused for its content fails the document, while an
+// unavailable or a misconfigured service never does. Indexing profiles join
+// this context with #35; until the pipeline of #36 uses the embedder, the
+// index is full-text only. See docs/implementation/05-indexing.md.
 package indexing
