@@ -259,3 +259,44 @@ func TestIndexingTasksLeaveBeforeTheirEntries(t *testing.T) {
 		}
 	})
 }
+
+// Begin locks the source before the task, as the removal of a source does:
+// a removal in flight makes it wait, then report the source gone, where the
+// reverse order would deadlock.
+func TestIndexingBeginWaitsForTheRemovalOfItsSource(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store := NewIndexingStore(f.app)
+		source := f.source(t, f.a1, f.actorA, "Removed meanwhile")
+		f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"))
+		task := f.claim(t, store, 1)
+
+		removal, err := f.app.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = removal.Rollback(ctx) }()
+		if _, err := removal.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, sourceTenantA); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := removal.Exec(ctx, `DELETE FROM sources WHERE id = $1`, source.ID); err != nil {
+			t.Fatal(err)
+		}
+		begun := make(chan error, 1)
+		go func() { begun <- store.Begin(ctx, task) }()
+		select {
+		case err := <-begun:
+			t.Fatalf("begin ran beside an uncommitted removal of its source: %v", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if _, err := removal.Exec(ctx, `DELETE FROM indexing_tasks WHERE source_id = $1`, source.ID); err != nil {
+			t.Fatalf("the removal could not delete the tasks: %v", err)
+		}
+		if err := removal.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-begun; !errors.Is(err, pipeline.ErrGone) {
+			t.Fatalf("begin after the removal of its source = %v, want ErrGone", err)
+		}
+	})
+}

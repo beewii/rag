@@ -21,8 +21,9 @@ import (
 // the revision of their task on its row, and those that touch the catalog
 // run under the tenant context with the lifecycle write barrier.
 //
-// Lock order, shared with the catalog pages and the removals: the catalog
-// entry, then its task. A fenced index write holds the task row only.
+// Lock order, shared with the catalog pages and the removals: the source,
+// then the catalog entry, then its task. A fenced index write holds the task
+// row only.
 type IndexingStore struct{ pool *pgxpool.Pool }
 
 var _ pipeline.Store = (*IndexingStore)(nil)
@@ -145,10 +146,21 @@ func lockEntry(ctx context.Context, tx pgx.Tx, task pipeline.Task) error {
 }
 
 // write runs a write of a task under its tenant, with the lifecycle barrier,
-// after refusing a deleted owner, its entry then its task locked.
+// after refusing a deleted owner, its source, its entry then its task
+// locked: the order of SourceStore.Delete, which deletes the source then its
+// tasks.
 func (s *IndexingStore) write(ctx context.Context, task pipeline.Task, operation string, write func(pgx.Tx) error) error {
-	err := withTenant(ctx, s.pool, task.Scope.TenantID(), func(tx pgx.Tx) error {
+	scope, err := sources.NewScope(task.Scope.TenantID(), task.Scope.OrganizationID())
+	if err != nil {
+		return err
+	}
+	err = withTenant(ctx, s.pool, task.Scope.TenantID(), func(tx pgx.Tx) error {
 		if err := RequireLiveResource(ctx, tx, "organization", task.Scope.TenantID(), task.Scope.OrganizationID()); err != nil {
+			return err
+		}
+		if err := lockCatalogSource(ctx, tx, scope, task.SourceID); errors.Is(err, sources.ErrNotFound) {
+			return pipeline.ErrGone
+		} else if err != nil {
 			return err
 		}
 		if err := lockEntry(ctx, tx, task); err != nil {
