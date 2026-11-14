@@ -149,8 +149,10 @@ func (s *CollectionStore) Update(ctx context.Context, scope domain.Scope, actor 
 			item = previous
 			return nil
 		}
+		// clock_timestamp, read after the row lock, keeps versions increasing
+		// where now(), the start of the transaction, could go back.
 		updated, err := scanCollection(tx.QueryRow(ctx, `
-			UPDATE collections SET name = $4, description = $5, updated_at = now()
+			UPDATE collections SET name = $4, description = $5, updated_at = clock_timestamp()
 			WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
 			RETURNING `+collectionColumns,
 			scope.TenantID(), scope.OrganizationID(), item.ID, item.Name, item.Description))
