@@ -94,7 +94,9 @@ and no inheritance of native source permissions (a later extension).
 
 - Links and grants live in the organization tables, never in the index. The
   index write records the catalog entry identifier of each document as
-  amoxtli document metadata, which does not change passages or vectors.
+  amoxtli document metadata under the key `_rag_entry`, which does not
+  change passages or vectors. The `_` prefix is the one amoxtli reserves to
+  the application: the key stays filterable and is never published.
 - A search receives, from the effective access service, the entries the
   member may read: the entries linked to a readable collection, or to one
   readable collection the request names. The amoxtli adapter keeps the
@@ -103,9 +105,13 @@ and no inheritance of native source permissions (a later extension).
   implements (`index.FilterableIndex`). The filter applies before ranking
   and before the limit, so passages the member may not read never take a
   place in the results.
-- An empty readable set returns no result without querying the index:
-  amoxtli reads an empty filter as no filter. An index that does not offer
-  filtering is an error, never an unfiltered search.
+- A request that names a collection the member may not read gets the same
+  answer as an unknown collection, and never falls back to the rest of the
+  readable set.
+- An empty readable set returns no result without querying the index.
+  Never send an empty filter: amoxtli reads it as no filter, which matches
+  every document. An index that does not offer filtering is an error,
+  never an unfiltered search.
 - A document indexed without the entry key matches no filter, so it is
   unreachable until it is indexed again: #43 reindexes the serving profile
   of every organization for the documents indexed before it.
@@ -145,8 +151,9 @@ and no inheritance of native source permissions (a later extension).
   collection route takes the console write gate, so
   `RAG_RESOURCE_OWNERSHIP` never makes them read-only.
 - A grant names a member or a team by the identifier Console provisioned.
-  The cascades above run inside the provisioning transaction that removes
-  the membership or the team, so a deletion from Console revokes the
+  The cascades above are a step of the persistence adapter's removal of a
+  membership or a team, so they run inside the provisioning transaction
+  that removes it, so a deletion from Console revokes the
   grants at once.
 
 ### Personal data
@@ -172,7 +179,7 @@ and no inheritance of native source permissions (a later extension).
 | Membership by rule, folder or source | The review that asks for it, after the MVP |
 | Rights other than read, such as delegated collection management | The review that asks for it, after the MVP |
 | Inheriting native permissions from sources | A later extension |
-| Caching or materializing effective access for large organizations | Epic 7 or epic 9 review |
+| Caching or materializing effective access, and a ceiling on the size of the readable entry filter, for large organizations | Epic 7 or epic 9 review |
 | Whether the index of a suspended owner stays searchable | Epic 7 review |
 
 ## Exit criteria
@@ -187,7 +194,8 @@ and no inheritance of native source permissions (a later extension).
   both at once with one revoked, a revoked grant, a suspended account,
   membership, team and team membership, a removed membership and team, a
   member of another organization, a document in two collections and one in
-  none, and an administrator without a grant, who reads nothing (#43).
+  none, an administrator without a grant, who reads nothing, and a request
+  naming a collection the member may not read, which reads nothing (#43).
 - Index tests prove that passages outside the readable set never take a
   place in the limit, that an empty set returns nothing without a search,
   and that a document indexed without the entry key is unreachable (#43).
