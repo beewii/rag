@@ -5,8 +5,10 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/spf13/cobra"
 
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/config"
 	indexing "github.com/beewii/rag/internal/core/indexing/domain"
 )
 
@@ -53,4 +55,41 @@ func resolveIndexProfiles(registered []persistence.IndexProfile, target string) 
 		return indexing.Profile{}, nil, fmt.Errorf("index profile %s is not registered", target)
 	}
 	return current, active, nil
+}
+
+func newIndexCommand(options Options) *cobra.Command {
+	root := &cobra.Command{Use: "index", Short: "Maintain the indexing profiles", Args: cobra.NoArgs}
+	root.AddCommand(&cobra.Command{
+		Use:   "retire-profile PROFILE",
+		Short: "Drop the index of a profile no organization serves or builds",
+		Long: "Drops the index schemas of PROFILE in every tenant and marks it retired, through the migration owner connection. " +
+			"It refuses the target of RAG_INDEX_PROFILE, the target the indexing worker recorded, and a profile an organization serves or builds. " +
+			"What the index held under that profile is lost; a later profile is built from the sources.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := options.LoadConfig()
+			if err != nil {
+				return err
+			}
+			if args[0] == cfg.IndexProfile {
+				return fmt.Errorf("index profile %s is the target of RAG_INDEX_PROFILE", args[0])
+			}
+			dropped, err := options.RetireProfile(cmd.Context(), cfg, args[0])
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(options.Out, "Retired index profile %s; dropped %d index schemas.\n", args[0], dropped)
+			return err
+		},
+	})
+	return root
+}
+
+func retireIndexProfile(ctx context.Context, cfg config.Config, id string) (int, error) {
+	pool, err := persistence.Open(ctx, cfg.DatabaseMigrationURL, cfg.DatabaseMaxConns)
+	if err != nil {
+		return 0, err
+	}
+	defer pool.Close()
+	return persistence.RetireIndexProfile(ctx, pool, id)
 }

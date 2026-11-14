@@ -257,4 +257,18 @@
 // and checks its lease and revision. Removable, Remove, Forget and the removal
 // of a source delete the tasks before the index content. Rollback discards
 // the tasks.
+// Migration 000031 adds organization_index_profiles, the profile each
+// organization serves and the one being built for it, and index_target, the
+// target the indexing worker records; identifiers only, without row-level
+// security. Every organization that has a source serves the first profile,
+// and a first catalog page gives a new one the target. A page locks the
+// state of its organization FOR SHARE before its entries and queues the
+// served and the built profiles only; the content state follows the served
+// one. ReindexStore starts, cancels and switches builds under the state row
+// lock, in the order source, state, entries, tasks; the switch waits for
+// every build task of an enabled source to be final, a source outage being
+// queued again, and records the content state from the new profile.
+// RetireIndexProfile, run as the migration owner, locks the state table and
+// refuses a profile in use. Rollback is refused while another profile than
+// the first is served or built.
 package persistence

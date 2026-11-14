@@ -202,12 +202,12 @@ type crashingStore struct {
 	crashed bool
 }
 
-func (s *crashingStore) Complete(ctx context.Context, task pipeline.Task, passages int, serving bool) error {
+func (s *crashingStore) Complete(ctx context.Context, task pipeline.Task, passages int) error {
 	if !s.crashed {
 		s.crashed = true
 		return errors.New("worker stopped")
 	}
-	return s.IndexingStore.Complete(ctx, task, passages, serving)
+	return s.IndexingStore.Complete(ctx, task, passages)
 }
 
 func TestPipelineIndexesOnceAndResumesWithoutDuplicates(t *testing.T) {
@@ -224,7 +224,7 @@ func TestPipelineIndexesOnceAndResumesWithoutDuplicates(t *testing.T) {
 		text := pipeline.Text{Pages: []pipeline.Page{{Paragraphs: paragraphs}}}
 		embedder := &countingEmbedder{}
 		store := &crashingStore{IndexingStore: persistence.NewIndexingStore(fixture.app), crashed: true}
-		worker, err := pipeline.NewWorker(store, textExtractor{text}, embedder, fixture.adapter, []domain.Profile{testProfile}, testProfile,
+		worker, err := pipeline.NewWorker(store, textExtractor{text}, embedder, fixture.adapter, []domain.Profile{testProfile},
 			slog.New(slog.NewTextHandler(io.Discard, nil)), pipeline.Options{Concurrency: 1, TenantConcurrency: 1, Lease: time.Minute,
 				MaxAttempts: 3, MaxBackoff: time.Hour, MaxPassages: 100, Poll: time.Millisecond})
 		if err != nil {

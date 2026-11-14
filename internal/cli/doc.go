@@ -37,7 +37,11 @@
 // indecis-ocr, the indecis-serve embedder, the index and the task store into
 // the pipeline of the indexing context, through a bridge that copies the
 // extracted text, since neither core imports the other. Without an embedding
-// endpoint it claims nothing until it stops.
+// endpoint it claims nothing until it stops. Beside it, the reconciliation
+// of the reindex context follows RAG_INDEX_PROFILE every minute.
+// index retire-profile drops the index of a profile no organization serves
+// or builds, through the owner connection, and refuses the target of
+// RAG_INDEX_PROFILE.
 // serve composes the sources use cases: the S3 and SMB connectors over the
 // network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
 // a key is configured, and the source store, before any listener starts.

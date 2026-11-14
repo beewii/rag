@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/beewii/rag/internal/config"
 	indexing "github.com/beewii/rag/internal/core/indexing/domain"
 	"github.com/beewii/rag/internal/core/indexing/pipeline"
+	"github.com/beewii/rag/internal/core/indexing/reindex"
 	"github.com/beewii/rag/internal/core/sources/catalog"
 	sources "github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/extraction"
@@ -41,7 +43,7 @@ func indexingWorker(ctx context.Context, cfg config.Config, logger *slog.Logger)
 		return err
 	}
 	defer pool.Close()
-	serving, profiles, err := indexProfiles(ctx, pool, cfg.IndexProfile)
+	target, profiles, err := indexProfiles(ctx, pool, cfg.IndexProfile)
 	if err != nil {
 		return err
 	}
@@ -70,15 +72,35 @@ func indexingWorker(ctx context.Context, cfg config.Config, logger *slog.Logger)
 	if err != nil {
 		return err
 	}
-	worker, err := pipeline.NewWorker(persistence.NewIndexingStore(pool), extractionBridge{extract}, embedder, index, profiles, serving, logger, pipeline.Options{
+	worker, err := pipeline.NewWorker(persistence.NewIndexingStore(pool), extractionBridge{extract}, embedder, index, profiles, logger, pipeline.Options{
 		Concurrency: cfg.IndexingConcurrency, TenantConcurrency: cfg.IndexingTenantConcurrency, Lease: cfg.IndexingLease,
 		MaxAttempts: cfg.IndexingMaxAttempts, MaxBackoff: cfg.IndexingMaxBackoff, MaxPassages: cfg.IndexingMaxPassages, Poll: cfg.WorkerPollInterval,
 	})
 	if err != nil {
 		return err
 	}
-	return worker.Run(ctx)
+	store := persistence.NewReindexStore(pool)
+	if err := store.SetTarget(ctx, target.Storage); err != nil {
+		return err
+	}
+	reindexing, err := reindex.NewService(store, index, profiles, target, cfg.IndexingMaxBackoff, logger)
+	if err != nil {
+		return err
+	}
+	// The reconciliation follows RAG_INDEX_PROFILE beside the indexing loop;
+	// both stop with ctx.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	reconciled := make(chan error, 1)
+	go func() { reconciled <- reindexing.Run(ctx, reconcileInterval) }()
+	err = worker.Run(ctx)
+	cancel()
+	return errors.Join(err, <-reconciled)
 }
+
+// reconcileInterval is how often the worker brings organizations towards
+// the target profile.
+const reconcileInterval = time.Minute
 
 // extractionRouter routes the retained formats: the native extractors, and
 // PDF and images through indecis-ocr. Without OCR models a PDF page with a

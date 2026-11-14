@@ -49,7 +49,6 @@ type Worker struct {
 	index     driven.Index
 	profiles  map[int]domain.Profile
 	storages  []int
-	serving   int
 	logger    *slog.Logger
 	options   Options
 	now       func() time.Time
@@ -62,9 +61,10 @@ type Worker struct {
 	outages     int
 }
 
-// NewWorker builds a worker for the profiles in use; serving is the profile
-// whose outcome sets the content state of the catalog.
-func NewWorker(store Store, extractor Extractor, embedder driven.Embedder, index driven.Index, profiles []domain.Profile, serving domain.Profile, logger *slog.Logger, options Options) (*Worker, error) {
+// NewWorker builds a worker for the profiles in use. The store decides which
+// profile each organization serves, and so sets the content state of its
+// catalog.
+func NewWorker(store Store, extractor Extractor, embedder driven.Embedder, index driven.Index, profiles []domain.Profile, logger *slog.Logger, options Options) (*Worker, error) {
 	if store == nil || extractor == nil || embedder == nil || index == nil {
 		return nil, errors.New("indexing needs a store, an extractor, an embedder and an index")
 	}
@@ -77,7 +77,7 @@ func NewWorker(store Store, extractor Extractor, embedder driven.Embedder, index
 	}
 	w := &Worker{
 		store: store, extractor: extractor, embedder: embedder, index: index, profiles: map[int]domain.Profile{},
-		serving: serving.Storage, logger: logger, options: options, now: time.Now, jitter: rand.Float64,
+		logger: logger, options: options, now: time.Now, jitter: rand.Float64,
 	}
 	for _, profile := range profiles {
 		if err := profile.Validate(); err != nil {
@@ -86,8 +86,8 @@ func NewWorker(store Store, extractor Extractor, embedder driven.Embedder, index
 		w.profiles[profile.Storage] = profile
 		w.storages = append(w.storages, profile.Storage)
 	}
-	if _, ok := w.profiles[serving.Storage]; !ok {
-		return nil, errors.New("indexing needs its serving profile among the profiles in use")
+	if len(w.profiles) == 0 {
+		return nil, errors.New("indexing needs a profile")
 	}
 	if w.logger == nil {
 		w.logger = slog.Default()
@@ -257,7 +257,7 @@ func (w *Worker) run(ctx context.Context, task Task, profile domain.Profile) (in
 	if err := w.index.Apply(ctx, task.Scope, profile, task.Fence(), document); err != nil {
 		return 0, 0, err
 	}
-	if err := w.store.Complete(ctx, task, len(passages), task.Storage == w.serving); err != nil {
+	if err := w.store.Complete(ctx, task, len(passages)); err != nil {
 		return 0, 0, err
 	}
 	w.recovered()
@@ -295,7 +295,6 @@ func (w *Worker) embed(ctx context.Context, profile domain.Profile, passages []d
 // finish records how a task ended. Its errors never quote a text: they come
 // from the ports, which classify them.
 func (w *Worker) finish(ctx, taskCtx context.Context, task Task, log *slog.Logger, err error) {
-	serving := task.Storage == w.serving
 	var document DocumentError
 	switch {
 	case err == nil:
@@ -310,9 +309,9 @@ func (w *Worker) finish(ctx, taskCtx context.Context, task Task, log *slog.Logge
 	case errors.Is(err, ErrInactive):
 		w.release(ctx, task, w.options.MaxBackoff)
 	case errors.As(err, &document):
-		w.fail(ctx, task, document.Reason, serving, log)
+		w.fail(ctx, task, document.Reason, log)
 	case errors.Is(err, domain.ErrEmbeddingRefused):
-		w.fail(ctx, task, ReasonEmbeddingRefused, serving, log)
+		w.fail(ctx, task, ReasonEmbeddingRefused, log)
 	case errors.Is(err, domain.ErrEmbeddingMisconfigured):
 		delay := w.outage()
 		log.ErrorContext(ctx, "embedding service misconfigured; indexing paused", "error", err, "pause_ms", delay.Milliseconds())
@@ -342,10 +341,23 @@ func outcomeOf(err error) string {
 	}
 }
 
-func (w *Worker) fail(ctx context.Context, task Task, reason Reason, serving bool, log *slog.Logger) {
+func (w *Worker) fail(ctx context.Context, task Task, reason Reason, log *slog.Logger) {
 	final := reason.Final() || task.Attempts+1 >= w.options.MaxAttempts
 	delay := Backoff(task.Attempts+1, w.options.MaxBackoff, w.jitter())
-	if err := w.store.Fail(ctx, task, reason, final, delay, serving); err != nil {
+	if final && !task.Serving {
+		// A document that fails a build leaves the index of that profile,
+		// which may hold passages of an earlier build, so that it leaves
+		// search at the switch. The served index keeps what it holds.
+		if profile, ok := w.profiles[task.Storage]; ok {
+			if err := w.index.Apply(ctx, task.Scope, profile, task.Fence(), domain.Document{ID: task.EntryID}); err != nil {
+				if !errors.Is(err, domain.ErrFenced) {
+					log.ErrorContext(ctx, "failed document not cleared from the profile it builds", "error", err)
+				}
+				return
+			}
+		}
+	}
+	if err := w.store.Fail(ctx, task, reason, final, delay); err != nil {
 		if !errors.Is(err, ErrLeaseLost) {
 			log.ErrorContext(ctx, "indexing failure not recorded", "error", err)
 		}

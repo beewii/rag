@@ -97,6 +97,9 @@ type Task struct {
 	Revision int64
 	// Attempts counts the failed attempts before this claim.
 	Attempts int
+	// Serving says that the organization serves the profile of the task;
+	// otherwise the task builds a profile.
+	Serving bool
 	// Token identifies the lease: every write of the task requires it.
 	Token string
 	Lease time.Duration

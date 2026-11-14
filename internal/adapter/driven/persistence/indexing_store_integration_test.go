@@ -78,7 +78,7 @@ func TestIndexingTasksFollowTheCatalogPages(t *testing.T) {
 		if err := store.Renew(ctx, task); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Complete(ctx, task, 3, true); err != nil {
+		if err := store.Complete(ctx, task, 3); err != nil {
 			t.Fatal(err)
 		}
 		if row, _ := f.task(t, entry.ID); row.state != "indexed" || row.leased {
@@ -106,7 +106,7 @@ func TestIndexingTasksFollowTheCatalogPages(t *testing.T) {
 			t.Fatalf("task after a new revision = %+v, want pending at revision 2", row)
 		}
 		// The worker of the old revision commits nothing.
-		if err := store.Complete(ctx, task, 3, true); !errors.Is(err, pipeline.ErrLeaseLost) {
+		if err := store.Complete(ctx, task, 3); !errors.Is(err, pipeline.ErrLeaseLost) {
 			t.Fatalf("complete of an old revision = %v, want ErrLeaseLost", err)
 		}
 	})
@@ -153,8 +153,8 @@ func TestIndexingClaimHoldsTheLeaseAndTheTenantCap(t *testing.T) {
 		for name, write := range map[string]func() error{
 			"renew":    func() error { return store.Renew(ctx, first) },
 			"begin":    func() error { return store.Begin(ctx, first) },
-			"complete": func() error { return store.Complete(ctx, first, 1, true) },
-			"fail":     func() error { return store.Fail(ctx, first, pipeline.ReasonTimeout, false, time.Minute, true) },
+			"complete": func() error { return store.Complete(ctx, first, 1) },
+			"fail":     func() error { return store.Fail(ctx, first, pipeline.ReasonTimeout, false, time.Minute) },
 			"release":  func() error { return store.Release(ctx, first, 0) },
 		} {
 			if err := write(); !errors.Is(err, pipeline.ErrLeaseLost) {
@@ -173,7 +173,7 @@ func TestIndexingFailuresRetriesAndPauses(t *testing.T) {
 
 		// A failure that can change counts an attempt and waits.
 		task := f.claim(t, store, 1)
-		if err := store.Fail(ctx, task, pipeline.ReasonTimeout, false, time.Hour, true); err != nil {
+		if err := store.Fail(ctx, task, pipeline.ReasonTimeout, false, time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		if row, _ := f.task(t, entry.ID); row.state != "pending" || row.attempts != 1 || row.reason == nil || *row.reason != "timeout" || row.leased {
@@ -200,7 +200,7 @@ func TestIndexingFailuresRetriesAndPauses(t *testing.T) {
 		}
 
 		// A final failure fails the task and the content state.
-		if err := store.Fail(ctx, task, pipeline.ReasonUnsupportedFormat, true, time.Minute, true); err != nil {
+		if err := store.Fail(ctx, task, pipeline.ReasonUnsupportedFormat, true, time.Minute); err != nil {
 			t.Fatal(err)
 		}
 		if row, _ := f.task(t, entry.ID); row.state != "failed" || *row.reason != "unsupported_format" {
@@ -224,7 +224,7 @@ func TestIndexingFailuresRetriesAndPauses(t *testing.T) {
 		if err := store.Begin(ctx, task); !errors.Is(err, pipeline.ErrInactive) {
 			t.Fatalf("begin under a disabled source = %v, want ErrInactive", err)
 		}
-		if err := store.Fail(ctx, task, "made_up", true, 0, true); err == nil {
+		if err := store.Fail(ctx, task, "made_up", true, 0); err == nil {
 			t.Fatal("an unknown reason was recorded")
 		}
 	})

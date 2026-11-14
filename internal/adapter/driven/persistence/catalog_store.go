@@ -89,6 +89,12 @@ func lockCatalogSource(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourc
 // written again, keeps both. It returns the stored entries in the order
 // given.
 func recordCatalogPage(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourceID, runID string, entries []catalog.Entry, changed []string) ([]catalog.Entry, error) {
+	// The state of the organization is locked before its entries, in the
+	// order the switch of an index profile takes.
+	storages, err := lockOrganization(ctx, tx, scope)
+	if err != nil {
+		return nil, err
+	}
 	if len(changed) > 0 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE catalog_entries SET content_revision = content_revision + 1, extraction_state = 'pending', extraction_reason = NULL, extraction_ocr = false
@@ -141,7 +147,7 @@ func recordCatalogPage(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourc
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureTasks(ctx, tx, scope, sourceID, providerIDs); err != nil {
+	if err := ensureTasks(ctx, tx, scope, sourceID, providerIDs, storages); err != nil {
 		return nil, err
 	}
 	byProvider := make(map[string]catalog.Entry, len(stored))

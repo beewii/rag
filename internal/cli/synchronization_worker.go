@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -28,8 +29,13 @@ func synchronizationWorker(ctx context.Context, cfg config.Config, logger *slog.
 		return err
 	}
 	defer pool.Close()
-	_, profiles, err := indexProfiles(ctx, pool, cfg.IndexProfile)
+	target, profiles, err := indexProfiles(ctx, pool, cfg.IndexProfile)
 	if err != nil {
+		return err
+	}
+	// A first catalog page gives a new organization the target, even when
+	// indexing is off.
+	if err := persistence.NewReindexStore(pool).SetTarget(ctx, target.Storage); err != nil {
 		return err
 	}
 	base, err := pgxpool.ParseConfig(cfg.DatabaseURL)
@@ -69,7 +75,9 @@ func (c indexCleaner) Delete(ctx context.Context, scope domain.Scope, entryID st
 		return err
 	}
 	for _, profile := range c.profiles {
-		if err := c.index.Delete(ctx, target, profile, entryID); err != nil {
+		// A profile retired since the worker started has no schema left, so
+		// nothing to delete.
+		if err := c.index.Delete(ctx, target, profile, entryID); err != nil && !errors.Is(err, indexing.ErrStorageUnavailable) {
 			return fmt.Errorf("delete under index profile %s: %w", profile.ID(), err)
 		}
 	}
