@@ -228,7 +228,7 @@ The `RAG_EXTRACTION_*` variables come with #28, the `RAG_OCR_*` ones with
 | No byte of a document on the RAG server | Product owner, after the MVP |
 | A decompression budget for PDF streams, accepted as a known risk by #30 | indecis-ocr maintainers |
 | Further formats: DOC, XLSX, PPTX, ODS, ODP, RTF, HTML, TIFF | The review that adds them |
-| Retry policy of failed documents | Epic 5 review (#33) |
+| Retry policy of failed documents | Settled: [epic 5 review](05-indexing.md#failure-policy) |
 | Handwriting and scripts other than Latin, Greek and Cyrillic | indecis-ocr maintainers |
 
 ## Exit criteria
