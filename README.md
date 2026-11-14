@@ -102,6 +102,17 @@ image is built at the first `make dev` from indecis `v0.10.0` and the
 checked against its SHA-256 (`scripts/indecis`): the build downloads about
 500 MB once.
 
+OCR needs the models of the indecis-ocr release, which RAG does not ship:
+`make ocr-models` downloads them with `gh`, from an account that reads
+`beewii/indecis-ocr`, checks them against the release `SHA256SUMS`, unpacks
+them into `.tmp/indecis-ocr-models`, and sets `RAG_OCR_MODELS` in `.env`
+when it is empty. Without them, a scanned page or an image fails with
+`ocr_unavailable`.
+
+`make dev` reads `.env` again each time it restarts the server and the
+worker, so a change of `.env` applies at once; a variable removed from it
+keeps its earlier value until `make dev` is restarted.
+
 `make setup` and `make dev` create `.env` from `.env.dist` only when it is
 missing. The Go process never reads `.env`; outside Make, inject `RAG_*`
 variables with the shell, orchestrator, or secret manager.
