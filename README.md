@@ -288,6 +288,11 @@ vectors, refused when their dimension is not the profile's. The worker
 checks `RAG_INDEX_PROFILE` and the registered profiles against the
 definitions of the binary at startup, and deletes the index content of a
 removed document under every profile in use.
+Collections and their access, not built yet, follow
+[the epic 6 review](docs/implementation/06-collections-and-access.md): a
+collection holds catalog entries by explicit link, a grant gives it for
+reading to a member or a team of its organization, and one effective access
+service, read on every request, filters every search before ranking.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

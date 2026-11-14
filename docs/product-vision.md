@@ -99,8 +99,16 @@ domain, member, and collection rules on every call.
 
 - A collection is a logical grouping of documents and the unit of access. It is
   distinct from a source and from a technical index.
+- A document enters a collection by an explicit link, and may belong to
+  several; a document in no collection is readable by no member.
 - Access to a collection is granted to members and teams within their
-  organization.
+  organization. A grant carries one right, read, and opens nothing to
+  identity-provider groups or to the whole organization. Managing
+  collections is an organization permission that opens no content. See the
+  [epic 6 review](implementation/06-collections-and-access.md).
+- Effective access is resolved on every request by one core service, so a
+  revoked grant or a suspension takes effect on the next request without
+  reindexing.
 - Every search, content retrieval, and API or MCP response enforces tenant
   isolation and effective access.
 - In the MVP, collection access lists are the business access control.
@@ -189,7 +197,8 @@ DOCX and ODT. See the [epic 4 review](implementation/04-extraction.md).
   [epic 1 review](implementation/01-indexing-foundation.md) and the
   [epic 5 review](implementation/05-indexing.md#index-storage-per-profile).
 - Teams grant no access by themselves. A collection grant that names a team is
-  what opens access to its members.
+  what opens access to its members. Removing a membership or a team removes
+  the grants that name it.
 - Product resources take part in the [resource lifecycle](resource-lifecycle.md):
   write barrier, export coverage, and transactional purge.
 - New product behavior follows [Add a vertical slice](adding-a-vertical-slice.md)

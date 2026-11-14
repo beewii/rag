@@ -178,7 +178,10 @@ RAG processes documents it does not own. See
       metadata endpoints are always refused, loopback in production, and
       private networks unless listed.
 - [ ] Cross-tenant and cross-collection leakage through search results, the
-      API, and MCP has explicit tests.
+      API, and MCP has explicit tests. Collection grants are organization
+      personal data, removed with their subject; the index filters by the
+      readable entries before ranking. See the
+      [epic 6 review](implementation/06-collections-and-access.md#personal-data).
 
 ## Retention and deletion
 
