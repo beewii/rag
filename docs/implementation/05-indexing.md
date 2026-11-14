@@ -95,8 +95,9 @@ collection (epic 6), and no quality tuning (epic 10).
 - The index port takes the profile with the scope. The adapter keeps one
   pool per tenant and profile in use, two connections at most as in epic 1,
   so a tenant being reindexed holds two pools. Its organization boundary,
-  write barrier and document lock are unchanged; a delete applies to every
-  profile schema of the tenant.
+  write barrier and document lock are unchanged. A delete names its
+  profile; the removal of a document from the catalog deletes it under
+  every profile schema of the tenant.
 - The tenant and organization purges cover every profile schema of their
   scope.
 
@@ -114,11 +115,13 @@ collection (epic 6), and no quality tuning (epic 10).
   organization serves it in one transaction, and the tasks of the old
   profile are deleted. Search therefore reads exactly one profile before,
   during and after the switch.
-- A build task that failed for a reason that can change, a connector class,
-  an extraction `timeout` or `embedding_refused`, is not final for the
-  switch: it is queued again after `RAG_INDEXING_MAX_BACKOFF`, so an outage
-  of a source during a build delays the switch instead of dropping its
-  documents. A build task failed for a permanent reason is final: that
+- A build task that failed with a connector class is not final for the
+  switch: it is queued again after `RAG_INDEXING_MAX_BACKOFF` until its
+  source answers or is disabled, so an outage of a source during a build
+  delays the switch instead of dropping its documents. A build task that
+  failed with an extraction `timeout` or `embedding_refused`, which often
+  repeat, is queued again the same way at most `RAG_INDEXING_MAX_ATTEMPTS`
+  times, then is final. A build task failed for a permanent reason is final: that
   document leaves search at the switch, as it would on a new revision, and
   the Indexing screen lists it as failed with its reason. The build progress
   shows these failures before the switch. The tasks of a disabled source do
@@ -154,7 +157,9 @@ paragraphs extraction returns. The rules of the first profile:
 - A CSV record, a code block or an OCR page is a paragraph like any other.
 - A passage also holds at most 1,800 bytes, heading path included; the
   heading path keeps the nearest headings within 200 bytes. A passage over
-  either bound is cut as a long paragraph is. On French or English prose
+  either bound is cut as a long paragraph is; a piece still over 1,800
+  bytes, such as one long token, is cut at the last character boundary
+  within the bound. On French or English prose
   that is about 450 tokens, under the 512 the model reads. Text that turns
   into more tokens per byte, such as numbers, symbols or some code, can pass
   512 tokens: indecis-serve then embeds its first 512 tokens, and the stored
@@ -167,9 +172,10 @@ paragraphs extraction returns. The rules of the first profile:
   embedded text.
 - The identifier of a passage is its position in the document followed by
   its first page, such as `12-p3`, so a result can name its page.
-- A document with no text, such as a blank scan, has no passage: it goes
-  through the delete of the index port, which removes its earlier passages,
-  and it is indexed with none. A document that would
+- A document with no text, such as a blank scan, has no passage: its task
+  deletes the document under its own profile only, which removes the
+  passages it had there, and it is indexed with none. The passages of the
+  other profile are untouched, since its pipeline may yield text. A document that would
   yield more than `RAG_INDEXING_MAX_PASSAGES` passages fails with
   `too_many_passages`.
 
@@ -361,14 +367,17 @@ and the `RAG_INDEXING_*` ones with #36.
   reason and retried within the limits (#36, #38).
 - Chunking tests cover an empty text, a page with only a heading, a
   paragraph over 300 words, a passage under 300 words but over 1,800 bytes,
-  and a paginated OCR document; no passage passes either bound (#36).
+  a single token over 1,800 bytes, and a paginated OCR document; no passage passes either bound (#36).
 - Tests interrupt the pipeline and resume it without duplicate passages, run
   it twice on an unchanged document and count no second embedding call, and
   prove that a stale worker writes nothing and that a removed document keeps
   no passage (#36).
 - A profile change reindexes without any source change; search reads one
-  profile before, during and after the switch; a build task failed for a
-  reason that can change holds the switch; a build is resumed and
+  profile before, during and after the switch; an empty extraction under
+  the building profile, followed by a cancel, leaves the serving passages in
+  place; a build task failed with a connector class holds the switch, and
+  one that keeps failing with `timeout` or `embedding_refused` becomes final
+  after its attempts; a build is resumed and
   cancelled; retiring a profile is refused while it is in use (#37).
 - The Indexing screen covers its states, an empty organization and a build
   in progress, in the full document and the HTMX fragment (#38).
