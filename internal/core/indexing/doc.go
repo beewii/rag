@@ -19,7 +19,15 @@
 // named with its exact dimension by domain.EmbeddingModel. A vector of
 // another dimension is an error, never truncated. Its failures come in three
 // classes: a batch refused for its content fails the document, while an
-// unavailable or a misconfigured service never does. Indexing profiles join
-// this context with #35; until the pipeline of #36 uses the embedder, the
-// index is full-text only. See docs/implementation/05-indexing.md.
+// unavailable or a misconfigured service never does.
+//
+// An indexing profile, domain.Profile, fixes the extraction version, the
+// chunking, the embedding model with its dimension, and the options of the
+// index. Profiles are defined here, never changed in place, and registered
+// by a migration under a storage number. Every index operation names its
+// profile, each profile has its own storage, and a passage carries its
+// vector, refused before any write when its dimension is not the profile's,
+// so a search never mixes vectors of two profiles. Search stays lexical
+// until the vector leg of epics 7 and 8. See
+// docs/implementation/05-indexing.md.
 package indexing

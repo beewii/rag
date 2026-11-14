@@ -37,7 +37,10 @@
 // since it goes in a header, requires the URL; EmbeddingTimeout, 60 seconds,
 // from 1 second to 10 minutes; EmbeddingBatchSize, 32, from 1 to 2048;
 // EmbeddingConcurrency, 2, from 1 to 64. Neither the URL nor the key is ever
-// quoted in an error.
+// quoted in an error. IndexProfile, bekko-a25m-384-v1 by default, is checked
+// here for its syntax only, a name followed by -v and a version; the CLI
+// checks it against the profiles the code defines and the migrations
+// registered, so this package keeps its single core dependency.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate

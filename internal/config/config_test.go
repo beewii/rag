@@ -836,3 +836,23 @@ func TestEmbeddingURLNeedsHTTPSInProduction(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexProfileSetting(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil || cfg.IndexProfile != "bekko-a25m-384-v1" {
+		t.Fatalf("default index profile = %q, %v", cfg.IndexProfile, err)
+	}
+	t.Setenv(Prefix+"INDEX_PROFILE", "granite-768-v12")
+	if cfg, err := Load(); err != nil || cfg.IndexProfile != "granite-768-v12" {
+		t.Fatalf("explicit index profile = %q, %v", cfg.IndexProfile, err)
+	}
+	for _, value := range []string{"bekko-a25m-384", "bekko-a25m-384-v0", "Bekko-v1", "bekko v1", "-v1", "bekko-a25m-384-v1\n"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv(Prefix+"INDEX_PROFILE", value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "index profile") {
+				t.Fatalf("Load() error = %v, want an index profile error", err)
+			}
+		})
+	}
+}

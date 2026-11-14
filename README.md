@@ -181,7 +181,7 @@ internal/adapter/driven/persistence/          pgx stores, tenant transactions, e
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
-internal/adapter/driven/amoxtli/              full-text index on amoxtli, one schema and pool per tenant
+internal/adapter/driven/amoxtli/              passage index on amoxtli, one schema and pool per tenant and profile
 internal/adapter/driven/netguard/             network policy and guarded dialer of source connectors
 internal/adapter/driven/s3/                   S3-compatible object storage connector
 internal/adapter/driven/smb/                  SMB file share connector
@@ -244,7 +244,13 @@ port of `internal/core/indexing`, which turns texts into the vectors of a
 model of an exact dimension, and `internal/adapter/driven/indecisserve`,
 which implements it over the OpenAI-compatible API of indecis-serve, with
 batching, a shared concurrency bound, and retries of the failures that can
-clear on their own; the pipeline of #36 will compose it.
+clear on their own; the pipeline of #36 will compose it. Indexing profiles
+are defined in `internal/core/indexing/domain` and registered by migration
+`000029`: every index operation names its profile, and passages carry their
+vectors, refused when their dimension is not the profile's. The worker
+checks `RAG_INDEX_PROFILE` and the registered profiles against the
+definitions of the binary at startup, and deletes the index content of a
+removed document under every profile in use.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -487,6 +493,14 @@ and the outcome of its last extraction, never extracted text; rolling back
 drops the outcomes. See
 [the extraction outcome](docs/implementation/04-extraction.md#extraction-outcome).
 
+Migration `000029` registers the indexing profiles in `index_profiles` and
+gives each tenant one index schema per profile, `idx_<tenant>_p<n>`, in
+place of the profile-less schema of `000021`, which it drops only when it
+holds no passage and aborts otherwise. Stop every server and worker before
+it runs: older binaries look for the profile-less schema. Each tenant and
+profile in use opens its own pool of two connections at most. See
+[index storage per profile](docs/implementation/05-indexing.md#index-storage-per-profile).
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -548,6 +562,7 @@ Important variables:
 | `RAG_EMBEDDING_TIMEOUT` | `60s`; 1 second to 10 minutes for one request |
 | `RAG_EMBEDDING_BATCH_SIZE` | `32`; 1 to 2048 texts in one request |
 | `RAG_EMBEDDING_CONCURRENCY` | `2`; 1 to 64 requests one worker sends at once |
+| `RAG_INDEX_PROFILE` | `bekko-a25m-384-v1`; a profile the binary defines and the migrations registered, not retired |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |

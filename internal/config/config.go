@@ -121,6 +121,9 @@ type Config struct {
 	EmbeddingTimeout     time.Duration `env:"EMBEDDING_TIMEOUT" envDefault:"60s"`
 	EmbeddingBatchSize   int           `env:"EMBEDDING_BATCH_SIZE" envDefault:"32"`
 	EmbeddingConcurrency int           `env:"EMBEDDING_CONCURRENCY" envDefault:"2"`
+	// IndexProfile is the target indexing profile. The worker checks it
+	// against the profiles the code defines and the migrations registered.
+	IndexProfile string `env:"INDEX_PROFILE" envDefault:"bekko-a25m-384-v1"`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -492,6 +495,9 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("OCR concurrency must be between 1 and the extraction concurrency"))
 	}
 	errs = append(errs, c.validateEmbedding()...)
+	if !indexProfilePattern.MatchString(c.IndexProfile) {
+		errs = append(errs, errors.New("index profile must be a profile name followed by -v and its version"))
+	}
 
 	if c.ProvisioningRateLimitPerURI <= 0 {
 		errs = append(errs, errors.New("provisioning per-URI rate limit must be positive"))
@@ -601,6 +607,10 @@ func validateDatabaseURL(name, value string, environment Environment) (*url.URL,
 	}
 	return parsed, nil
 }
+
+// indexProfilePattern is the syntax of a profile identifier, as migration
+// 000029 checks it.
+var indexProfilePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}-v[1-9][0-9]{0,5}$`)
 
 // EmbeddingEnabled reports whether an embedding endpoint is configured.
 func (c Config) EmbeddingEnabled() bool {
