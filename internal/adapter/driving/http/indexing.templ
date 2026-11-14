@@ -1,0 +1,154 @@
+package httpadapter
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/alert"
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/table"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+	"github.com/beewii/rag/internal/core/indexing/reindex"
+)
+
+templ indexingPage(state indexingState) {
+	@layout(t(ctx, "indexing.title")) {
+		@indexingMain(state)
+	}
+}
+
+// indexingMain shows the progress in a region announced politely as it
+// changes, which holds no control, so a refresh never moves the focus. While
+// work runs it is refreshed in place, and the server stops the refresh once
+// the work is done.
+templ indexingMain(state indexingState) {
+	<title>{ t(ctx, "indexing.title") }</title>
+	@appshell.Shell(state.Shell) {
+		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "indexing.title") }</h1>
+		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "indexing.intro") }</p>
+		if state.Requested != "" {
+			@syncNotice("indexing." + state.Requested + ".requested")
+		}
+		if state.Restarted {
+			@syncNotice("sync.page_restarted")
+		}
+		if state.Snapshot.Empty() {
+			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "indexing.empty") }</p>
+		} else {
+			<section class="mt-6" aria-labelledby="indexing-progress-heading">
+				<h2 id="indexing-progress-heading" class="text-lg font-semibold">{ t(ctx, "indexing.progress.title") }</h2>
+				if state.Snapshot.Busy() {
+					<div id="indexing-progress" class="mt-3" role="status" aria-live="polite" aria-atomic="false" hx-get={ state.Path() + "/progress" } hx-trigger="every 5s" hx-swap="innerHTML">
+						@indexingProgressRegion(state)
+					</div>
+				} else {
+					<div id="indexing-progress" class="mt-3" role="status" aria-live="polite" aria-atomic="false">
+						@indexingProgressRegion(state)
+					</div>
+				}
+			</section>
+			<div class="mt-6 flex flex-wrap gap-3">
+				if state.Snapshot.Serving.Failed+state.Snapshot.Building.Failed > 0 {
+					@button.Button(button.Props{Href: state.Path() + "/retry", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.retry.action") } }
+				}
+				@button.Button(button.Props{Href: state.Path() + "/reindex", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.reindex.action") } }
+			</div>
+			<section class="mt-8" aria-labelledby="indexing-failures-heading">
+				<h2 id="indexing-failures-heading" class="text-lg font-semibold">{ t(ctx, "indexing.failures.title") }</h2>
+				if len(state.Page.Failures) == 0 {
+					<p class="mt-3 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "indexing.failures.empty") }</p>
+				} else {
+					<div class="mt-3 border border-border bg-card">
+						@table.Table() {
+							@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "indexing.failures.caption") } }
+							@table.Header() {
+								@table.Row() {
+									@table.Head() { { t(ctx, "indexing.failures.document") } }
+									@table.Head() { { t(ctx, "indexing.failures.profile") } }
+									@table.Head() { { t(ctx, "indexing.failures.reason") } }
+								}
+							}
+							@table.Body() {
+								for _, failure := range state.Page.Failures {
+									@table.Row() {
+										@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
+											<span class="block font-medium">{ failure.Name }</span>
+											<span class="block font-mono text-xs text-muted-foreground">{ failure.Path }</span>
+										}
+										@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+											@indexingProfileName(state.ProfileName(failure.Storage), failure.Storage == state.Snapshot.State.Building && failure.Storage != state.Snapshot.State.Serving)
+										}
+										@table.Cell(table.CellProps{Class: "min-w-40 whitespace-normal"}) { { t(ctx, "indexing.reason."+failure.Reason) } }
+									}
+								}
+							}
+						}
+					</div>
+				}
+				@syncPager(state.Paged, state.Path(), state.Path()+"?after="+state.Page.Next, state.Page.Next != "")
+			</section>
+		}
+	}
+}
+
+// indexingProgressRegion is the content of the live region: the totals of
+// the served profile and the progress of a profile being built. The counts
+// are the current work of each profile, not a fixed run.
+templ indexingProgressRegion(state indexingState) {
+	@indexingProfileCounts("indexing.progress.serving", state.Snapshot.ServingProfile, state.Snapshot.Serving)
+	if state.Snapshot.State.Building != 0 {
+		<div class="mt-4">
+			@indexingProfileCounts("indexing.progress.building", state.Snapshot.BuildingProfile, state.Snapshot.Building)
+			<p class="mt-2 text-sm text-muted-foreground">{ t(ctx, "indexing.progress.building_help") }</p>
+		</div>
+	}
+}
+
+templ indexingProfileCounts(labelKey, profile string, counts reindex.Counts) {
+	<h3 class="text-sm font-medium">
+		{ t(ctx, labelKey) }
+		<span class="font-mono text-muted-foreground">
+			@indexingProfileName(profile, false)
+		</span>
+	</h3>
+	<dl class="mt-2 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+		@runCounter("indexing.state.pending", int64(counts.Pending))
+		@runCounter("indexing.state.indexing", int64(counts.Indexing))
+		@runCounter("indexing.state.indexed", int64(counts.Indexed))
+		@runCounter("indexing.state.failed", int64(counts.Failed))
+	</dl>
+}
+
+// indexingProfileName writes a profile identifier, or says that the binary
+// does not know it.
+templ indexingProfileName(profile string, building bool) {
+	if profile == "" {
+		{ t(ctx, "indexing.profile.unknown") }
+	} else {
+		{ profile }
+	}
+	if building {
+		<span class="ml-1 text-xs text-muted-foreground">{ t(ctx, "indexing.profile.building") }</span>
+	}
+}
+
+templ indexingConfirmationPage(state indexingConfirmationState) {
+	@layout(t(ctx, "indexing."+state.Action+".title")) {
+		@indexingConfirmationMain(state)
+	}
+}
+
+templ indexingConfirmationMain(state indexingConfirmationState) {
+	<title>{ t(ctx, "indexing."+state.Action+".title") }</title>
+	@appshell.Shell(state.Shell) {
+		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "indexing."+state.Action+".title") }</h1>
+		<p class="mt-4 max-w-2xl text-sm leading-6">{ t(ctx, "indexing."+state.Action+".message") }</p>
+		if state.Error != "" {
+			@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Class: "mt-6"}) {
+				@alert.Description() { { t(ctx, state.Error) } }
+			}
+		}
+		<form method="post" action={ templ.SafeURL(state.Path() + "/" + state.Action) } hx-boost="false" class="mt-6 flex flex-wrap gap-3">
+			<input type="hidden" name="confirm" value="yes"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "indexing."+state.Action+".confirm") } }
+			@button.Button(button.Props{Href: state.Path(), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.cancel") } }
+		</form>
+	}
+}

@@ -44,7 +44,9 @@
 // RAG_INDEX_PROFILE.
 // serve composes the sources use cases: the S3 and SMB connectors over the
 // network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
-// a key is configured, and the source store, before any listener starts.
+// a key is configured, and the source store, before any listener starts. It
+// composes the console of the Indexing screen from the task store alone: the
+// web process opens no index.
 // source-credentials rotate builds the credential keyring from the RAG_*
 // keys and re-encrypts every source credential under the current one through
 // the owner connection, one credential per transaction. It prints counts

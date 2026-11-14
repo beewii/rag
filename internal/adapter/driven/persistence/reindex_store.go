@@ -300,6 +300,95 @@ func (s *ReindexStore) Reindex(ctx context.Context, scope indexing.Scope, source
 	})
 }
 
+var _ reindex.ConsoleStore = (*ReindexStore)(nil)
+
+// Failures reads the failed tasks of the served and the built profile with
+// the name and the path of their entries, under the tenant, which the
+// catalog needs. The queue has no row-level security: its rows are scoped by
+// the tenant and the organization the query names.
+func (s *ReindexStore) Failures(ctx context.Context, scope indexing.Scope, request reindex.FailureRequest) (reindex.FailurePage, error) {
+	var page reindex.FailurePage
+	err := withTenantReadOnly(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+		if request.After != "" {
+			var failed bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM indexing_tasks WHERE tenant_id = $1 AND organization_id = $2 AND entry_id = $3 AND state = 'failed')`,
+				scope.TenantID(), scope.OrganizationID(), request.After).Scan(&failed); err != nil {
+				return err
+			}
+			if !failed {
+				return reindex.ErrStaleCursor
+			}
+		}
+		rows, err := tx.Query(ctx, `
+			WITH profiles AS (
+				SELECT COALESCE((SELECT serving_storage FROM organization_index_profiles WHERE tenant_id = $1 AND organization_id = $2),
+					(SELECT storage_number FROM index_target)) AS serving,
+					(SELECT building_storage FROM organization_index_profiles WHERE tenant_id = $1 AND organization_id = $2) AS building)
+			SELECT e.id::text, e.source_id::text, e.name, e.path, t.storage_number, t.reason
+			FROM indexing_tasks t
+			JOIN catalog_entries e ON e.tenant_id = t.tenant_id AND e.organization_id = t.organization_id AND e.id = t.entry_id
+			CROSS JOIN profiles p
+			WHERE t.tenant_id = $1 AND t.organization_id = $2 AND t.state = 'failed'
+			  AND (t.storage_number = p.serving OR t.storage_number = p.building)
+			  AND ($3 = '' OR (e.path, e.id) > (SELECT a.path, a.id FROM catalog_entries a WHERE a.tenant_id = $1 AND a.organization_id = $2 AND a.id::text = $3))
+			ORDER BY e.path, e.id, t.storage_number
+			LIMIT $4`, scope.TenantID(), scope.OrganizationID(), request.After, request.Limit+1)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var failure reindex.Failure
+			if err := rows.Scan(&failure.EntryID, &failure.SourceID, &failure.Name, &failure.Path, &failure.Storage, &failure.Reason); err != nil {
+				return err
+			}
+			page.Failures = append(page.Failures, failure)
+		}
+		return rows.Err()
+	})
+	if errors.Is(err, reindex.ErrStaleCursor) {
+		return reindex.FailurePage{}, err
+	}
+	if err != nil {
+		return reindex.FailurePage{}, fmt.Errorf("list indexing failures: %w", err)
+	}
+	if len(page.Failures) > request.Limit {
+		extra := page.Failures[request.Limit]
+		kept := page.Failures[:request.Limit]
+		// A document failed under both profiles has two rows, which a page
+		// never splits: the cursor moves past the whole document.
+		cut := len(kept)
+		for cut > 0 && kept[cut-1].EntryID == extra.EntryID {
+			cut--
+		}
+		if cut > 0 {
+			kept = kept[:cut]
+		}
+		page.Failures = kept
+		page.Next = kept[len(kept)-1].EntryID
+	}
+	return page, nil
+}
+
+// Retry goes through the state lock, as a switch or a cancel does, and makes
+// pending again only the failed tasks of the profiles read under it; it
+// queues no entry. An organization without a state has no task to retry.
+func (s *ReindexStore) Retry(ctx context.Context, scope indexing.Scope) error {
+	err := s.write(ctx, scope, "retry indexing failures", func(tx pgx.Tx, state *reindex.State) error {
+		_, err := tx.Exec(ctx, `
+			UPDATE indexing_tasks SET state = 'pending', reason = NULL, attempts = 0, passages = NULL, due_at = now(), priority = 1,
+				lease_token = NULL, lease_expires_at = NULL, updated_at = now()
+			WHERE tenant_id = $1 AND organization_id = $2 AND storage_number IN ($3, $4) AND state = 'failed'`,
+			scope.TenantID(), scope.OrganizationID(), state.Serving, state.Building)
+		return err
+	})
+	if errors.Is(err, reindex.ErrUnknownProfile) {
+		return nil
+	}
+	return err
+}
+
 // lockOrganization gives the organization of a catalog page its state, the
 // target profile for a first page, and locks it FOR SHARE, so that a page
 // never misses the build a reindex starts beside it. It returns the

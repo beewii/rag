@@ -69,6 +69,16 @@
 // The Catalog screen gives each document its extraction outcome in words:
 // the state, the reason of an unsupported or failed one, and an OCR badge
 // whose meaning a screen reader announces in full; it offers no retry.
+// When Options.Indexing is set too, /o/{organizationSlug}/indexing is the
+// Indexing screen, under the same permission and in the Knowledge
+// navigation: the totals of the served profile, the progress of a profile
+// being built, the failed documents with their classified reason, paged by
+// path, and two actions, retry the failed documents and reindex the
+// organization, each through a confirmation page that works without
+// JavaScript. While work runs, the progress region, role status and polite,
+// with no control inside, is refreshed in place every five seconds from
+// /indexing/progress, which answers 286 to stop the refresh once the work is
+// done; the focus never moves.
 //
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from

@@ -187,7 +187,7 @@ func TestLocaleSwitchReturnsToTheCurrentPage(t *testing.T) {
 }
 
 // A key ending with a dot is a prefix completed at runtime and is skipped.
-var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in|sources|sync)\.[a-z0-9_.]*[a-z0-9_])"`)
+var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in|sources|sync|indexing)\.[a-z0-9_.]*[a-z0-9_])"`)
 
 // TestMessageKeysExistInTheSourceCatalog keeps literal keys in sync with
 // locales/en.json. Keys built at runtime use the status., role. and
@@ -228,7 +228,7 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	// locale. keys belong to the selector and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason.", "indexing.reason.", "indexing.retry.", "indexing.reindex."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {
