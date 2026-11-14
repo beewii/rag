@@ -395,3 +395,49 @@ func TestReindexFailuresAndRetryStayInTheirOrganization(t *testing.T) {
 		}
 	})
 }
+
+// A document failed under both profiles fills a page of one with both of
+// its rows: the cursor moves past the whole document.
+func TestReindexFailuresKeepADocumentOnOnePage(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store, tasks := NewReindexStore(f.app), NewIndexingStore(f.app)
+		source := f.source(t, f.a1, f.actorA, "Both")
+		f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"), catalogEntry("b.pdf"))
+		f.registerSecondProfile(t)
+		scope := indexingScope(t, f.a1)
+		if err := store.Start(ctx, scope, 2); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			task, err := tasks.Claim(ctx, []int{1, 2}, time.Minute, 10)
+			if errors.Is(err, pipeline.ErrNothingDue) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tasks.Fail(ctx, task, pipeline.ReasonCorrupted, true, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var seen []string
+		after := ""
+		for range 4 {
+			page, err := store.Failures(ctx, scope, reindex.FailureRequest{After: after, Limit: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, failure := range page.Failures {
+				seen = append(seen, failure.Path)
+			}
+			if page.Next == "" {
+				break
+			}
+			after = page.Next
+		}
+		if strings.Join(seen, ",") != "a.pdf,a.pdf,b.pdf,b.pdf" {
+			t.Fatalf("pages listed %v, want both rows of each document", seen)
+		}
+	})
+}

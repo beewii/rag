@@ -301,3 +301,30 @@ func TestIndexingRuntimeKeysExist(test *testing.T) {
 		}
 	}
 }
+
+// A refresh carries what the screen offers along with the progress, out of
+// the live region, for the page shown.
+func TestIndexingRefreshKeepsTheActionsAndFailuresCurrent(t *testing.T) {
+	indexing := newFakeIndexing()
+	indexing.next = httpEntryID
+	handler := newIndexingTestHandler(tenantdomain.OrganizationRoleAdmin, indexing)
+	paged := getSource(t, handler, "/o/main/indexing?after="+httpFailedEntry, false).Body.String()
+	assertContains(t, "a later page", paged, `hx-get="/o/main/indexing/progress?after=`+httpFailedEntry+`"`)
+	refresh := getSource(t, handler, "/o/main/indexing/progress?after="+httpFailedEntry, true).Body.String()
+	assertContains(t, "the refresh", refresh, `id="indexing-actions"`, `id="indexing-failures"`, `hx-swap-oob="true"`, `id="indexing-retry"`, `id="indexing-reindex"`,
+		"scan.tiff", "This format is not supported.", "First page")
+	if got := indexing.requests[len(indexing.requests)-1].After; got != httpFailedEntry {
+		t.Fatalf("the refresh read the page after %q, want the page shown", got)
+	}
+	if strings.Count(refresh, `hx-swap-oob="true"`) != 2 {
+		t.Fatal("the refresh swaps something else than the actions and the failures out of band")
+	}
+	// The refresh that ends the work shows its failures and the retry, so
+	// the screen never stops on a stale list.
+	indexing.snapshot.Serving.Pending, indexing.snapshot.Serving.Indexing = 0, 0
+	done := getSource(t, handler, "/o/main/indexing/progress", true)
+	if done.Code != 286 {
+		t.Fatalf("final refresh status = %d", done.Code)
+	}
+	assertContains(t, "the final refresh", done.Body.String(), `id="indexing-retry"`, "scan.tiff")
+}

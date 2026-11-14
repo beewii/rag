@@ -312,7 +312,13 @@ func (s *ReindexStore) Failures(ctx context.Context, scope indexing.Scope, reque
 		if request.After != "" {
 			var failed bool
 			if err := tx.QueryRow(ctx, `
-				SELECT EXISTS (SELECT 1 FROM indexing_tasks WHERE tenant_id = $1 AND organization_id = $2 AND entry_id = $3 AND state = 'failed')`,
+				SELECT EXISTS (
+					SELECT 1 FROM indexing_tasks t
+					WHERE t.tenant_id = $1 AND t.organization_id = $2 AND t.entry_id = $3 AND t.state = 'failed'
+					  AND t.storage_number IN (
+						COALESCE((SELECT serving_storage FROM organization_index_profiles WHERE tenant_id = $1 AND organization_id = $2),
+							(SELECT storage_number FROM index_target)),
+						(SELECT building_storage FROM organization_index_profiles WHERE tenant_id = $1 AND organization_id = $2)))`,
 				scope.TenantID(), scope.OrganizationID(), request.After).Scan(&failed); err != nil {
 				return err
 			}
@@ -364,6 +370,10 @@ func (s *ReindexStore) Failures(ctx context.Context, scope indexing.Scope, reque
 		}
 		if cut > 0 {
 			kept = kept[:cut]
+		} else {
+			// The page holds that one document: it takes all its rows, two at
+			// most.
+			kept = page.Failures[:request.Limit+1]
 		}
 		page.Failures = kept
 		page.Next = kept[len(kept)-1].EntryID

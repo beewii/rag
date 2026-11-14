@@ -61,50 +61,60 @@ func (h *handler) indexingFailure(w http.ResponseWriter, r *http.Request, operat
 }
 
 func (h *handler) indexing(w http.ResponseWriter, r *http.Request) {
-	ctx, scope := r.Context(), indexingScope(r)
+	ctx := r.Context()
 	access := organizationAccessFromRequest(r)
-	state := indexingState{Organization: access.Organization, Requested: r.URL.Query().Get("requested")}
-	if state.Requested != "" && state.Requested != indexingRetry && state.Requested != indexingReindex {
+	state, ok := h.indexingRead(w, r)
+	if !ok {
+		return
+	}
+	state.Requested = r.URL.Query().Get("requested")
+	if state.Requested != indexingRetry && state.Requested != indexingReindex {
 		state.Requested = ""
 	}
+	state.Shell = h.organizationShell(r, access, sectionIndexing, appshell.Crumb{Label: t(ctx, "indexing.title")})
+	h.renderPageOrFragment(w, r, http.StatusOK, indexingPage(state), indexingMain(state))
+}
+
+// indexingRead reads the progress and the page of failures the request
+// names by its cursor. A cursor whose document is no longer a failure
+// starts again from the first page rather than skip failures.
+func (h *handler) indexingRead(w http.ResponseWriter, r *http.Request) (indexingState, bool) {
+	ctx, scope := r.Context(), indexingScope(r)
+	state := indexingState{Organization: organizationAccessFromRequest(r).Organization, Profiles: h.indexConsole.Profile}
 	snapshot, err := h.indexConsole.Snapshot(ctx, scope)
 	if err != nil {
 		h.indexingFailure(w, r, "read indexing progress", err)
-		return
+		return indexingState{}, false
 	}
 	request := reindex.FailureRequest{After: r.URL.Query().Get("after"), Limit: failurePageLength}
 	page, err := h.indexConsole.Failures(ctx, scope, request)
 	if errors.Is(err, reindex.ErrStaleCursor) {
-		// The document the page started after is no longer a failure: show
-		// the first page rather than skip failures.
 		request.After, state.Restarted = "", true
 		page, err = h.indexConsole.Failures(ctx, scope, request)
 	}
 	if err != nil {
 		h.indexingFailure(w, r, "list indexing failures", err)
-		return
+		return indexingState{}, false
 	}
-	state.Snapshot, state.Page, state.Paged = snapshot, page, request.After != ""
-	state.Profiles = h.indexConsole.Profile
-	state.Shell = h.organizationShell(r, access, sectionIndexing, appshell.Crumb{Label: t(ctx, "indexing.title")})
-	h.renderPageOrFragment(w, r, http.StatusOK, indexingPage(state), indexingMain(state))
+	state.Snapshot, state.Page, state.After, state.Paged = snapshot, page, request.After, request.After != ""
+	return state, true
 }
 
-// indexingProgress renders the progress region only: the screen polls it
-// while work runs, and swaps it inside its live region.
+// indexingProgress answers the refresh of the screen: the progress for its
+// live region, and the actions and the failures of the page shown, out of
+// band, so that what the screen offers follows the work.
 func (h *handler) indexingProgress(w http.ResponseWriter, r *http.Request) {
-	snapshot, err := h.indexConsole.Snapshot(r.Context(), indexingScope(r))
-	if err != nil {
-		h.indexingFailure(w, r, "read indexing progress", err)
+	state, ok := h.indexingRead(w, r)
+	if !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if !snapshot.Busy() {
+	if !state.Snapshot.Busy() {
 		// 286 tells htmx to stop refreshing: the work is done.
 		w.WriteHeader(286)
 	}
-	if err := indexingProgressRegion(indexingState{Organization: organizationAccessFromRequest(r).Organization, Snapshot: snapshot}).Render(r.Context(), w); err != nil {
+	if err := indexingRefresh(state).Render(r.Context(), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render indexing progress", "error", err)
 	}
 }
@@ -160,13 +170,23 @@ type indexingState struct {
 	Page         reindex.FailurePage
 	// Profiles names a storage number with its profile identifier.
 	Profiles func(int) string
-	// Paged is a page after the first; Restarted a cursor that was gone.
+	// After is the cursor of the page shown; Paged is a page after the
+	// first; Restarted a cursor that was gone.
+	After            string
 	Paged, Restarted bool
 	// Requested names the action just requested, to confirm it.
 	Requested string
 }
 
 func (s indexingState) Path() string { return indexingPath(s.Organization) }
+
+// ProgressPath refreshes the screen with the page it shows.
+func (s indexingState) ProgressPath() string {
+	if s.After == "" {
+		return s.Path() + "/progress"
+	}
+	return s.Path() + "/progress?after=" + s.After
+}
 
 func (s indexingState) ProfileName(storage int) string {
 	if s.Profiles == nil {

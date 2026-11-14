@@ -35,7 +35,7 @@ templ indexingMain(state indexingState) {
 			<section class="mt-6" aria-labelledby="indexing-progress-heading">
 				<h2 id="indexing-progress-heading" class="text-lg font-semibold">{ t(ctx, "indexing.progress.title") }</h2>
 				if state.Snapshot.Busy() {
-					<div id="indexing-progress" class="mt-3" role="status" aria-live="polite" aria-atomic="false" hx-get={ state.Path() + "/progress" } hx-trigger="every 5s" hx-swap="innerHTML">
+					<div id="indexing-progress" class="mt-3" role="status" aria-live="polite" aria-atomic="false" hx-get={ state.ProgressPath() } hx-trigger="every 5s" hx-swap="innerHTML">
 						@indexingProgressRegion(state)
 					</div>
 				} else {
@@ -44,48 +44,83 @@ templ indexingMain(state indexingState) {
 					</div>
 				}
 			</section>
-			<div class="mt-6 flex flex-wrap gap-3">
-				if state.Snapshot.Serving.Failed+state.Snapshot.Building.Failed > 0 {
-					@button.Button(button.Props{Href: state.Path() + "/retry", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.retry.action") } }
-				}
-				@button.Button(button.Props{Href: state.Path() + "/reindex", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.reindex.action") } }
-			</div>
-			<section class="mt-8" aria-labelledby="indexing-failures-heading">
-				<h2 id="indexing-failures-heading" class="text-lg font-semibold">{ t(ctx, "indexing.failures.title") }</h2>
-				if len(state.Page.Failures) == 0 {
-					<p class="mt-3 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "indexing.failures.empty") }</p>
-				} else {
-					<div class="mt-3 border border-border bg-card">
-						@table.Table() {
-							@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "indexing.failures.caption") } }
-							@table.Header() {
-								@table.Row() {
-									@table.Head() { { t(ctx, "indexing.failures.document") } }
-									@table.Head() { { t(ctx, "indexing.failures.profile") } }
-									@table.Head() { { t(ctx, "indexing.failures.reason") } }
-								}
-							}
-							@table.Body() {
-								for _, failure := range state.Page.Failures {
-									@table.Row() {
-										@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
-											<span class="block font-medium">{ failure.Name }</span>
-											<span class="block font-mono text-xs text-muted-foreground">{ failure.Path }</span>
-										}
-										@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
-											@indexingProfileName(state.ProfileName(failure.Storage), failure.Storage == state.Snapshot.State.Building && failure.Storage != state.Snapshot.State.Serving)
-										}
-										@table.Cell(table.CellProps{Class: "min-w-40 whitespace-normal"}) { { t(ctx, "indexing.reason."+failure.Reason) } }
-									}
-								}
-							}
-						}
-					</div>
-				}
-				@syncPager(state.Paged, state.Path(), state.Path()+"?after="+state.Page.Next, state.Page.Next != "")
-			</section>
+			@indexingActions(state, false)
+			@indexingFailures(state, false)
 		}
 	}
+}
+
+// indexingActions offers the actions of the screen; a refresh replaces it
+// out of band, and the stable identifiers of its links let htmx give the
+// focus back to the one that had it.
+templ indexingActions(state indexingState, oob bool) {
+	<div
+		id="indexing-actions"
+		class="mt-6 flex flex-wrap gap-3"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if state.Snapshot.Serving.Failed+state.Snapshot.Building.Failed > 0 {
+			@button.Button(button.Props{ID: "indexing-retry", Href: state.Path() + "/retry", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.retry.action") } }
+		}
+		@button.Button(button.Props{ID: "indexing-reindex", Href: state.Path() + "/reindex", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "indexing.reindex.action") } }
+	</div>
+}
+
+// indexingFailures lists the failed documents of the page shown; a refresh
+// replaces it out of band with the same page.
+templ indexingFailures(state indexingState, oob bool) {
+	<section
+		id="indexing-failures"
+		class="mt-8"
+		aria-labelledby="indexing-failures-heading"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		<h2 id="indexing-failures-heading" class="text-lg font-semibold">{ t(ctx, "indexing.failures.title") }</h2>
+		if len(state.Page.Failures) == 0 {
+			<p class="mt-3 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "indexing.failures.empty") }</p>
+		} else {
+			<div class="mt-3 border border-border bg-card">
+				@table.Table() {
+					@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "indexing.failures.caption") } }
+					@table.Header() {
+						@table.Row() {
+							@table.Head() { { t(ctx, "indexing.failures.document") } }
+							@table.Head() { { t(ctx, "indexing.failures.profile") } }
+							@table.Head() { { t(ctx, "indexing.failures.reason") } }
+						}
+					}
+					@table.Body() {
+						for _, failure := range state.Page.Failures {
+							@table.Row() {
+								@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
+									<span class="block font-medium">{ failure.Name }</span>
+									<span class="block font-mono text-xs text-muted-foreground">{ failure.Path }</span>
+								}
+								@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+									@indexingProfileName(state.ProfileName(failure.Storage), failure.Storage == state.Snapshot.State.Building && failure.Storage != state.Snapshot.State.Serving)
+								}
+								@table.Cell(table.CellProps{Class: "min-w-40 whitespace-normal"}) { { t(ctx, "indexing.reason."+failure.Reason) } }
+							}
+						}
+					}
+				}
+			</div>
+		}
+		@syncPager(state.Paged, state.Path(), state.Path()+"?after="+state.Page.Next, state.Page.Next != "")
+	</section>
+}
+
+// indexingRefresh is the answer to a refresh: the progress for the live
+// region, then the actions and the failures, swapped out of band so that
+// they never sit inside the region.
+templ indexingRefresh(state indexingState) {
+	@indexingProgressRegion(state)
+	@indexingActions(state, true)
+	@indexingFailures(state, true)
 }
 
 // indexingProgressRegion is the content of the live region: the totals of
