@@ -274,4 +274,14 @@
 // failed tasks of the served and the built profile with the name and the
 // path of their entries, under the tenant, paged by path, and Retry makes
 // pending again those tasks only, under the state lock.
+// Migration 000032 adds collections, local to RAG like sources: a name unique
+// within its organization without case, a description, and a composite key
+// that later document links and grants reference. The table runs under
+// forced row-level security, its foreign key on the organization has no
+// cascade, and a trigger freezes the collections of an owner pending
+// deletion; purge_product_resources deletes them first. CollectionStore
+// writes under the lifecycle barrier and records one identifier-only fact per
+// creation, edit and removal, an identical edit recording none. Rollback is
+// refused while a collection exists, and restores the 000031 hook. See
+// docs/implementation/06-collections-and-access.md.
 package persistence
