@@ -41,7 +41,7 @@ elif grep -qE '^RAG_OCR_MODELS=$' .env; then
 	cat "$updated" >.env
 	rm -f "$updated"
 	echo "RAG_OCR_MODELS set in .env; make dev reads it at the next restart"
-elif ! grep -qE '^RAG_OCR_MODELS=' .env; then
+elif ! grep -qE '^[[:space:]]*(export[[:space:]]+)?RAG_OCR_MODELS=' .env; then
 	printf '\n%s\n' "$assignment" >>.env
 	echo "RAG_OCR_MODELS added to .env; make dev reads it at the next restart"
 elif ! grep -qxF "$assignment" .env && ! grep -qxF "RAG_OCR_MODELS=${dir}" .env; then
