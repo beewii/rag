@@ -32,5 +32,8 @@
 //
 // The pipeline subpackage indexes the catalog: it claims the tasks of the
 // queue, extracts, chunks, embeds and writes each document, fenced by its
-// task, through Index.Apply. See docs/implementation/05-indexing.md.
+// task, through Index.Apply. The reindex subpackage follows the target
+// profile: it builds it beside the served one for each organization,
+// switches once the build is final, and searches the served profile only.
+// See docs/implementation/05-indexing.md.
 package indexing

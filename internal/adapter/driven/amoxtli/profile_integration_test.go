@@ -31,6 +31,15 @@ func (f *indexFixture) registerProfile(t *testing.T, profile domain.Profile) {
 		t.Fatalf("register profile %s: %v", profile.ID(), err)
 	}
 	t.Cleanup(func() {
+		for _, statement := range []string{
+			`UPDATE index_target SET storage_number = 1 WHERE storage_number = $1`,
+			`DELETE FROM indexing_tasks WHERE storage_number = $1`,
+			`DELETE FROM organization_index_profiles WHERE serving_storage = $1 OR building_storage = $1`,
+		} {
+			if _, err := f.owner.Exec(ctx, statement, profile.Storage); err != nil {
+				t.Errorf("%s: %v", statement, err)
+			}
+		}
 		rows, err := f.owner.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname ~ ('^idx_[0-9a-f]{32}_p' || $1::integer::text || '$')`, profile.Storage)
 		if err != nil {
 			t.Errorf("list the schemas of %s: %v", profile.ID(), err)

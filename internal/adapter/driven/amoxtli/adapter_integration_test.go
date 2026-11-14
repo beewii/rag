@@ -105,6 +105,7 @@ func (f *indexFixture) newTenant(t *testing.T) string {
 		// nothing.
 		err := f.asTenant(tenantID, func(tx pgx.Tx) error {
 			for _, statement := range []string{
+				`DELETE FROM organization_index_profiles WHERE tenant_id = $1`,
 				`DELETE FROM resource_deletions WHERE tenant_id = $1`,
 				`DELETE FROM tenancy_events WHERE tenant_id = $1`,
 				`DELETE FROM organizations WHERE tenant_id = $1`,

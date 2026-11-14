@@ -20,6 +20,9 @@
 // task is given back and the worker stops claiming for a delay that doubles
 // with each outage in a row. A failure of the deployment is retried after
 // the lease. An inactive source or owner gives the task back for later.
-// Logs carry identifiers, profiles, reasons, counts and durations only. See
+// The store decides which profile each organization serves: a task of that
+// profile sets the content state of its entry, a build task leaves it to the
+// switch. Logs carry identifiers, profiles, reasons, counts and durations
+// only. See
 // docs/implementation/05-indexing.md.
 package pipeline

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/config"
 	indexing "github.com/beewii/rag/internal/core/indexing/domain"
 	"github.com/beewii/rag/internal/core/sources/domain"
 )
@@ -77,5 +78,30 @@ func TestIndexCleanerDeletesUnderEveryProfile(t *testing.T) {
 	failing := &recordingIndex{failOn: "second-v1"}
 	if err := (indexCleaner{index: failing, profiles: []indexing.Profile{first, second}}).Delete(context.Background(), scope, "entry"); err == nil || !strings.Contains(err.Error(), "second-v1") {
 		t.Fatalf("a failure under one profile = %v, want it returned for a retry", err)
+	}
+}
+
+func TestRetireProfileCommand(t *testing.T) {
+	run := func(id string) (string, []string, error) {
+		var output strings.Builder
+		var retired []string
+		command := New(Options{
+			Out:        &output,
+			LoadConfig: func() (config.Config, error) { return config.Config{IndexProfile: firstProfile}, nil },
+			RetireProfile: func(_ context.Context, _ config.Config, profile string) (int, error) {
+				retired = append(retired, profile)
+				return 3, nil
+			},
+		})
+		command.SetArgs([]string{"index", "retire-profile", id})
+		err := command.Execute()
+		return output.String(), retired, err
+	}
+	out, retired, err := run("older-v1")
+	if err != nil || out != "Retired index profile older-v1; dropped 3 index schemas.\n" || len(retired) != 1 {
+		t.Fatalf("output = %q, retired %v, %v", out, retired, err)
+	}
+	if _, retired, err := run(firstProfile); err == nil || len(retired) != 0 {
+		t.Fatalf("the target of RAG_INDEX_PROFILE was retired: %v, %v", retired, err)
 	}
 }

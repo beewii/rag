@@ -54,7 +54,8 @@ collection (epic 6), and no quality tuning (epic 10).
 
 - A profile fixes everything that changes the passages or their vectors:
   - the extraction pipeline version, raised when an extractor change alters
-    the text it yields;
+    the text it yields; it records which extraction a profile was built
+    with, and one deployed extractor serves every profile;
   - the chunking strategy and its parameters;
   - the embedding model, its name at the endpoint and its vector dimension;
   - the amoxtli options that shape the index: text search configuration and
@@ -110,11 +111,15 @@ collection (epic 6), and no quality tuning (epic 10).
 - Each organization records the profile its search reads, `serving`, and the
   profile being built for it, `building`, if any. A new organization serves
   the target profile from the start.
+- The indexing worker records `RAG_INDEX_PROFILE` as the target of the
+  deployment (`index_target`), which the first catalog page of a new
+  organization takes as its served profile, and reconciles every
+  organization each minute (#37).
 - When `RAG_INDEX_PROFILE` names a profile an organization does not serve,
   the worker starts building it for that organization: every catalog entry
   gets a task for the new profile, at reindex priority. Meanwhile each
   content change is indexed under both profiles, so the serving index stays
-  current.
+  current. A third target replaces a build in progress, which is cancelled.
 - When every task of the building profile of an organization is final, the
   organization serves it in one transaction, and the tasks of the old
   profile are deleted. Search therefore reads exactly one profile before,
@@ -126,9 +131,9 @@ collection (epic 6), and no quality tuning (epic 10).
   answers or is disabled, so an outage of a source during a build delays the
   switch instead of dropping its documents. A build task that failed for one
   document while its source answers (`permission_missing`,
-  `location_missing`, an extraction `timeout`, `embedding_refused`) is queued
-  again the same way at most `RAG_INDEXING_MAX_ATTEMPTS` times, then is
-  final. A build task failed for a permanent reason is final: that
+  `location_missing`, an extraction `timeout`, `embedding_refused`) keeps
+  the ordinary policy: it is retried with backoff up to
+  `RAG_INDEXING_MAX_ATTEMPTS` attempts in all, then is final. A build task failed for a permanent reason is final: that
   document leaves search at the switch, as it would on a new revision, and
   the Indexing screen lists it as failed with its reason. The build progress
   shows these failures before the switch. The tasks of a disabled source do
@@ -140,9 +145,13 @@ collection (epic 6), and no quality tuning (epic 10).
   again: a cancel after a partial switch rolls those organizations back
   through a build, while search keeps reading their current profile.
 - Retiring a profile is a deliberate step, never a side effect: an operator
-  command run as the migration owner drops the schemas of a profile and
-  marks it retired. It refuses the target profile and a profile that an
-  organization serves or builds.
+  command, `rag index retire-profile`, run as the migration owner, deletes
+  the tasks of a profile, drops its schemas and marks it retired. It refuses
+  the target profile, the target the worker recorded, and a profile that an
+  organization serves or builds, and locks the organization states so that
+  no build of it starts meanwhile. Workers may run: a profile retired after
+  they started has no task to claim, and the removal of a document skips
+  its missing schemas; restarting them drops it from their profiles in use.
 - A reindex under the same profile, from the Indexing screen, queues every
   entry of the organization again, at reindex priority; the passages of a
   document are replaced document by document, within the same vector space.
@@ -218,10 +227,9 @@ paragraphs extraction returns. The rules of the first profile:
   current revision keeps its state. Since every discovery walks the whole
   catalog, the catalog that existed before the queue, or before a profile,
   is queued by the next synchronization of each source; an entry being
-  removed is in no page, so nothing queues it again. Until #37 records the
-  serving and building profile of each organization, the profiles in use,
-  registered and not retired, are all queued, and `RAG_INDEX_PROFILE` is the
-  serving one.
+  removed is in no page, so nothing queues it again. A page locks the state
+  of its organization before its entries, so a build that starts beside it
+  never misses its entries.
 - The worker claims a due task with `FOR UPDATE SKIP LOCKED` and a lease of
   `RAG_INDEXING_LEASE`, in a short transaction; the work runs outside it.
   While the task runs, the worker renews the lease every third of its length,

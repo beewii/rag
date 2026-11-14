@@ -211,7 +211,7 @@ func (s *IndexingStore) Renew(ctx context.Context, task pipeline.Task) error {
 	return nil
 }
 
-func (s *IndexingStore) Complete(ctx context.Context, task pipeline.Task, passages int, serving bool) error {
+func (s *IndexingStore) Complete(ctx context.Context, task pipeline.Task, passages int) error {
 	if passages < 0 {
 		return errors.New("complete indexing task: negative passage count")
 	}
@@ -222,11 +222,11 @@ func (s *IndexingStore) Complete(ctx context.Context, task pipeline.Task, passag
 			WHERE id = $1`, task.ID, passages); err != nil {
 			return err
 		}
-		return setContentState(ctx, tx, task, serving, "unchanged")
+		return setContentState(ctx, tx, task, "unchanged")
 	})
 }
 
-func (s *IndexingStore) Fail(ctx context.Context, task pipeline.Task, reason pipeline.Reason, final bool, delay time.Duration, serving bool) error {
+func (s *IndexingStore) Fail(ctx context.Context, task pipeline.Task, reason pipeline.Reason, final bool, delay time.Duration) error {
 	if !slices.Contains(pipeline.Reasons(), reason) {
 		return errors.New("fail indexing task: unknown reason")
 	}
@@ -244,20 +244,19 @@ func (s *IndexingStore) Fail(ctx context.Context, task pipeline.Task, reason pip
 		if !final {
 			return nil
 		}
-		return setContentState(ctx, tx, task, serving, "failed")
+		return setContentState(ctx, tx, task, "failed")
 	})
 }
 
-// setContentState records the content state of the entry of the serving
-// profile, for the revision the task indexed.
-func setContentState(ctx context.Context, tx pgx.Tx, task pipeline.Task, serving bool, state string) error {
-	if !serving {
-		return nil
-	}
+// setContentState records the content state of the entry, for the revision
+// the task indexed, when the task is of the profile its organization serves:
+// a build task leaves it to the switch.
+func setContentState(ctx context.Context, tx pgx.Tx, task pipeline.Task, state string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE catalog_entries SET content_state = $5, updated_at = now()
-		WHERE tenant_id = $1 AND organization_id = $2 AND id = $3 AND content_revision = $4`,
-		task.Scope.TenantID(), task.Scope.OrganizationID(), task.EntryID, task.Revision, state)
+		WHERE tenant_id = $1 AND organization_id = $2 AND id = $3 AND content_revision = $4
+		  AND EXISTS (SELECT 1 FROM organization_index_profiles o WHERE o.tenant_id = $1 AND o.organization_id = $2 AND o.serving_storage = $6)`,
+		task.Scope.TenantID(), task.Scope.OrganizationID(), task.EntryID, task.Revision, state, task.Storage)
 	return err
 }
 
@@ -278,20 +277,20 @@ func (s *IndexingStore) Release(ctx context.Context, task pipeline.Task, delay t
 }
 
 // ensureTasks queues, in the transaction of a catalog page, the task of
-// every entry of the page under every profile in use: a new task for an
-// entry that has none, and a pending one again for a newer revision. A task
-// at the current revision keeps its state, so an unchanged document is not
-// indexed again.
-func ensureTasks(ctx context.Context, tx pgx.Tx, scope sources.Scope, sourceID string, providerIDs []string) error {
+// every entry of the page under the profiles of its organization, the served
+// one and the one being built: a new task for an entry that has none, and a
+// pending one again for a newer revision. A task at the current revision
+// keeps its state, so an unchanged document is not indexed again.
+func ensureTasks(ctx context.Context, tx pgx.Tx, scope sources.Scope, sourceID string, providerIDs []string, storages []int) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO indexing_tasks (tenant_id, organization_id, source_id, entry_id, storage_number, revision)
 		SELECT e.tenant_id, e.organization_id, e.source_id, e.id, p.storage_number, e.content_revision
-		FROM catalog_entries e CROSS JOIN index_profiles p
-		WHERE e.tenant_id = $1 AND e.organization_id = $2 AND e.source_id = $3 AND e.provider_id = ANY($4::text[]) AND p.retired_at IS NULL
+		FROM catalog_entries e CROSS JOIN unnest($5::integer[]) AS p(storage_number)
+		WHERE e.tenant_id = $1 AND e.organization_id = $2 AND e.source_id = $3 AND e.provider_id = ANY($4::text[])
 		ON CONFLICT (entry_id, storage_number) DO UPDATE SET revision = EXCLUDED.revision, state = 'pending', reason = NULL, attempts = 0,
 			priority = 0, passages = NULL, due_at = now(), lease_token = NULL, lease_expires_at = NULL, updated_at = now()
 		WHERE indexing_tasks.revision < EXCLUDED.revision`,
-		scope.TenantID(), scope.OrganizationID(), sourceID, providerIDs)
+		scope.TenantID(), scope.OrganizationID(), sourceID, providerIDs, storages)
 	return err
 }
 

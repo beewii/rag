@@ -115,6 +115,7 @@ go run ./cmd/rag provision ensure \
   --organization-slug main --organization-name "Main organization"
 
 go run ./cmd/rag source-credentials rotate
+go run ./cmd/rag index retire-profile <profile>
 go run ./cmd/rag version
 ```
 
@@ -248,9 +249,14 @@ records the task indexed or failed, with the content state of the entry.
 Each committed catalog page queues, in its transaction, a task per entry
 and profile at the current revision, and a removal deletes the tasks before
 the index content. Without `RAG_EMBEDDING_URL` the loop claims nothing and
-the tasks wait. Until #37 adds the serving and building profile of each
-organization, every profile in use is kept indexed and `RAG_INDEX_PROFILE`
-sets the content state. Indexing profiles
+the tasks wait. `internal/core/indexing/reindex` follows
+`RAG_INDEX_PROFILE` for every organization, independently of any source
+change: the worker reconciles each minute, builds the target beside the
+served profile while content changes go to both, switches an organization
+in one transaction once its build is final, and cancels a build when the
+served profile is named again. Its search reads the served profile only.
+`rag index retire-profile` drops the index of a profile no organization
+serves or builds. Indexing profiles
 are defined in `internal/core/indexing/domain` and registered by migration
 `000029`: every index operation names its profile, and passages carry their
 vectors, refused when their dimension is not the profile's. The worker
@@ -517,6 +523,13 @@ schedule of sources, and rag_app alone reads and writes it. The purge hook
 deletes the tasks of its owner, and no entry is deleted before its tasks.
 Rolling it back discards the tasks, which the next synchronization queues
 again.
+
+Migration `000031` adds `organization_index_profiles`, the profile each
+organization serves and the one being built for it, and `index_target`, the
+target the indexing worker records from `RAG_INDEX_PROFILE`. Both hold
+identifiers only, without row-level security, for rag_app. Every
+organization with a catalog serves the first profile. Rolling it back is
+refused while an organization serves or builds another profile.
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is

@@ -1,0 +1,256 @@
+//go:build integration
+
+package persistence
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	indexing "github.com/beewii/rag/internal/core/indexing/domain"
+	"github.com/beewii/rag/internal/core/indexing/pipeline"
+	"github.com/beewii/rag/internal/core/indexing/reindex"
+	"github.com/beewii/rag/internal/core/sources/catalog"
+	sources "github.com/beewii/rag/internal/core/sources/domain"
+)
+
+const secondProfileID = "test-768-v1"
+
+// registerSecondProfile registers a profile of storage 2 as a migration
+// would; the cleanup takes everything that refers to it away.
+func (f *sourceFixture) registerSecondProfile(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := f.owner.Exec(ctx, `INSERT INTO index_profiles (storage_number, id, dimension) VALUES (2, $1, 768)`, secondProfileID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		for _, statement := range []string{
+			`UPDATE index_target SET storage_number = 1`,
+			`DELETE FROM indexing_tasks WHERE storage_number = 2`,
+			`DELETE FROM organization_index_profiles`,
+			`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}_p2$' LOOP EXECUTE format('DROP SCHEMA %I CASCADE', s); END LOOP; END $$`,
+			`DELETE FROM index_profiles WHERE storage_number = 2`,
+		} {
+			if _, err := f.owner.Exec(ctx, statement); err != nil {
+				t.Errorf("%s: %v", statement, err)
+			}
+		}
+	})
+}
+
+func indexingScope(t *testing.T, scope sources.Scope) indexing.Scope {
+	t.Helper()
+	target, err := indexing.NewScope(scope.TenantID(), scope.OrganizationID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return target
+}
+
+// taskOf reads the task of an entry under a storage number.
+func (f *sourceFixture) taskOf(t *testing.T, entryID string, storage int) (state string, priority int, ok bool) {
+	t.Helper()
+	err := f.owner.QueryRow(t.Context(), `SELECT state, priority FROM indexing_tasks WHERE entry_id = $1 AND storage_number = $2`, entryID, storage).Scan(&state, &priority)
+	if err != nil {
+		return "", 0, false
+	}
+	return state, priority, true
+}
+
+// indexAll completes every due task of the storage numbers.
+func (f *sourceFixture) indexAll(t *testing.T, storages ...int) {
+	t.Helper()
+	store := NewIndexingStore(f.app)
+	for {
+		task, err := store.Claim(t.Context(), storages, time.Minute, 10)
+		if errors.Is(err, pipeline.ErrNothingDue) {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Complete(t.Context(), task, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestReindexBuildsSwitchesAndCancels(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store := NewReindexStore(f.app)
+		source := f.source(t, f.a1, f.actorA, "Reindexed")
+		first := f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"))[0]
+		scope := indexingScope(t, f.a1)
+
+		// A first page gives the organization the target, and queues it only.
+		organizations, err := store.Organizations(ctx)
+		if err != nil || len(organizations) != 1 || organizations[0].State != (reindex.State{Serving: 1}) {
+			t.Fatalf("organizations = %+v, %v", organizations, err)
+		}
+		f.registerSecondProfile(t)
+		f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"))
+		if _, _, ok := f.taskOf(t, first.ID, 2); ok {
+			t.Fatal("a profile neither served nor built was queued")
+		}
+		f.indexAll(t, 1)
+
+		// A build queues every entry at reindex priority, once.
+		if err := store.Start(ctx, scope, 2); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Start(ctx, scope, 2); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Start(ctx, scope, 1); err == nil {
+			t.Fatal("a build of the served profile was accepted")
+		}
+		if state, priority, ok := f.taskOf(t, first.ID, 2); !ok || state != "pending" || priority != 1 {
+			t.Fatalf("build task = %s %d %t", state, priority, ok)
+		}
+		// Content changes are queued under both profiles meanwhile.
+		second := f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"), catalogEntry("b.pdf"))[1]
+		for _, storage := range []int{1, 2} {
+			if _, priority, ok := f.taskOf(t, second.ID, storage); !ok || priority != 0 {
+				t.Fatalf("a new entry during a build has no change task under %d", storage)
+			}
+		}
+
+		// A build task whose source did not answer holds the switch, then is
+		// queued again.
+		progress, err := store.Progress(ctx, scope)
+		if err != nil || progress.State != (reindex.State{Serving: 1, Building: 2}) || progress.Building.Pending != 2 || progress.Serving.Indexed != 1 || progress.Serving.Pending != 1 {
+			t.Fatalf("progress = %+v, %v", progress, err)
+		}
+		tasks := NewIndexingStore(f.app)
+		task, err := tasks.Claim(ctx, []int{2}, time.Minute, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tasks.Fail(ctx, task, pipeline.ReasonUnreachable, true, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		f.indexAll(t, 1, 2)
+		if switched, err := store.Switch(ctx, scope); err != nil || switched {
+			t.Fatalf("switch with a source outage = %t, %v, want held", switched, err)
+		}
+		if err := store.Requeue(ctx, scope, 0); err != nil {
+			t.Fatal(err)
+		}
+		if state, _, _ := f.taskOf(t, task.EntryID, 2); state != "pending" {
+			t.Fatalf("a source outage was not queued again: %s", state)
+		}
+		f.indexAll(t, 2)
+
+		// A complete build switches: the old tasks go, the content state comes
+		// from the new profile.
+		if switched, err := store.Switch(ctx, scope); err != nil || !switched {
+			t.Fatalf("switch of a complete build = %t, %v", switched, err)
+		}
+		if serving, err := store.Serving(ctx, scope); err != nil || serving != 2 {
+			t.Fatalf("served profile = %d, %v", serving, err)
+		}
+		if _, _, ok := f.taskOf(t, first.ID, 1); ok {
+			t.Fatal("the switch kept the tasks of the old profile")
+		}
+		if state := f.contentState(t, sourceTenantA, first.ID); state != string(catalog.ContentUnchanged) {
+			t.Fatalf("content state after the switch = %s", state)
+		}
+
+		// A build started and cancelled leaves no task.
+		if err := store.Start(ctx, scope, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Cancel(ctx, scope); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, ok := f.taskOf(t, first.ID, 1); ok {
+			t.Fatal("a cancelled build kept its tasks")
+		}
+
+		// A reindex under the served profile queues every document again.
+		if err := store.Reindex(ctx, scope, ""); err != nil {
+			t.Fatal(err)
+		}
+		if state, priority, _ := f.taskOf(t, first.ID, 2); state != "pending" || priority != 1 {
+			t.Fatalf("reindexed task = %s %d", state, priority)
+		}
+		if err := store.Reindex(ctx, scope, "not-a-uuid"); err == nil {
+			t.Fatal("a malformed source was accepted")
+		}
+
+		// The served profile and the target cannot be retired.
+		if _, err := RetireIndexProfile(ctx, f.owner, secondProfileID); err == nil || !strings.Contains(err.Error(), "serves or builds") {
+			t.Fatalf("retire a served profile = %v", err)
+		}
+		if err := store.SetTarget(ctx, 2); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RetireIndexProfile(ctx, f.owner, "bekko-a25m-384-v1"); err != nil {
+			t.Fatalf("retire a profile nothing uses: %v", err)
+		}
+		var retired bool
+		if err := f.owner.QueryRow(ctx, `SELECT retired_at IS NOT NULL FROM index_profiles WHERE storage_number = 1`).Scan(&retired); err != nil || !retired {
+			t.Fatalf("retired = %t, %v", retired, err)
+		}
+		var schemas int
+		if err := f.owner.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}_p1$'`).Scan(&schemas); err != nil || schemas != 0 {
+			t.Fatalf("a retired profile kept %d schemas, %v", schemas, err)
+		}
+		if err := store.Start(ctx, scope, 1); err == nil {
+			t.Fatal("a build of a retired profile was accepted")
+		}
+		// The first profile comes back for the other tests.
+		if _, err := f.owner.Exec(ctx, `UPDATE index_profiles SET retired_at = NULL WHERE storage_number = 1`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.owner.Exec(ctx, `SELECT create_index_schema(id, 1) FROM tenants`); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestReindexSwitchIgnoresADisabledSource(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store := NewReindexStore(f.app)
+		live := f.source(t, f.a1, f.actorA, "Live")
+		paused := f.source(t, f.a1, f.actorA, "Paused")
+		f.record(t, f.a1, live.ID, catalogRun1, catalogEntry("a.pdf"))
+		f.record(t, f.a1, paused.ID, catalogRun1, catalogEntry("b.pdf"))
+		f.registerSecondProfile(t)
+		scope := indexingScope(t, f.a1)
+		if err := store.Start(ctx, scope, 2); err != nil {
+			t.Fatal(err)
+		}
+		disabled := paused
+		disabled.State = sources.StateDisabled
+		if _, err := f.store.Update(ctx, f.a1, f.actorA, disabled, paused.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if switched, err := store.Switch(ctx, scope); err != nil || switched {
+			t.Fatalf("switch with a live source pending = %t, %v", switched, err)
+		}
+		// Index only the task of the live source.
+		tasks := NewIndexingStore(f.app)
+		for {
+			task, err := tasks.Claim(ctx, []int{2}, time.Minute, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if task.SourceID == live.ID {
+				if err := tasks.Complete(ctx, task, 1); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		if switched, err := store.Switch(ctx, scope); err != nil || !switched {
+			t.Fatalf("switch with only a disabled source pending = %t, %v", switched, err)
+		}
+	})
+}

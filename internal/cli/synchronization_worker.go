@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -69,7 +70,9 @@ func (c indexCleaner) Delete(ctx context.Context, scope domain.Scope, entryID st
 		return err
 	}
 	for _, profile := range c.profiles {
-		if err := c.index.Delete(ctx, target, profile, entryID); err != nil {
+		// A profile retired since the worker started has no schema left, so
+		// nothing to delete.
+		if err := c.index.Delete(ctx, target, profile, entryID); err != nil && !errors.Is(err, indexing.ErrStorageUnavailable) {
 			return fmt.Errorf("delete under index profile %s: %w", profile.ID(), err)
 		}
 	}

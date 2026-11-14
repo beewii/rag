@@ -53,18 +53,18 @@ func (s *fakeStore) Renew(context.Context, Task) error {
 	return s.renewErr
 }
 
-func (s *fakeStore) Complete(_ context.Context, _ Task, passages int, serving bool) error {
-	s.record(fmt.Sprintf("complete serving=%t", serving))
+func (s *fakeStore) Complete(_ context.Context, _ Task, passages int) error {
+	s.record("complete")
 	s.mu.Lock()
 	s.completed = append(s.completed, passages)
 	s.mu.Unlock()
 	return nil
 }
 
-func (s *fakeStore) Fail(_ context.Context, _ Task, reason Reason, final bool, delay time.Duration, serving bool) error {
+func (s *fakeStore) Fail(_ context.Context, _ Task, reason Reason, final bool, delay time.Duration) error {
 	s.record("fail")
 	s.mu.Lock()
-	s.failed = append(s.failed, fmt.Sprintf("%s final=%t serving=%t delayed=%t", reason, final, serving, delay > 0))
+	s.failed = append(s.failed, fmt.Sprintf("%s final=%t delayed=%t", reason, final, delay > 0))
 	s.mu.Unlock()
 	return nil
 }
@@ -167,7 +167,7 @@ func newHarness(t *testing.T, options Options) *harness {
 		options.MaxAttempts = defaults.MaxAttempts
 	}
 	options.MaxBackoff, options.MaxPassages, options.Poll = defaults.MaxBackoff, defaults.MaxPassages, defaults.Poll
-	worker, err := NewWorker(h.store, h.extractor, h.embedder, h.index, []domain.Profile{testProfile}, testProfile,
+	worker, err := NewWorker(h.store, h.extractor, h.embedder, h.index, []domain.Profile{testProfile},
 		slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), options)
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestProcessIndexesADocument(t *testing.T) {
 		[]Paragraph{{Text: "Title", Heading: 1}, {Text: words(250, "body")}}, []Paragraph{{Text: "Title", Heading: 1}, {Text: canary}})
 	task := testTask(t, 0)
 	h.worker.Process(context.Background(), task)
-	if got := strings.Join(h.store.calls, ","); got != "begin,begin,begin,complete serving=true" {
+	if got := strings.Join(h.store.calls, ","); got != "begin,begin,begin,complete" {
 		t.Fatalf("store calls = %s", got)
 	}
 	if len(h.index.applied) != 1 || len(h.index.applied[0].Passages) != 3 || h.index.fence != task.Fence() {
@@ -239,12 +239,12 @@ func TestProcessRecordsTheFailuresOfTheDocument(t *testing.T) {
 		embedErr  error
 		want      string
 	}{
-		{"unsupported format", 0, &fakeExtractor{err: DocumentError{ReasonUnsupportedFormat}}, nil, "unsupported_format final=true serving=true delayed=true"},
-		{"timeout, retried", 0, &fakeExtractor{err: DocumentError{ReasonTimeout}}, nil, "timeout final=false serving=true delayed=true"},
-		{"timeout, attempts spent", 2, &fakeExtractor{err: DocumentError{ReasonTimeout}}, nil, "timeout final=true serving=true delayed=true"},
-		{"connector class", 1, &fakeExtractor{err: DocumentError{ReasonPermissionMissing}}, nil, "permission_missing final=false serving=true delayed=true"},
-		{"too many passages", 0, &fakeExtractor{text: tooMany()}, nil, "too_many_passages final=true serving=true delayed=true"},
-		{"embedding refused", 0, &fakeExtractor{text: text([]Paragraph{{Text: canary}})}, domain.ErrEmbeddingRefused, "embedding_refused final=false serving=true delayed=true"},
+		{"unsupported format", 0, &fakeExtractor{err: DocumentError{ReasonUnsupportedFormat}}, nil, "unsupported_format final=true delayed=true"},
+		{"timeout, retried", 0, &fakeExtractor{err: DocumentError{ReasonTimeout}}, nil, "timeout final=false delayed=true"},
+		{"timeout, attempts spent", 2, &fakeExtractor{err: DocumentError{ReasonTimeout}}, nil, "timeout final=true delayed=true"},
+		{"connector class", 1, &fakeExtractor{err: DocumentError{ReasonPermissionMissing}}, nil, "permission_missing final=false delayed=true"},
+		{"too many passages", 0, &fakeExtractor{text: tooMany()}, nil, "too_many_passages final=true delayed=true"},
+		{"embedding refused", 0, &fakeExtractor{text: text([]Paragraph{{Text: canary}})}, domain.ErrEmbeddingRefused, "embedding_refused final=false delayed=true"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Options{})

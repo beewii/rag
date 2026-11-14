@@ -24,13 +24,13 @@ type Store interface {
 	// Renew extends the lease.
 	Renew(ctx context.Context, task Task) error
 	// Complete records the task indexed with its passage count and releases
-	// the lease. For the serving profile it also records the content state
-	// of the entry unchanged.
-	Complete(ctx context.Context, task Task, passages int, serving bool) error
+	// the lease. For the profile its organization serves it also records the
+	// content state of the entry unchanged.
+	Complete(ctx context.Context, task Task, passages int) error
 	// Fail records a failure with its reason and counts an attempt. A final
-	// one fails the task, and for the serving profile the content state of
-	// the entry; otherwise the task is due again after delay.
-	Fail(ctx context.Context, task Task, reason Reason, final bool, delay time.Duration, serving bool) error
+	// one fails the task, and for the served profile the content state of the
+	// entry; otherwise the task is due again after delay.
+	Fail(ctx context.Context, task Task, reason Reason, final bool, delay time.Duration) error
 	// Release gives the lease back, the task due after delay, without
 	// counting an attempt.
 	Release(ctx context.Context, task Task, delay time.Duration) error

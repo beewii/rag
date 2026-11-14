@@ -1,0 +1,19 @@
+// Package reindex follows the target indexing profile of the deployment for
+// every organization, independently of any source change.
+//
+// Each organization serves one profile and may build another. When the
+// target names a profile an organization does not serve, a build starts:
+// every entry of its catalog is queued under the target at reindex priority,
+// while content changes are queued under both profiles, so the served index
+// stays current. Once every build task of an enabled source is final at the
+// current revision of its entry, the organization serves the new profile in
+// one transaction; a build task whose source did not answer is queued again
+// with fresh attempts and holds the switch until the source answers or is
+// disabled. Naming the served profile again cancels a build, and a third
+// target replaces it. Search reads the served profile only, so results come
+// from exactly one profile before, during and after a switch.
+//
+// A reindex under the served profile queues every document of an
+// organization, or of one source, again. Retiring a profile is a separate,
+// deliberate operator step. See docs/implementation/05-indexing.md.
+package reindex
