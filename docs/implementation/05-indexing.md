@@ -92,8 +92,9 @@ collection (epic 6), and no quality tuning (epic 10).
   hook and the migrations check, gain the profile suffix (#35).
 - The profile-less schema of epic 1 (`idx_<tenant hex>`) holds full-text
   passages with a 768-dimension placeholder column, and nothing has written
-  product content to it, since no pipeline existed. The migration of #35
-  drops it when its chunk table is absent or empty, and aborts with a hint
+  product content to it, since no pipeline existed. Migration 000029 (#35)
+  drops it when its chunk, link and metadata tables are absent or empty and
+  it holds no table amoxtli does not create, and aborts with a hint
   otherwise.
 - The index port takes the profile with the scope. The adapter keeps one
   pool per tenant and profile in use, two connections at most as in epic 1,

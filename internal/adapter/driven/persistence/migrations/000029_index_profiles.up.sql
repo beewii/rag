@@ -10,6 +10,7 @@ CREATE TABLE index_profiles (
     registered_at timestamptz NOT NULL DEFAULT now(),
     retired_at timestamptz
 );
+REVOKE ALL ON index_profiles FROM PUBLIC;
 GRANT SELECT ON index_profiles TO rag_app;
 
 -- The profile-less schema of epic 1 holds full-text passages with a

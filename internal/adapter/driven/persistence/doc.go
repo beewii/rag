@@ -235,8 +235,9 @@
 // _p and the storage number. The tenant trigger creates the schema of every
 // such profile, and registering a profile creates its schema for every
 // tenant, both with the grants of 000021. The profile-less schema of 000021
-// is dropped when its chunk and metadata tables are absent or empty, and the
-// migration aborts otherwise. purge_index_resources covers every profile
+// is dropped when its chunk, link and metadata tables are absent or empty
+// and it holds no table amoxtli does not create; the migration aborts
+// otherwise. purge_index_resources covers every profile
 // schema of its tenant, through purge_index_organization, which keeps the
 // checks of 000022. Rollback refuses while a profile schema holds a table,
 // then restores the 000021 and 000022 functions and the empty profile-less
