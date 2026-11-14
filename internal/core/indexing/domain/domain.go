@@ -5,7 +5,9 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -69,11 +71,12 @@ func (s Scope) Validate() error {
 	return nil
 }
 
-// Passage is one piece of a document's text. The engine may split a long
-// passage; every piece keeps the passage identifier.
+// Passage is one piece of a document's text, with its vector under the
+// profile it is indexed for.
 type Passage struct {
-	ID   string
-	Text string
+	ID     string
+	Text   string
+	Vector []float32
 }
 
 // Document is the set of passages indexed under one document identifier.
@@ -103,6 +106,36 @@ func (d Document) Validate() error {
 		if strings.TrimSpace(passage.Text) == "" {
 			return fmt.Errorf("%w: passage %d is blank", ErrInvalidDocument, position)
 		}
+	}
+	return nil
+}
+
+// ValidateFor checks a document against the profile it is written under:
+// every passage has a finite vector of exactly the dimension of the profile,
+// fits the cut size of the index, and two passages of one text share one
+// vector. Its errors give positions and dimensions, never a text or a value.
+func (d Document) ValidateFor(profile Profile) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	vectors := make(map[string][]float32, len(d.Passages))
+	for position, passage := range d.Passages {
+		if len(passage.Vector) != profile.Model.Dimension {
+			return fmt.Errorf("%w: passage %d has a vector of %d dimensions, want %d", ErrInvalidDocument, position, len(passage.Vector), profile.Model.Dimension)
+		}
+		for _, value := range passage.Vector {
+			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+				return fmt.Errorf("%w: passage %d has a vector value that is not finite", ErrInvalidDocument, position)
+			}
+		}
+		text := strings.TrimSpace(passage.Text)
+		if len(text) > profile.MaxPassageBytes() {
+			return fmt.Errorf("%w: passage %d is longer than the %d bytes the index stores uncut", ErrInvalidDocument, position, profile.MaxPassageBytes())
+		}
+		if earlier, seen := vectors[text]; seen && !slices.Equal(earlier, passage.Vector) {
+			return fmt.Errorf("%w: passage %d repeats the text of another passage with another vector", ErrInvalidDocument, position)
+		}
+		vectors[text] = passage.Vector
 	}
 	return nil
 }

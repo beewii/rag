@@ -18,10 +18,17 @@ import (
 
 var indexClusterVariables = []string{"RAG_TEST_DATABASE_URL", "RAG_TEST_RESTRICTED_DATABASE_URL"}
 
-// indexSchemaName repeats the rule of migration 000021 and of the index
-// adapter, so a drift of the migration fails these tests.
-func indexSchemaName(tenantID string) string {
+// legacyIndexSchemaName repeats the rule of migration 000021, before
+// profiles.
+func legacyIndexSchemaName(tenantID string) string {
 	return "idx_" + strings.ReplaceAll(tenantID, "-", "")
+}
+
+// indexSchemaName repeats the rule of migration 000029 and of the index
+// adapter for the first profile, so a drift of the migration fails these
+// tests.
+func indexSchemaName(tenantID string) string {
+	return legacyIndexSchemaName(tenantID) + "_p1"
 }
 
 func indexSchemaCount(t *testing.T, db *sql.DB, schema string) int {
@@ -33,18 +40,17 @@ func indexSchemaCount(t *testing.T, db *sql.DB, schema string) int {
 	return count
 }
 
-// assertIndexSchema checks the schema of a tenant: owned by rag, usable by
-// rag_app only.
-func assertIndexSchema(t *testing.T, owner *sql.DB, tenantID string) {
+// assertIndexSchema checks an index schema: owned by rag, usable by rag_app
+// only.
+func assertIndexSchema(t *testing.T, owner *sql.DB, schema string) {
 	t.Helper()
-	schema := indexSchemaName(tenantID)
 	var schemaOwner string
 	var public bool
 	err := owner.QueryRow(`
 		SELECT nspowner::regrole::text, EXISTS (SELECT 1 FROM aclexplode(nspacl) WHERE grantee = 0)
 		FROM pg_namespace WHERE nspname = $1`, schema).Scan(&schemaOwner, &public)
 	if err != nil {
-		t.Fatalf("index schema of tenant %s: %v", tenantID, err)
+		t.Fatalf("index schema %s: %v", schema, err)
 	}
 	if schemaOwner != "rag" || public {
 		t.Fatalf("schema %s: owner=%s granted to PUBLIC=%t, want rag and nothing for PUBLIC", schema, schemaOwner, public)
@@ -61,9 +67,9 @@ func assertIndexSchema(t *testing.T, owner *sql.DB, tenantID string) {
 }
 
 // dropIndexSchemas removes what a test left in index schemas, so the rollback
-// of migration 000021 is not refused during cleanup.
+// of migrations 000029 and 000021 is not refused during cleanup.
 func dropIndexSchemas(db *sql.DB) {
-	rows, err := db.Query(`SELECT nspname FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}$'`)
+	rows, err := db.Query(`SELECT nspname FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}(_p[0-9]+)?$'`)
 	if err != nil {
 		return
 	}
@@ -121,12 +127,12 @@ func TestIndexSchemaMigrationBackfillsTenantsAndProtectsPassages(t *testing.T) {
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 21: %v", err)
 			}
-			assertIndexSchema(t, owner, tenantA)
-			assertIndexSchema(t, owner, tenantB)
+			assertIndexSchema(t, owner, legacyIndexSchemaName(tenantA))
+			assertIndexSchema(t, owner, legacyIndexSchemaName(tenantB))
 
 			app := openRoleDB(t, databaseURL, "rag_app", "rag_app")
 			defer app.Close()
-			passages := indexSchemaName(tenantA) + ".passages"
+			passages := legacyIndexSchemaName(tenantA) + ".passages"
 			if _, err := app.Exec(`CREATE TABLE ` + passages + ` (source text)`); err != nil {
 				t.Fatalf("create a table as rag_app: %v", err)
 			}
@@ -141,8 +147,8 @@ func TestIndexSchemaMigrationBackfillsTenantsAndProtectsPassages(t *testing.T) {
 			if err := owner.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'provision_tenant_index')`).Scan(&trigger); err != nil || !trigger {
 				t.Fatalf("a refused rollback removed the provisioning trigger: %t %v", trigger, err)
 			}
-			assertIndexSchema(t, owner, tenantA)
-			assertIndexSchema(t, owner, tenantB)
+			assertIndexSchema(t, owner, legacyIndexSchemaName(tenantA))
+			assertIndexSchema(t, owner, legacyIndexSchemaName(tenantB))
 
 			// The rollback also drops the empty schema of a tenant whose row
 			// is gone.
@@ -167,15 +173,15 @@ func TestIndexSchemaMigrationBackfillsTenantsAndProtectsPassages(t *testing.T) {
 			if _, err := provisioner.Exec(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'index-b', 'Without 000021')`, tenantB); err != nil {
 				t.Fatalf("insert a tenant after rollback: %v", err)
 			}
-			if indexSchemaCount(t, owner, indexSchemaName(tenantB)) != 0 {
+			if indexSchemaCount(t, owner, legacyIndexSchemaName(tenantB)) != 0 {
 				t.Fatal("a tenant got an index schema without migration 000021")
 			}
 
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 21 again: %v", err)
 			}
-			assertIndexSchema(t, owner, tenantA)
-			assertIndexSchema(t, owner, tenantB)
+			assertIndexSchema(t, owner, legacyIndexSchemaName(tenantA))
+			assertIndexSchema(t, owner, legacyIndexSchemaName(tenantB))
 		})
 	}
 }
@@ -203,7 +209,7 @@ func TestTenantCreationProvisionsItsIndexSchema(t *testing.T) {
 			if err != nil {
 				t.Fatalf("create tenant: %v", err)
 			}
-			assertIndexSchema(t, owner, standalone.ID)
+			assertIndexSchema(t, owner, indexSchemaName(standalone.ID))
 
 			// Managed mode upserts it as rag_provisioner.
 			const managed = "00000000-0000-4000-8000-0000000021c3"
@@ -217,7 +223,7 @@ func TestTenantCreationProvisionsItsIndexSchema(t *testing.T) {
 			if _, err := store.EnsureTenant(ctx, actor, tenantdomain.Tenant{ID: managed, Slug: "index-managed", Name: "Managed", Status: tenantdomain.StatusActive}, nil); err != nil {
 				t.Fatalf("ensure tenant: %v", err)
 			}
-			assertIndexSchema(t, owner, managed)
+			assertIndexSchema(t, owner, indexSchemaName(managed))
 			table := indexSchemaName(managed) + ".passages"
 			if _, err := app.Exec(`CREATE TABLE ` + table + ` (source text)`); err != nil {
 				t.Fatalf("create a table as rag_app: %v", err)
@@ -259,7 +265,7 @@ func TestTenantCreationProvisionsItsIndexSchema(t *testing.T) {
 			var elsewhere int
 			var database bool
 			if err := owner.QueryRow(`
-				SELECT (SELECT count(*) FROM pg_namespace WHERE nspname !~ '^idx_[0-9a-f]{32}$' AND nspname !~ '^pg_(toast_)?temp_' AND has_schema_privilege('rag_app', oid, 'CREATE')),
+				SELECT (SELECT count(*) FROM pg_namespace WHERE nspname !~ '^idx_[0-9a-f]{32}_p[0-9]+$' AND nspname !~ '^pg_(toast_)?temp_' AND has_schema_privilege('rag_app', oid, 'CREATE')),
 				       has_database_privilege('rag_app', current_database(), 'CREATE')`).Scan(&elsewhere, &database); err != nil {
 				t.Fatal(err)
 			}
@@ -317,7 +323,7 @@ func TestTenantCreationProvisionsItsIndexSchema(t *testing.T) {
 			if _, err := provisioner.Exec(insert, reused); err != nil {
 				t.Fatalf("tenant created over an empty schema: %v", err)
 			}
-			assertIndexSchema(t, owner, reused)
+			assertIndexSchema(t, owner, indexSchemaName(reused))
 		})
 	}
 }

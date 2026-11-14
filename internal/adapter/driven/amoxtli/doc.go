@@ -1,22 +1,32 @@
 // Package amoxtli implements the indexing port with the PostgreSQL index of
-// github.com/bornholm/amoxtli, in full-text mode: no model client, so the
-// vector leg is off.
+// github.com/bornholm/amoxtli, one index per tenant and indexing profile.
 //
-// Each tenant has its own index schema, named by SchemaName, and its own
-// connection pool whose search_path is that schema followed by public. The
-// path is set when a connection opens and never changed, and a pool is never
-// shared between tenants. amoxtli creates its tables there at first use, as
-// the role of the pool. The adapter creates no schema: it refuses a tenant
-// whose schema does not exist. A schema dropped right after that check would
-// send amoxtli to public, so the adapter relies on the pool role holding no
-// CREATE on public. Migration 000021 creates the schema with its tenant and
-// enforces that.
+// Each tenant has one index schema per profile, named by SchemaName, and one
+// connection pool for each, whose search_path is that schema followed by
+// public. The path is set when a connection opens and never changed, and a
+// pool is never shared between tenants or profiles. amoxtli creates its
+// tables there at first use, as the role of the pool, with a vector column
+// of the dimension of the profile. The adapter creates no schema: it refuses
+// a tenant whose schema does not exist. A schema dropped right after that
+// check would send amoxtli to public, so the adapter relies on the pool role
+// holding no CREATE on public. Migrations 000021 and 000029 create the
+// schemas with their tenant and profile, and enforce that.
 //
-// A tenant pool holds two connections at most, whatever the size of the
-// application pool, and none once its tenant has been idle for a minute. The
-// first users of a tenant share one open, so they never hold more than one
-// pool between them. A tenant runs two writes at a time: a write holds a
-// transaction of the application pool, so the others wait before taking one.
+// A passage carries the vector the caller computed. A write checks every
+// passage against its profile before touching the index: a vector of
+// another dimension, or a passage longer than amoxtli stores uncut, is
+// refused, so amoxtli never truncates a vector nor cuts a passage. amoxtli
+// asks its model client for the vectors inside its write transaction, so
+// each pool has two amoxtli indexes: the write index has a client that
+// serves only the vectors bound to the write in flight and fails on any
+// other text, and the search index has none, so a search embeds no query.
+//
+// A pool holds two connections at most, whatever the size of the
+// application pool, and none once its index has been idle for a minute, so a
+// tenant being reindexed under two profiles holds two pools. The first users
+// of an index share one open, so they never hold more than one pool between
+// them. An index runs two writes at a time: a write holds a transaction of
+// the application pool, so the others wait before taking one.
 //
 // Inside a tenant schema the organizations share the tables, so the adapter
 // is the organization boundary. Every document source is
@@ -40,19 +50,20 @@
 // again. Scheduling a deletion and purging take the lock exclusively, so
 // they wait for the writes in flight and no write runs beside them. A write
 // for a purged tenant, whose schema is gone, reports ErrOwnerDeleted as well.
-// Searches
-// and the first use of a tenant, which only creates empty tables, stay
-// outside the barrier.
+// Searches and the first use of an index, which creates empty tables and
+// runs a delete that matches no row, stay outside the barrier.
 //
 // amoxtli creates its tables on the first call of an index value and
-// remembers a failure for good, so an index is published only after that
-// call succeeded. That call holds an advisory lock on the schema, because
-// two of them can collide on CREATE TABLE IF NOT EXISTS.
+// remembers a failure for good, so an index is published only after the
+// first calls of its write and search values succeeded. They hold an
+// advisory lock on the schema, because two of them can collide on CREATE
+// TABLE IF NOT EXISTS.
 //
-// RetireTenant closes the pool and the index of a tenant whose schema is
-// dropped, once its operations in flight have returned. An index still
+// RetireTenant closes the pools and the indexes of a tenant, under every
+// profile, once their operations in flight have returned. An index still
 // opening at that moment is closed instead of published, so a retired tenant
-// always gets a fresh index. A tenant whose tables disappear under an open
+// always gets a fresh index. An index whose tables disappear under an open
 // pool is reported as storage unavailable and retired. See
-// docs/implementation/01-indexing-foundation.md.
+// docs/implementation/01-indexing-foundation.md and
+// docs/implementation/05-indexing.md.
 package amoxtli

@@ -226,4 +226,21 @@
 // transaction; CatalogStore.RecordExtraction writes an outcome under the
 // write barrier and the source lock, for the current revision only.
 // Rollback drops the outcomes, which extraction obtains again.
+// Migration 000029 adds index_profiles, the global registry of indexing
+// profiles, which rag_app reads and only migrations write: an identifier, a
+// storage number and a dimension, the code holding the rest of each
+// definition, and registers bekko-a25m-384-v1 under storage 1. Each tenant
+// then has one index schema per profile not retired, named by
+// index_schema_name(tenant, storage): idx_, the 32 digits of the tenant and
+// _p and the storage number. The tenant trigger creates the schema of every
+// such profile, and registering a profile creates its schema for every
+// tenant, both with the grants of 000021. The profile-less schema of 000021
+// is dropped when its chunk, link and metadata tables are absent or empty
+// and it holds no table amoxtli does not create; the migration aborts
+// otherwise. purge_index_resources covers every profile
+// schema of its tenant, through purge_index_organization, which keeps the
+// checks of 000022. Rollback refuses while a profile schema holds a table,
+// then restores the 000021 and 000022 functions and the empty profile-less
+// schemas. ListIndexProfiles reads the registry. See
+// docs/implementation/05-indexing.md#index-storage-per-profile.
 package persistence

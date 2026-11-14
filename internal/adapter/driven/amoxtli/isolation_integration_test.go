@@ -27,7 +27,7 @@ import (
 // found searches through the port and returns "document/passage" pairs.
 func found(t *testing.T, index driven.Index, scope domain.Scope, query string, limit int) []string {
 	t.Helper()
-	results, err := index.Search(context.Background(), scope, query, limit)
+	results, err := index.Search(context.Background(), scope, testProfile, query, limit)
 	if err != nil {
 		t.Fatalf("search %q: %v", query, err)
 	}
@@ -55,14 +55,14 @@ func TestIsolationDocumentIsFoundOnlyInItsTenantAndOrganization(t *testing.T) {
 			{ID: "p1", Text: "The zephyrine protocol governs the northern relay."},
 			{ID: "p2", Text: "Maintenance windows are announced one week ahead."},
 		}}
-		if err := index.Replace(ctx, owner, document); err != nil {
+		if err := index.Replace(ctx, owner, testProfile, vectored(document)); err != nil {
 			t.Fatalf("index for the owner: %v", err)
 		}
 		// The same document identifier in the other scopes is another
 		// document.
 		other := domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "Quarterly budget of the southern office."}}}
 		for name, scope := range map[string]domain.Scope{"sibling organization": sibling, "other tenant": stranger} {
-			if err := index.Replace(ctx, scope, other); err != nil {
+			if err := index.Replace(ctx, scope, testProfile, vectored(other)); err != nil {
 				t.Fatalf("index for the %s: %v", name, err)
 			}
 		}
@@ -92,10 +92,10 @@ func TestIsolationDocumentIsFoundOnlyInItsTenantAndOrganization(t *testing.T) {
 		}
 
 		// A tenant cannot write under the organization of another either.
-		if err := index.Replace(ctx, impostor, other); !errors.Is(err, domain.ErrOwnerDeleted) {
+		if err := index.Replace(ctx, impostor, testProfile, vectored(other)); !errors.Is(err, domain.ErrOwnerDeleted) {
 			t.Fatalf("replace for an organization of another tenant = %v, want ErrOwnerDeleted", err)
 		}
-		if err := index.Delete(ctx, impostor, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
+		if err := index.Delete(ctx, impostor, testProfile, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
 			t.Fatalf("delete for an organization of another tenant = %v, want ErrOwnerDeleted", err)
 		}
 		if got := found(t, index, owner, "zephyrine", 10); !slices.Equal(got, []string{"handbook/p1"}) {
@@ -117,9 +117,9 @@ func TestIsolationAnotherOrganizationNeverTakesTheResultSlots(t *testing.T) {
 
 		// One mention in a long passage against many in short ones.
 		filler := strings.Repeat("The archive keeps ordinary records of ordinary days. ", 20)
-		if err := index.Replace(ctx, quiet, domain.Document{ID: "minutes", Passages: []domain.Passage{
+		if err := index.Replace(ctx, quiet, testProfile, vectored(domain.Document{ID: "minutes", Passages: []domain.Passage{
 			{ID: "p1", Text: filler + "A single quorvex was noted. " + filler},
-		}}); err != nil {
+		}})); err != nil {
 			t.Fatal(err)
 		}
 		crowd := domain.Document{ID: "bulletin"}
@@ -129,14 +129,14 @@ func TestIsolationAnotherOrganizationNeverTakesTheResultSlots(t *testing.T) {
 				Text: strings.Repeat("quorvex ", 12),
 			})
 		}
-		if err := index.Replace(ctx, loud, crowd); err != nil {
+		if err := index.Replace(ctx, loud, testProfile, vectored(crowd)); err != nil {
 			t.Fatal(err)
 		}
 
 		// The premise of this test, asked of the engine without the
 		// organization filter: the other organization takes the only slot.
 		fixture.adapter.mu.Lock()
-		engine := fixture.adapter.tenants[tenantID].index
+		engine := fixture.adapter.tenants[indexKey{tenantID, testProfile.Storage}].search
 		fixture.adapter.mu.Unlock()
 		unfiltered, err := engine.Search(ctx, "quorvex", amoxtliindex.SearchOptions{MaxResults: 1})
 		if err != nil {
@@ -205,7 +205,7 @@ func TestIsolationConnectionReusedAfterAnotherTenant(t *testing.T) {
 				document := domain.Document{ID: "journal", Passages: []domain.Passage{
 					{ID: fmt.Sprintf("p%d", round), Text: fmt.Sprintf("Entry %d mentions the %s.", round, turn.marker)},
 				}}
-				if err := index.Replace(ctx, turn.scope, document); err != nil {
+				if err := index.Replace(ctx, turn.scope, testProfile, vectored(document)); err != nil {
 					t.Fatalf("round %d, %s: replace: %v", round, turn.name, err)
 				}
 				backend, tenant := connection()
@@ -223,12 +223,12 @@ func TestIsolationConnectionReusedAfterAnotherTenant(t *testing.T) {
 
 		// A tenant connection resolves names in its own schema for life.
 		for _, tenantID := range []string{tenantA, tenantB} {
-			schema, err := SchemaName(tenantID)
+			schema, err := SchemaName(tenantID, testProfile)
 			if err != nil {
 				t.Fatal(err)
 			}
 			adapter.mu.Lock()
-			pool := adapter.tenants[tenantID].pool
+			pool := adapter.tenants[indexKey{tenantID, testProfile.Storage}].pool
 			adapter.mu.Unlock()
 			var path string
 			if err := pool.QueryRow(ctx, `SHOW search_path`).Scan(&path); err != nil {
@@ -253,7 +253,7 @@ func TestIsolationIndexTablesExistOnlyInTenantSchemas(t *testing.T) {
 			tenantB: mustScope(t, tenantB, fixture.newOrganization(t, tenantB)),
 		}
 		for _, scope := range scopes {
-			if err := index.Replace(ctx, scope, domain.Document{ID: "ledger", Passages: []domain.Passage{{ID: "p1", Text: "A verdigris ledger."}}}); err != nil {
+			if err := index.Replace(ctx, scope, testProfile, vectored(domain.Document{ID: "ledger", Passages: []domain.Passage{{ID: "p1", Text: "A verdigris ledger."}}})); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -261,7 +261,7 @@ func TestIsolationIndexTablesExistOnlyInTenantSchemas(t *testing.T) {
 		var inPublic, elsewhere int
 		if err := fixture.owner.QueryRow(ctx, `
 			SELECT count(*) FILTER (WHERE schemaname = 'public'),
-			       count(*) FILTER (WHERE schemaname !~ '^idx_[0-9a-f]{32}$')
+			       count(*) FILTER (WHERE schemaname !~ '^idx_[0-9a-f]{32}_p[0-9]+$')
 			FROM pg_tables WHERE tablename LIKE 'amoxtli\_%'`).Scan(&inPublic, &elsewhere); err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +269,7 @@ func TestIsolationIndexTablesExistOnlyInTenantSchemas(t *testing.T) {
 			t.Fatalf("amoxtli tables in public=%d, outside tenant index schemas=%d, want none", inPublic, elsewhere)
 		}
 		for tenantID, scope := range scopes {
-			schema, err := SchemaName(tenantID)
+			schema, err := SchemaName(tenantID, testProfile)
 			if err != nil {
 				t.Fatal(err)
 			}

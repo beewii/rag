@@ -63,7 +63,10 @@ collection (epic 6), and no quality tuning (epic 10).
   `1`, written `bekko-a25m-384-v1`. A profile is never changed in place: any
   change is a new version. Profiles are global, not tenant data: a numbered
   migration registers each one in an `index_profiles` table, with a short
-  storage number, and the code holds its definition.
+  storage number, and the code holds its definition. A worker refuses to
+  start while a registered profile is one its binary does not define, or
+  defines with another storage number or dimension, so the release that
+  defines a profile ships with, or before, the migration that registers it.
 - The first profile is `bekko-a25m-384-v1`: extraction pipeline 1, the
   chunking below, `bekko-embedding-v1-a25m` (MIT) at 384 dimensions, read
   up to 512 tokens a text (`indecis-serve -max-len 512`), and amoxtli in its
@@ -89,8 +92,9 @@ collection (epic 6), and no quality tuning (epic 10).
   hook and the migrations check, gain the profile suffix (#35).
 - The profile-less schema of epic 1 (`idx_<tenant hex>`) holds full-text
   passages with a 768-dimension placeholder column, and nothing has written
-  product content to it, since no pipeline existed. The migration of #35
-  drops it when its chunk table is absent or empty, and aborts with a hint
+  product content to it, since no pipeline existed. Migration 000029 (#35)
+  drops it when its chunk, link and metadata tables are absent or empty and
+  it holds no table amoxtli does not create, and aborts with a hint
   otherwise.
 - The index port takes the profile with the scope. The adapter keeps one
   pool per tenant and profile in use, two connections at most as in epic 1,
