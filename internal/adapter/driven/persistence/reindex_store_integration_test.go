@@ -325,3 +325,138 @@ func TestRetirementWaitsForAWriterOfTheTarget(t *testing.T) {
 		}
 	})
 }
+
+func TestReindexFailuresAndRetryStayInTheirOrganization(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store := NewReindexStore(f.app)
+		tasks := NewIndexingStore(f.app)
+		source := f.source(t, f.a1, f.actorA, "Failing")
+		other := f.source(t, f.b1, f.actorB, "Elsewhere")
+		entries := f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("b.pdf"), catalogEntry("a.pdf"), catalogEntry("c.pdf"))
+		f.record(t, f.b1, other.ID, catalogRun1, catalogEntry("z.pdf"))
+		scope := indexingScope(t, f.a1)
+
+		// Fail a.pdf and b.pdf, index c.pdf, and fail the document of the
+		// other tenant.
+		for {
+			task, err := tasks.Claim(ctx, firstStorage, time.Minute, 10)
+			if errors.Is(err, pipeline.ErrNothingDue) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if task.EntryID == entries[2].ID {
+				err = tasks.Complete(ctx, task, 1)
+			} else {
+				err = tasks.Fail(ctx, task, pipeline.ReasonCorrupted, true, time.Minute)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		first, err := store.Failures(ctx, scope, reindex.FailureRequest{Limit: 1})
+		if err != nil || len(first.Failures) != 1 || first.Failures[0].Path != "a.pdf" || first.Failures[0].Reason != "corrupted" || first.Failures[0].Storage != 1 || first.Next == "" {
+			t.Fatalf("first page = %+v, %v", first, err)
+		}
+		second, err := store.Failures(ctx, scope, reindex.FailureRequest{After: first.Next, Limit: 1})
+		if err != nil || len(second.Failures) != 1 || second.Failures[0].Path != "b.pdf" || second.Next != "" {
+			t.Fatalf("second page = %+v, %v", second, err)
+		}
+		if _, err := store.Failures(ctx, scope, reindex.FailureRequest{After: entries[2].ID, Limit: 1}); !errors.Is(err, reindex.ErrStaleCursor) {
+			t.Fatalf("a cursor that is no failure = %v, want ErrStaleCursor", err)
+		}
+		elsewhere, err := store.Failures(ctx, indexingScope(t, f.a2), reindex.FailureRequest{Limit: 10})
+		if err != nil || len(elsewhere.Failures) != 0 {
+			t.Fatalf("another organization lists %+v, %v", elsewhere, err)
+		}
+
+		// A retry makes the failures pending again, and nothing else.
+		if err := store.Retry(ctx, scope); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []string{"pending", "pending", "indexed"} {
+			if state, _, _ := f.taskOf(t, entries[i].ID, 1); state != want {
+				t.Fatalf("task of %s after the retry = %s, want %s", entries[i].Path, state, want)
+			}
+		}
+		var others string
+		if err := f.owner.QueryRow(ctx, `SELECT state FROM indexing_tasks WHERE tenant_id = $1`, sourceTenantB).Scan(&others); err != nil || others != "failed" {
+			t.Fatalf("the failure of another tenant = %s, %v, want it untouched", others, err)
+		}
+		var count int
+		if err := f.owner.QueryRow(ctx, `SELECT count(*) FROM indexing_tasks WHERE tenant_id = $1`, sourceTenantA).Scan(&count); err != nil || count != 3 {
+			t.Fatalf("tasks after the retry = %d, %v, want no new one", count, err)
+		}
+		// A disabled source keeps its failures: they wait for it.
+		if err := f.appExec(t, sourceTenantA, `UPDATE indexing_tasks SET state = 'failed', reason = 'corrupted' WHERE entry_id = $1`, entries[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		disabled := source
+		disabled.State = sources.StateDisabled
+		current, err := f.store.Get(ctx, f.a1, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Update(ctx, f.a1, f.actorA, disabled, current.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Retry(ctx, scope); err != nil {
+			t.Fatal(err)
+		}
+		if state, _, _ := f.taskOf(t, entries[0].ID, 1); state != "failed" {
+			t.Fatalf("a retry queued the failure of a disabled source: %s", state)
+		}
+		// An organization without a state has nothing to retry.
+		if err := store.Retry(ctx, indexingScope(t, f.a2)); err != nil {
+			t.Fatalf("retry without a state = %v", err)
+		}
+	})
+}
+
+// A document failed under both profiles fills a page of one with both of
+// its rows: the cursor moves past the whole document.
+func TestReindexFailuresKeepADocumentOnOnePage(t *testing.T) {
+	eachSourceCluster(t, func(t *testing.T, f *sourceFixture) {
+		ctx := t.Context()
+		store, tasks := NewReindexStore(f.app), NewIndexingStore(f.app)
+		source := f.source(t, f.a1, f.actorA, "Both")
+		f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"), catalogEntry("b.pdf"))
+		f.registerSecondProfile(t)
+		scope := indexingScope(t, f.a1)
+		if err := store.Start(ctx, scope, 2); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			task, err := tasks.Claim(ctx, []int{1, 2}, time.Minute, 10)
+			if errors.Is(err, pipeline.ErrNothingDue) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tasks.Fail(ctx, task, pipeline.ReasonCorrupted, true, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var seen []string
+		after := ""
+		for range 4 {
+			page, err := store.Failures(ctx, scope, reindex.FailureRequest{After: after, Limit: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, failure := range page.Failures {
+				seen = append(seen, failure.Path)
+			}
+			if page.Next == "" {
+				break
+			}
+			after = page.Next
+		}
+		if strings.Join(seen, ",") != "a.pdf,a.pdf,b.pdf,b.pdf" {
+			t.Fatalf("pages listed %v, want both rows of each document", seen)
+		}
+	})
+}

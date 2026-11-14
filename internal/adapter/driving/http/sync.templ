@@ -187,10 +187,10 @@ templ syncPager(paged bool, first, next string, more bool) {
 	if paged || more {
 		<nav class="mt-4 flex flex-wrap gap-3" aria-label={ t(ctx, "sync.pages") }>
 			if paged {
-				@button.Button(button.Props{Href: first, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "sync.first_page") } }
+				@button.Button(button.Props{ID: "first-page", Href: first, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "sync.first_page") } }
 			}
 			if more {
-				@button.Button(button.Props{Href: next, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link", "rel": "next"}}) { { t(ctx, "sync.next_page") } }
+				@button.Button(button.Props{ID: "next-page", Href: next, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link", "rel": "next"}}) { { t(ctx, "sync.next_page") } }
 			}
 		</nav>
 	}

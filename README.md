@@ -217,6 +217,11 @@ connectors of the first batch. `serve` composes them with the source store
 and the credential keyring, and the HTTP adapter serves the Sources screens,
 with the Catalog and Sync runs screens of each source. The Catalog screen
 shows the extraction outcome of each document, its reason and its OCR flag.
+The Indexing screen of an organization, under the same permission, shows
+the totals of its served profile, the progress of a profile being built
+and the failed documents with their reason, refreshed in place while work
+runs, and offers, after a confirmation, to retry the failed documents or
+to reindex the organization under its served profile.
 The document catalog and its synchronization by the worker follow
 [the epic 3 review](docs/implementation/03-synchronization-and-catalog.md).
 `internal/core/sources/catalog` holds the catalog entry and its content

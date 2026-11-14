@@ -270,5 +270,8 @@
 // queued again, and records the content state from the new profile.
 // RetireIndexProfile, run as the migration owner, locks the state table and
 // refuses a profile in use. Rollback is refused while another profile than
-// the first is served or built.
+// the first is served or built. For the Indexing screen, Failures reads the
+// failed tasks of the served and the built profile with the name and the
+// path of their entries, under the tenant, paged by path, and Retry makes
+// pending again those tasks only, under the state lock.
 package persistence

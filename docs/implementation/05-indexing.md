@@ -343,8 +343,11 @@ For one claimed task:
 - The Indexing screen requires `manage_sources`, like the Source screens. It
   shows, for the organization, the totals by state of the serving profile,
   the progress of a profile being built, the failed documents with their
-  reason, and two actions with confirmation: retry the failed documents, and
-  reindex the organization under its serving profile.
+  reason, and two actions with confirmation: retry the failed documents of
+  the served and of a building profile, which queues those tasks again with
+  fresh attempts and nothing else, and reindex the organization under its
+  serving profile. While work runs, the progress is refreshed in place in a
+  polite live region that holds no control (#38).
 
 ### Settings
 

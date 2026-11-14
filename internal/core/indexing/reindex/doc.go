@@ -15,5 +15,11 @@
 //
 // A reindex under the served profile queues every document of an
 // organization, or of one source, again. Retiring a profile is a separate,
-// deliberate operator step. See docs/implementation/05-indexing.md.
+// deliberate operator step.
+//
+// Console serves the Indexing screen from a store alone, without the index:
+// the progress of an organization with the identifiers of its profiles, its
+// failed documents paged by path, a retry that makes pending again the failed
+// tasks of the served and the built profile and nothing else, and a reindex.
+// It checks no permission. See docs/implementation/05-indexing.md.
 package reindex
