@@ -373,6 +373,11 @@ func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronizat
 		if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return err
 		}
+		// Their tasks go before their index content: a fenced write in flight
+		// is waited for, and none can start afterwards.
+		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, ids); err != nil {
+			return err
+		}
 		return renew(ctx, tx, claim)
 	})
 	return ids, err
@@ -386,6 +391,12 @@ func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronizat
 func (s *SynchronizationStore) Remove(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, entryIDs []string) (int, error) {
 	var removed int64
 	err := s.sweepable(ctx, claim, sweep, false, "remove missed entries", func(tx pgx.Tx) error {
+		if err := lockEntries(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
+			return err
+		}
+		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE `+removableEntries+` AND id = ANY($5::uuid[])`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, entryIDs)
 		if err != nil {
@@ -536,6 +547,12 @@ func (s *SynchronizationStore) Leftovers(ctx context.Context, claim synchronizat
 func (s *SynchronizationStore) Forget(ctx context.Context, claim synchronization.Claim, entryIDs []string) error {
 	return s.write(ctx, claim, "delete source leftovers", func(tx pgx.Tx) error {
 		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		if err := lockEntries(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
+			return err
+		}
+		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = ANY($4::uuid[])`,

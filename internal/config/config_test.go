@@ -856,3 +856,56 @@ func TestIndexProfileSetting(t *testing.T) {
 		})
 	}
 }
+
+func TestIndexingSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.IndexingConcurrency != 2 || cfg.IndexingTenantConcurrency != 1 || cfg.IndexingLease != 5*time.Minute ||
+		cfg.IndexingMaxAttempts != 5 || cfg.IndexingMaxBackoff != time.Hour || cfg.IndexingMaxPassages != 10000 {
+		t.Fatalf("indexing defaults = %+v", cfg)
+	}
+	// Left unset, the indexing concurrency follows a lower extraction one.
+	t.Setenv(Prefix+"EXTRACTION_CONCURRENCY", "1")
+	t.Setenv(Prefix+"OCR_CONCURRENCY", "1")
+	if cfg, err := Load(); err != nil || cfg.IndexingConcurrency != 1 {
+		t.Fatalf("extraction concurrency 1 alone = %d, %v", cfg.IndexingConcurrency, err)
+	}
+	t.Setenv(Prefix+"EXTRACTION_CONCURRENCY", "8")
+	for _, values := range []map[string]string{
+		{"INDEXING_CONCURRENCY": "1", "INDEXING_TENANT_CONCURRENCY": "1", "INDEXING_LEASE": "1m", "INDEXING_MAX_ATTEMPTS": "1", "INDEXING_MAX_BACKOFF": "1m", "INDEXING_MAX_PASSAGES": "100"},
+		{"INDEXING_CONCURRENCY": "8", "INDEXING_TENANT_CONCURRENCY": "8", "INDEXING_LEASE": "30m", "INDEXING_MAX_ATTEMPTS": "20", "INDEXING_MAX_BACKOFF": "24h", "INDEXING_MAX_PASSAGES": "100000"},
+	} {
+		for key, value := range values {
+			t.Setenv(Prefix+key, value)
+		}
+		if _, err := Load(); err != nil {
+			t.Errorf("bounds %v refused: %v", values, err)
+		}
+	}
+	for _, tc := range []struct{ variable, value, want string }{
+		{"INDEXING_CONCURRENCY", "0", "indexing concurrency"},
+		{"INDEXING_CONCURRENCY", "9", "indexing concurrency"},
+		{"INDEXING_TENANT_CONCURRENCY", "0", "indexing tenant concurrency"},
+		{"INDEXING_TENANT_CONCURRENCY", "3", "indexing tenant concurrency"},
+		{"INDEXING_LEASE", "59s", "indexing lease"},
+		{"INDEXING_LEASE", "31m", "indexing lease"},
+		{"INDEXING_MAX_ATTEMPTS", "0", "indexing max attempts"},
+		{"INDEXING_MAX_ATTEMPTS", "21", "indexing max attempts"},
+		{"INDEXING_MAX_BACKOFF", "59s", "indexing max backoff"},
+		{"INDEXING_MAX_BACKOFF", "25h", "indexing max backoff"},
+		{"INDEXING_MAX_PASSAGES", "99", "indexing max passages"},
+		{"INDEXING_MAX_PASSAGES", "100001", "indexing max passages"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
+			t.Setenv(Prefix+"INDEXING_CONCURRENCY", "2")
+			t.Setenv(Prefix+"INDEXING_TENANT_CONCURRENCY", "2")
+			t.Setenv(Prefix+tc.variable, tc.value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Load() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

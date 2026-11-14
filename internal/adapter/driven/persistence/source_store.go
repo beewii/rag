@@ -292,6 +292,12 @@ func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor doma
 			scope.TenantID(), scope.OrganizationID(), id); err != nil {
 			return err
 		}
+		// The tasks of its entries go before the cleanup deletes their index
+		// content, waiting for a fenced write in flight.
+		if _, err := tx.Exec(ctx, `DELETE FROM indexing_tasks WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3`,
+			scope.TenantID(), scope.OrganizationID(), id); err != nil {
+			return err
+		}
 		return recordSource(ctx, tx, scope, actor, deleted, domain.EventDeleted)
 	})
 }

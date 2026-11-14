@@ -41,6 +41,12 @@
 // here for its syntax only, a name followed by -v and a version; the CLI
 // checks it against the profiles the code defines and the migrations
 // registered, so this package keeps its single core dependency.
+// The RAG_INDEXING_* settings bound the indexing queue: IndexingConcurrency,
+// 2 or ExtractionConcurrency when lower if left unset or empty, from 1 to
+// ExtractionConcurrency; IndexingTenantConcurrency, 1, from 1 to
+// IndexingConcurrency; IndexingLease, 5 minutes, from 1 to 30 minutes;
+// IndexingMaxAttempts, 5, from 1 to 20; IndexingMaxBackoff, 1 hour, from 1
+// minute to 24 hours; IndexingMaxPassages, 10000, from 100 to 100000.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate

@@ -122,16 +122,26 @@ func recordCatalogPage(ctx context.Context, tx pgx.Tx, scope domain.Scope, sourc
 		ON CONFLICT (tenant_id, organization_id, source_id, provider_id) DO UPDATE SET
 			name = EXCLUDED.name, path = EXCLUDED.path, size = EXCLUDED.size, content_type = EXCLUDED.content_type,
 			modified_at = EXCLUDED.modified_at, version = EXCLUDED.version, fingerprint = EXCLUDED.fingerprint,
-			content_state = EXCLUDED.content_state, last_seen_run_id = EXCLUDED.last_seen_run_id,
-			missed = false, updated_at = now()
+			-- Indexing records unchanged or failed once it processed a
+			-- revision. An identical item carries the state synchronization
+			-- read before, so an entry whose content did not change keeps the
+			-- state indexing recorded since.
+			content_state = CASE
+				WHEN catalog_entries.content_state IN ('unchanged', 'failed') AND EXCLUDED.content_state IN ('new', 'changed')
+				     AND NOT (EXCLUDED.provider_id = ANY(COALESCE($14::text[], '{}'))) THEN catalog_entries.content_state
+				ELSE EXCLUDED.content_state END,
+			last_seen_run_id = EXCLUDED.last_seen_run_id, missed = false, updated_at = now()
 		RETURNING `+entryColumns,
 		scope.TenantID(), scope.OrganizationID(), sourceID, runID,
-		providerIDs, names, paths, sizes, contentTypes, modified, versions, fingerprints, states)
+		providerIDs, names, paths, sizes, contentTypes, modified, versions, fingerprints, states, changed)
 	if err != nil {
 		return nil, err
 	}
 	stored, err := collectEntries(rows)
 	if err != nil {
+		return nil, err
+	}
+	if err := ensureTasks(ctx, tx, scope, sourceID, providerIDs); err != nil {
 		return nil, err
 	}
 	byProvider := make(map[string]catalog.Entry, len(stored))

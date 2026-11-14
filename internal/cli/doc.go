@@ -32,6 +32,12 @@
 // A fourth loop synchronizes sources as rag_app, in both modes: it shares the
 // connectors and the credential keyring with serve, and deletes the index
 // content of removed sources through the tenant indexes.
+// A fifth loop indexes the catalog as rag_app, in both modes: it composes the
+// extraction step of the sources context with the native extractors and
+// indecis-ocr, the indecis-serve embedder, the index and the task store into
+// the pipeline of the indexing context, through a bridge that copies the
+// extracted text, since neither core imports the other. Without an embedding
+// endpoint it claims nothing until it stops.
 // serve composes the sources use cases: the S3 and SMB connectors over the
 // network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
 // a key is configured, and the source store, before any listener starts.

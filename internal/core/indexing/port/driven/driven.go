@@ -23,6 +23,13 @@ type Index interface {
 	// Delete removes the document from the scope under the profile only.
 	// Deleting an absent document succeeds.
 	Delete(ctx context.Context, scope domain.Scope, profile domain.Profile, documentID string) error
+	// Apply writes the passages of an indexing task under the profile: it
+	// replaces the document as Replace does, or deletes it when it has no
+	// passage. It writes only while the task of fence exists, at its
+	// revision and under its lease, and holds the task until the write ends,
+	// so neither a stale worker nor a removal that deleted the task first
+	// is undone; otherwise it is ErrFenced and writes nothing.
+	Apply(ctx context.Context, scope domain.Scope, profile domain.Profile, fence domain.Fence, document domain.Document) error
 	// Search returns the best matching passages of the profile, at most
 	// limit of them, grouped by document, best document first. It is
 	// lexical: no query is embedded. The limit bounds passages, not

@@ -59,6 +59,13 @@
 // advisory lock on the schema, because two of them can collide on CREATE
 // TABLE IF NOT EXISTS.
 //
+// Apply is the write of an indexing task: in the barrier transaction, before
+// the document lock, it locks the row of the task FOR SHARE and refuses with
+// ErrFenced a task that is gone, at another revision, or no longer leased by
+// the writer. A removal deletes the task first, which waits for a write in
+// flight, so a stale worker never undoes a newer revision or a removal. A
+// document without passages is deleted.
+//
 // RetireTenant closes the pools and the indexes of a tenant, under every
 // profile, once their operations in flight have returned. An index still
 // opening at that moment is closed instead of published, so a retired tenant

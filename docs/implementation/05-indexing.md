@@ -211,13 +211,17 @@ paragraphs extraction returns. The rules of the first profile:
   security and holds one task per catalog entry and profile; the worker
   reads and writes the catalog under the tenant context, with the write
   barrier. No job engine and no new role are added.
-- A task is queued in the transaction of the catalog change that needs it: a
-  new or changed entry queues it, at the revision synchronization gave the
-  entry, for the serving and the building profile. A reconciliation, at
-  worker start and after a profile change, queues by pages the entries that
-  have no task for the serving or the building profile of their
-  organization, and for no other profile, which also covers the catalog that existed
-  before the queue.
+- A task is queued in the transaction of the catalog change that needs it:
+  each committed page queues the task of each of its entries, at the
+  revision synchronization gave the entry, for the serving and the building
+  profile, and queues again a task whose revision is older. A task at the
+  current revision keeps its state. Since every discovery walks the whole
+  catalog, the catalog that existed before the queue, or before a profile,
+  is queued by the next synchronization of each source; an entry being
+  removed is in no page, so nothing queues it again. Until #37 records the
+  serving and building profile of each organization, the profiles in use,
+  registered and not retired, are all queued, and `RAG_INDEX_PROFILE` is the
+  serving one.
 - The worker claims a due task with `FOR UPDATE SKIP LOCKED` and a lease of
   `RAG_INDEXING_LEASE`, in a short transaction; the work runs outside it.
   While the task runs, the worker renews the lease every third of its length,
@@ -230,8 +234,14 @@ paragraphs extraction returns. The rules of the first profile:
   all workers, counted as for synchronization, so a tenant reindexing a
   large catalog cannot hold every slot.
 - A suspended tenant or organization, or a disabled source, pauses its
-  tasks: none is claimed, a task in progress stops at its next stage and
-  returns to pending, and the index is kept. Whether its index stays
+  tasks: none is indexed. The claim reads the queue without the tenant
+  context the sources need, so a paused task can be claimed: its first check
+  gives it back, due after `RAG_INDEXING_MAX_BACKOFF`. A task in progress
+  stops at its next stage, the
+  check running before the extraction, the embedding and the index write,
+  and returns to pending, and the index is kept. A pause that lands during
+  one stage takes effect at the next: no lock is held across a call to the
+  source or to the embedding service. Whether its index stays
   searchable is the epic 7 review's decision.
 - Removing a source, or a document after two discoveries omit it, deletes
   its tasks in the transaction that removes it, before its index content is
