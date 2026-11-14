@@ -159,9 +159,8 @@ and no inheritance of native source permissions (a later extension).
   `RAG_RESOURCE_OWNERSHIP` never makes them read-only.
 - A grant names a member or a team by the identifier Console provisioned.
   The cascades above are a step of the persistence adapter's removal of a
-  membership or a team, so they run inside the provisioning transaction
-  that removes it, so a deletion from Console revokes the
-  grants at once.
+  membership or a team: they run inside the provisioning transaction that
+  removes it, and a deletion from Console revokes the grants at once.
 
 ### Personal data
 
@@ -202,7 +201,7 @@ and no inheritance of native source permissions (a later extension).
   membership, team and team membership, a removed membership and team, a
   member of another organization, a document in two collections and one in
   none, an administrator without a grant, who reads nothing, and a request
-  naming a collection the member may not read, which reads nothing (#43).
+  naming a collection the member may not read, which answers not found (#43).
 - Index tests prove that passages outside the readable set never take a
   place in the limit, that an empty set returns nothing without a search,
   that a set above the bound is an error, and that a document indexed
