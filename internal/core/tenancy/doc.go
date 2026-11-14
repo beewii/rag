@@ -66,4 +66,7 @@
 // The manage_sources organization permission, held by organization owners and
 // admins, governs the sources of an organization. The sources context owns
 // them and never imports this one: the HTTP adapter checks the permission.
+// The manage_collections organization permission, held by the same roles,
+// governs the collections of an organization in the same way, and opens no
+// content.
 package tenancy

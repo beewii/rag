@@ -1,0 +1,115 @@
+// Package service holds the use cases of collections: create, list, read,
+// edit and remove a collection.
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/beewii/rag/internal/core/collections/domain"
+	"github.com/beewii/rag/internal/core/collections/port/driven"
+)
+
+// Collections runs the use cases. It checks no permission: the driving
+// adapter has already proven that the actor manages the collections of the
+// organization in the scope.
+type Collections struct {
+	store driven.Store
+}
+
+func New(store driven.Store) (*Collections, error) {
+	if store == nil {
+		return nil, errors.New("collections need a store")
+	}
+	return &Collections{store: store}, nil
+}
+
+func (c *Collections) List(ctx context.Context, scope domain.Scope) ([]domain.Collection, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	items, err := c.store.List(ctx, scope)
+	if err != nil {
+		return nil, fmt.Errorf("list collections: %w", err)
+	}
+	return items, nil
+}
+
+func (c *Collections) Collection(ctx context.Context, scope domain.Scope, id string) (domain.Collection, error) {
+	if err := scope.Validate(); err != nil {
+		return domain.Collection{}, err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return domain.Collection{}, err
+	}
+	item, err := c.store.Get(ctx, scope, id)
+	if err != nil {
+		return domain.Collection{}, fmt.Errorf("read collection: %w", err)
+	}
+	return item, nil
+}
+
+// Create stores a new collection. Its identifier and version come from the
+// store, whatever the draft holds.
+func (c *Collections) Create(ctx context.Context, scope domain.Scope, actor domain.Actor, draft domain.Collection) (domain.Collection, error) {
+	if err := validate(scope, actor); err != nil {
+		return domain.Collection{}, err
+	}
+	draft.ID, draft.UpdatedAt = "", time.Time{}
+	item, err := domain.Normalize(draft)
+	if err != nil {
+		return domain.Collection{}, err
+	}
+	created, err := c.store.Create(ctx, scope, actor, item)
+	if err != nil {
+		return domain.Collection{}, fmt.Errorf("create collection: %w", err)
+	}
+	return created, nil
+}
+
+// Edit replaces the name and the description of a collection. change.UpdatedAt
+// is the version the edit is based on, the one the person saw: a collection
+// changed since is ErrConflict, so a stale form never overwrites a newer one.
+func (c *Collections) Edit(ctx context.Context, scope domain.Scope, actor domain.Actor, change domain.Collection) (domain.Collection, error) {
+	if err := validate(scope, actor); err != nil {
+		return domain.Collection{}, err
+	}
+	if err := domain.ValidateID(change.ID); err != nil {
+		return domain.Collection{}, err
+	}
+	if change.UpdatedAt.IsZero() {
+		return domain.Collection{}, fmt.Errorf("%w: an edit names the version it is based on", domain.ErrInvalidCollection)
+	}
+	item, err := domain.Normalize(change)
+	if err != nil {
+		return domain.Collection{}, err
+	}
+	updated, err := c.store.Update(ctx, scope, actor, item, change.UpdatedAt)
+	if err != nil {
+		return domain.Collection{}, fmt.Errorf("edit collection: %w", err)
+	}
+	return updated, nil
+}
+
+// Remove deletes a collection. Removing an absent collection succeeds.
+func (c *Collections) Remove(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
+	if err := validate(scope, actor); err != nil {
+		return err
+	}
+	if err := domain.ValidateID(id); err != nil {
+		return err
+	}
+	if err := c.store.Delete(ctx, scope, actor, id); err != nil {
+		return fmt.Errorf("remove collection: %w", err)
+	}
+	return nil
+}
+
+func validate(scope domain.Scope, actor domain.Actor) error {
+	if err := scope.Validate(); err != nil {
+		return err
+	}
+	return actor.Validate()
+}
