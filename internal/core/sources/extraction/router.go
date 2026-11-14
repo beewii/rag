@@ -50,14 +50,24 @@ func NewRouter(routes ...Route) *Router {
 	return r
 }
 
+// genericMediaTypes are the types a provider reports when it knows nothing
+// of a file: S3 servers give them to an object stored without a type.
+var genericMediaTypes = map[string]bool{"text/plain": true, "application/octet-stream": true, "binary/octet-stream": true}
+
 // Find returns the route of a document. Parameters of the content type are
-// ignored; a missing or generic type falls back to the extension.
+// ignored; a missing type falls back to the extension. A generic type counts
+// only for a path without an extension: a PDF reported as text/plain is a
+// PDF, and a spreadsheet reported so stays unsupported.
 func (r *Router) Find(contentType, documentPath string) (Route, bool) {
+	extension := strings.ToLower(path.Ext(documentPath))
 	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil {
-		if route, ok := r.byMediaType[strings.ToLower(mediaType)]; ok {
-			return route, true
+		mediaType = strings.ToLower(mediaType)
+		if !genericMediaTypes[mediaType] || extension == "" {
+			if route, ok := r.byMediaType[mediaType]; ok {
+				return route, true
+			}
 		}
 	}
-	route, ok := r.byExtension[strings.ToLower(path.Ext(documentPath))]
+	route, ok := r.byExtension[extension]
 	return route, ok
 }
