@@ -201,7 +201,7 @@ func TestProcessIndexesADocument(t *testing.T) {
 		[]Paragraph{{Text: "Title", Heading: 1}, {Text: words(250, "body")}}, []Paragraph{{Text: "Title", Heading: 1}, {Text: canary}})
 	task := testTask(t, 0)
 	h.worker.Process(context.Background(), task)
-	if got := strings.Join(h.store.calls, ","); got != "begin,complete serving=true" {
+	if got := strings.Join(h.store.calls, ","); got != "begin,begin,begin,complete serving=true" {
 		t.Fatalf("store calls = %s", got)
 	}
 	if len(h.index.applied) != 1 || len(h.index.applied[0].Passages) != 3 || h.index.fence != task.Fence() {
@@ -395,5 +395,38 @@ func TestBackoff(t *testing.T) {
 	}
 	if got := Backoff(1, time.Hour, 0.999); got <= 48*time.Second || got > time.Minute {
 		t.Fatalf("jitter takes %v, want at most a fifth", time.Minute-got)
+	}
+}
+
+// inactiveAfter is a store whose source is paused after n checks.
+type inactiveAfter struct {
+	*fakeStore
+	n int
+}
+
+func (s *inactiveAfter) Begin(ctx context.Context, task Task) error {
+	s.n--
+	if s.n < 0 {
+		return ErrInactive
+	}
+	return s.fakeStore.Begin(ctx, task)
+}
+
+func TestProcessStopsWhenTheSourceIsPausedDuringTheTask(t *testing.T) {
+	for stage, checks := range map[string]int{"before the embedding": 1, "before the write": 2} {
+		t.Run(stage, func(t *testing.T) {
+			h := newHarness(t, Options{})
+			h.extractor.text = text([]Paragraph{{Text: canary}})
+			store := &inactiveAfter{fakeStore: h.store, n: checks}
+			h.worker.store = store
+			h.worker.Process(context.Background(), testTask(t, 0))
+			embedded := len(h.embedder.texts)
+			if len(h.index.applied) != 0 || len(h.store.completed) != 0 || len(h.store.released) != 1 {
+				t.Fatalf("applied %d, completed %d, released %v: a paused source stops its task", len(h.index.applied), len(h.store.completed), h.store.released)
+			}
+			if stage == "before the embedding" && embedded != 0 {
+				t.Fatal("a paused source had its text embedded")
+			}
+		})
 	}
 }

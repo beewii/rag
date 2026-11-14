@@ -215,3 +215,23 @@ func TestChunkRefusesTooManyPassages(t *testing.T) {
 		t.Fatalf("4 passages under a bound of 3 = %v, want ErrTooManyPassages", err)
 	}
 }
+
+func TestChunkStopsAHugeParagraphAtThePassageBound(t *testing.T) {
+	// Long words fit few to a passage: without the overlap bound, each piece
+	// would move on by one word.
+	huge := words(200_000, strings.Repeat("w", 200))
+	passages, err := Chunk(text([]Paragraph{{Text: huge}}), testChunking, 50)
+	if !errors.Is(err, ErrTooManyPassages) || passages != nil {
+		t.Fatalf("a huge paragraph = %d passages, %v, want ErrTooManyPassages", len(passages), err)
+	}
+	// Under the bound, each piece moves on by at least half of itself.
+	some := words(80, strings.Repeat("w", 200))
+	passages, err = Chunk(text([]Paragraph{{Text: some}}), testChunking, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkBounds(t, passages)
+	if len(passages) > 2*80*201/testChunking.MaxBytes+2 {
+		t.Fatalf("80 long words gave %d passages", len(passages))
+	}
+}

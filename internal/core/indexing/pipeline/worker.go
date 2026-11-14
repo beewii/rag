@@ -241,8 +241,16 @@ func (w *Worker) run(ctx context.Context, task Task, profile domain.Profile) (in
 	if err != nil {
 		return 0, 0, err
 	}
+	// The source or its owners may have been paused since: the stages that
+	// send or write content check again, and the task stops at the first.
+	if err := w.store.Begin(ctx, task); err != nil {
+		return 0, 0, err
+	}
 	tokens, err := w.embed(ctx, profile, passages)
 	if err != nil {
+		return 0, 0, err
+	}
+	if err := w.store.Begin(ctx, task); err != nil {
 		return 0, 0, err
 	}
 	document := domain.Document{ID: task.EntryID, Passages: passages}
@@ -314,7 +322,9 @@ func (w *Worker) finish(ctx, taskCtx context.Context, task Task, log *slog.Logge
 		log.WarnContext(ctx, "embedding service unavailable; indexing paused", "error", err, "pause_ms", delay.Milliseconds())
 		w.release(ctx, task, 0)
 	default:
-		// A failure of the deployment: the task is retried after its lease.
+		// A failure of the deployment, such as a store error or a credential
+		// key the deployment lacks, is never recorded on the document: the
+		// task is retried after its lease, with no attempt counted.
 		log.ErrorContext(ctx, "indexing task failed", "error", err)
 	}
 }

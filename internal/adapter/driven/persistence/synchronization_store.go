@@ -391,6 +391,9 @@ func (s *SynchronizationStore) Removable(ctx context.Context, claim synchronizat
 func (s *SynchronizationStore) Remove(ctx context.Context, claim synchronization.Claim, sweep synchronization.Sweep, entryIDs []string) (int, error) {
 	var removed int64
 	err := s.sweepable(ctx, claim, sweep, false, "remove missed entries", func(tx pgx.Tx) error {
+		if err := lockEntries(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
+			return err
+		}
 		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
 			return err
 		}
@@ -544,6 +547,9 @@ func (s *SynchronizationStore) Leftovers(ctx context.Context, claim synchronizat
 func (s *SynchronizationStore) Forget(ctx context.Context, claim synchronization.Claim, entryIDs []string) error {
 	return s.write(ctx, claim, "delete source leftovers", func(tx pgx.Tx) error {
 		if _, err := fence(ctx, tx, claim); err != nil {
+			return err
+		}
+		if err := lockEntries(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
 			return err
 		}
 		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {

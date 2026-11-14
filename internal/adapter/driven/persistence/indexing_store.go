@@ -283,6 +283,14 @@ func ensureTasks(ctx context.Context, tx pgx.Tx, scope sources.Scope, sourceID s
 	return err
 }
 
+// lockEntries locks catalog entries before their tasks, in the order the
+// indexing writes take.
+func lockEntries(ctx context.Context, tx pgx.Tx, scope sources.Scope, sourceID string, entryIDs []string) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = ANY($4::uuid[]) ORDER BY id FOR UPDATE`,
+		scope.TenantID(), scope.OrganizationID(), sourceID, entryIDs)
+	return err
+}
+
 // deleteTasks removes the tasks of catalog entries before they, or their
 // index content, are deleted. It waits for a fenced index write in flight,
 // which holds the row of its task.

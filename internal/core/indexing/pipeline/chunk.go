@@ -117,19 +117,19 @@ func (c *chunker) paragraph(page int, text string) {
 		return
 	}
 	c.flush()
-	for _, piece := range c.pieces(words, maxWords, maxBytes) {
+	c.pieces(words, maxWords, maxBytes, func(piece string) bool {
 		c.body, c.words, c.bytes, c.firstPage = []string{piece}, 0, len(piece), page
 		c.flush()
-		if c.err != nil {
-			return
-		}
-	}
+		return c.err == nil
+	})
 }
 
 // pieces cuts the words of one long paragraph into pieces within the
-// bounds, preferring a sentence end, two pieces sharing OverlapWords words.
-func (c *chunker) pieces(words []string, maxWords, maxBytes int) []string {
-	var pieces []string
+// bounds, preferring a sentence end, and hands each to emit as it is cut, so
+// that the passage bound stops a huge paragraph early. Two pieces share
+// OverlapWords words, at most half of a piece, so each piece moves on by at
+// least half its length.
+func (c *chunker) pieces(words []string, maxWords, maxBytes int, emit func(string) bool) {
 	for start := 0; start < len(words); {
 		end, size := start, 0
 		for end < len(words) && end-start < maxWords {
@@ -147,7 +147,9 @@ func (c *chunker) pieces(words []string, maxWords, maxBytes int) []string {
 			// One word longer than a passage: cut at character boundaries.
 			for rest := words[start]; rest != ""; {
 				piece := cutBytes(rest, maxBytes)
-				pieces = append(pieces, piece)
+				if !emit(piece) {
+					return
+				}
 				rest = rest[len(piece):]
 			}
 			start++
@@ -161,17 +163,15 @@ func (c *chunker) pieces(words []string, maxWords, maxBytes int) []string {
 				}
 			}
 		}
-		pieces = append(pieces, strings.Join(words[start:end], " "))
-		if end == len(words) {
-			break
+		if !emit(strings.Join(words[start:end], " ")) || end == len(words) {
+			return
 		}
-		next := end - c.chunking.OverlapWords
+		next := end - min(c.chunking.OverlapWords, (end-start)/2)
 		if next <= start {
 			next = end
 		}
 		start = next
 	}
-	return pieces
 }
 
 func (c *chunker) flush() {

@@ -18,7 +18,8 @@ type Store interface {
 	// Begin checks, under the tenant, that the task is still leased at the
 	// current revision of its entry, and that its source is enabled and its
 	// owners live and active: ErrLeaseLost, ErrInactive, ErrGone, or
-	// domain.ErrOwnerDeleted otherwise.
+	// domain.ErrOwnerDeleted otherwise. The worker calls it before each stage
+	// that reads, sends or writes content.
 	Begin(ctx context.Context, task Task) error
 	// Renew extends the lease.
 	Renew(ctx context.Context, task Task) error
