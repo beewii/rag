@@ -90,7 +90,7 @@ not decisions: each one is reviewed and confirmed in the review of its epic.
 | 3 | Change detection, provider notifications, removal rule | Settled: [epic 3 review](03-synchronization-and-catalog.md) |
 | 4 | Supported formats, maturity of indecis-ocr, transient processing | Settled: [epic 4 review](04-extraction.md) |
 | 5 | Source of embeddings; indexing profiles; work queue | Settled: [epic 5 review](05-indexing.md) |
-| 6 | Access model (collection grants or identity-provider groups) | - |
+| 6 | Access model (collection grants or identity-provider groups) | Settled: [epic 6 review](06-collections-and-access.md) |
 | 8 | Answer generation in RAG; contract for Chat; authentication of external clients; identity toward Xolo | Cited answer in RAG, OpenAI-compatible API for Chat, scoped API keys, one Xolo application token per organization |
 | 9 | Retention, counters, logging | - |
 
