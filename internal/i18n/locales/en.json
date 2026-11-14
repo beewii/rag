@@ -363,7 +363,7 @@
   "indexing.failures.reason": "Reason",
   "indexing.retry.action": "Retry the failed documents",
   "indexing.retry.title": "Retry the failed documents",
-  "indexing.retry.message": "Every failed document of the served profile, and of a profile being built, is queued again with fresh attempts. Documents already indexed are not touched.",
+  "indexing.retry.message": "Every failed document of the served profile, and of a profile being built, is queued again with fresh attempts. Documents already indexed are not touched. Documents of a disabled source wait for it.",
   "indexing.retry.confirm": "Retry",
   "indexing.retry.unconfirmed": "Confirm the retry to queue the failed documents again.",
   "indexing.retry.requested": "The failed documents are queued again.",

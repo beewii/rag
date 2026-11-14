@@ -363,7 +363,7 @@
   "indexing.failures.reason": "Motivo",
   "indexing.retry.action": "Reintentar los documentos con error",
   "indexing.retry.title": "Reintentar los documentos con error",
-  "indexing.retry.message": "Cada documento con error del perfil servido, y de un perfil en construcción, vuelve a la cola con nuevos intentos. Los documentos ya indexados no se tocan.",
+  "indexing.retry.message": "Cada documento con error del perfil servido, y de un perfil en construcción, vuelve a la cola con nuevos intentos. Los documentos ya indexados no se tocan. Los documentos de una fuente desactivada la esperan.",
   "indexing.retry.confirm": "Reintentar",
   "indexing.retry.unconfirmed": "Confirme el reintento para volver a poner en cola los documentos con error.",
   "indexing.retry.requested": "Los documentos con error vuelven a estar en cola.",

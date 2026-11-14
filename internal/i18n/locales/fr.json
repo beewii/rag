@@ -363,7 +363,7 @@
   "indexing.failures.reason": "Raison",
   "indexing.retry.action": "Relancer les documents en échec",
   "indexing.retry.title": "Relancer les documents en échec",
-  "indexing.retry.message": "Chaque document en échec du profil servi, et d'un profil en construction, est remis en file avec de nouvelles tentatives. Les documents déjà indexés ne sont pas touchés.",
+  "indexing.retry.message": "Chaque document en échec du profil servi, et d'un profil en construction, est remis en file avec de nouvelles tentatives. Les documents déjà indexés ne sont pas touchés. Les documents d'une source désactivée l'attendent.",
   "indexing.retry.confirm": "Relancer",
   "indexing.retry.unconfirmed": "Confirmez la relance pour remettre en file les documents en échec.",
   "indexing.retry.requested": "Les documents en échec sont remis en file.",

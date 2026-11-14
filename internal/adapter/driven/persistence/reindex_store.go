@@ -382,14 +382,14 @@ func (s *ReindexStore) Failures(ctx context.Context, scope indexing.Scope, reque
 }
 
 // Retry goes through the state lock, as a switch or a cancel does, and makes
-// pending again only the failed tasks of the profiles read under it; it
-// queues no entry. An organization without a state has no task to retry.
+// pending again only the failed tasks of the profiles read under it, of a
+// source still enabled; it queues no entry. An organization without a state has no task to retry.
 func (s *ReindexStore) Retry(ctx context.Context, scope indexing.Scope) error {
 	err := s.write(ctx, scope, "retry indexing failures", func(tx pgx.Tx, state *reindex.State) error {
 		_, err := tx.Exec(ctx, `
-			UPDATE indexing_tasks SET state = 'pending', reason = NULL, attempts = 0, passages = NULL, due_at = now(), priority = 1,
+			UPDATE indexing_tasks t SET state = 'pending', reason = NULL, attempts = 0, passages = NULL, due_at = now(), priority = 1,
 				lease_token = NULL, lease_expires_at = NULL, updated_at = now()
-			WHERE tenant_id = $1 AND organization_id = $2 AND storage_number IN ($3, $4) AND state = 'failed'`,
+			WHERE t.tenant_id = $1 AND t.organization_id = $2 AND t.storage_number IN ($3, $4) AND t.state = 'failed' AND `+enabledSource,
 			scope.TenantID(), scope.OrganizationID(), state.Serving, state.Building)
 		return err
 	})

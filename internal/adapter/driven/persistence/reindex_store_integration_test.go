@@ -389,6 +389,25 @@ func TestReindexFailuresAndRetryStayInTheirOrganization(t *testing.T) {
 		if err := f.owner.QueryRow(ctx, `SELECT count(*) FROM indexing_tasks WHERE tenant_id = $1`, sourceTenantA).Scan(&count); err != nil || count != 3 {
 			t.Fatalf("tasks after the retry = %d, %v, want no new one", count, err)
 		}
+		// A disabled source keeps its failures: they wait for it.
+		if err := f.appExec(t, sourceTenantA, `UPDATE indexing_tasks SET state = 'failed', reason = 'corrupted' WHERE entry_id = $1`, entries[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		disabled := source
+		disabled.State = sources.StateDisabled
+		current, err := f.store.Get(ctx, f.a1, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Update(ctx, f.a1, f.actorA, disabled, current.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Retry(ctx, scope); err != nil {
+			t.Fatal(err)
+		}
+		if state, _, _ := f.taskOf(t, entries[0].ID, 1); state != "failed" {
+			t.Fatalf("a retry queued the failure of a disabled source: %s", state)
+		}
 		// An organization without a state has nothing to retry.
 		if err := store.Retry(ctx, indexingScope(t, f.a2)); err != nil {
 			t.Fatalf("retry without a state = %v", err)
