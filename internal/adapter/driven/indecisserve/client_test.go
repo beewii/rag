@@ -301,6 +301,9 @@ func TestEmbedRefusesWrongResponses(t *testing.T) {
 		{"repeated index", func(w http.ResponseWriter) {
 			answer(w, model.Name, []item{{Index: &one, Embedding: vector("a", 3)}, {Index: &one, Embedding: vector("b", 3)}}, 2)
 		}},
+		{"null coordinate", func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"model":"` + model.Name + `","data":[{"index":0,"embedding":[0.1,0.2,0.3]},{"index":1,"embedding":[null,null,null]}]}`))
+		}},
 		{"malformed body", func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"data": [` + sentinel)) }},
 		{"value out of range", func(w http.ResponseWriter) {
 			_, _ = w.Write([]byte(`{"model":"` + model.Name + `","data":[{"index":0,"embedding":[1e300,0,0]},{"index":1,"embedding":[0,0,0]}]}`))
@@ -424,6 +427,26 @@ func TestEmbedHonoursCancellation(t *testing.T) {
 			t.Fatalf("the retry delay outlived the cancellation: %v", elapsed)
 		}
 	})
+}
+
+func TestEmbedReleasesSlotsWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	e := newEndpoint(t, func(w http.ResponseWriter, _ *http.Request, body request, n int) {
+		if n == 2 {
+			cancel()
+		}
+		answerAll(w, body)
+	})
+	client, _ := newClient(t, e.server.URL, Options{BatchSize: 1, Concurrency: 1})
+	if _, err := client.Embed(ctx, model, []string{"a", "b", "c", "d", "e"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if len(client.slots) != 0 {
+		t.Fatalf("%d slots still held", len(client.slots))
+	}
+	if _, err := client.Embed(context.Background(), model, []string{"a"}); err != nil {
+		t.Fatalf("the next call = %v", err)
+	}
 }
 
 func TestNewRefusesInvalidOptions(t *testing.T) {

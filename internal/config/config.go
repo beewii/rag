@@ -627,7 +627,7 @@ func (c Config) validateEmbedding() []error {
 			errs = append(errs, errors.New("embedding URL must use https outside development, except for a loopback host"))
 		}
 	}
-	if len(c.EmbeddingAPIKey) > maxEmbeddingAPIKeyBytes || strings.ContainsFunc(c.EmbeddingAPIKey, func(r rune) bool { return r < 0x21 || r == 0x7f }) {
+	if len(c.EmbeddingAPIKey) > maxEmbeddingAPIKeyBytes || strings.ContainsFunc(c.EmbeddingAPIKey, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
 		errs = append(errs, errors.New("embedding API key must hold at most 1 KiB of visible ASCII characters"))
 	}
 	if c.EmbeddingAPIKey != "" && c.EmbeddingURL == "" {

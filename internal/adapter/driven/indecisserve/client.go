@@ -99,19 +99,34 @@ func (c *Client) Embed(ctx context.Context, model domain.EmbeddingModel, texts [
 		tokens   int64
 		firstErr error
 	)
+	fail := func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if firstErr == nil {
+			firstErr = err
+			cancel()
+		}
+	}
+batches:
 	for start := 0; start < len(texts); start += c.batchSize {
+		// A batch starts once it holds a slot, so a large input never parks
+		// one goroutine per batch.
+		select {
+		case c.slots <- struct{}{}:
+		case <-ctx.Done():
+			fail(ctx.Err())
+			break batches
+		}
 		end := min(start+c.batchSize, len(texts))
 		wait.Go(func() {
+			defer func() { <-c.slots }()
 			batch, used, err := c.batch(ctx, model, texts[start:end])
-			mu.Lock()
-			defer mu.Unlock()
 			if err != nil {
-				if firstErr == nil {
-					firstErr = err
-					cancel()
-				}
+				fail(err)
 				return
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			copy(vectors[start:end], batch)
 			tokens += used
 		})
@@ -123,16 +138,10 @@ func (c *Client) Embed(ctx context.Context, model domain.EmbeddingModel, texts [
 	return domain.Embeddings{Vectors: vectors, Tokens: tokens}, nil
 }
 
-// batch sends one batch within a slot, retrying the failures that can clear
-// on their own.
+// batch sends one batch, retrying the failures that can clear on their own.
+// Its caller holds a slot for it, through the retry delays too: a service
+// that fails takes no more requests meanwhile.
 func (c *Client) batch(ctx context.Context, model domain.EmbeddingModel, texts []string) ([][]float32, int64, error) {
-	select {
-	case c.slots <- struct{}{}:
-	case <-ctx.Done():
-		return nil, 0, ctx.Err()
-	}
-	defer func() { <-c.slots }()
-
 	body, err := json.Marshal(request{Model: model.Name, Input: texts, EncodingFormat: "float"})
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: encode request", domain.ErrEmbeddingMisconfigured)
@@ -165,8 +174,9 @@ type request struct {
 
 type response struct {
 	Data []struct {
-		Index     *int      `json:"index"`
-		Embedding []float32 `json:"embedding"`
+		Index *int `json:"index"`
+		// A null coordinate decodes to nil, never to a silent zero.
+		Embedding []*float32 `json:"embedding"`
 	} `json:"data"`
 	Model string `json:"model"`
 	Usage struct {
@@ -256,7 +266,14 @@ func decode(raw []byte, model domain.EmbeddingModel, count int) ([][]float32, in
 		if len(item.Embedding) != model.Dimension {
 			return nil, 0, fmt.Errorf("%w: a vector has %d dimensions, want %d", domain.ErrEmbeddingMisconfigured, len(item.Embedding), model.Dimension)
 		}
-		vectors[*item.Index] = item.Embedding
+		values := make([]float32, model.Dimension)
+		for i, value := range item.Embedding {
+			if value == nil {
+				return nil, 0, fmt.Errorf("%w: a vector has a null coordinate", domain.ErrEmbeddingMisconfigured)
+			}
+			values[i] = *value
+		}
+		vectors[*item.Index] = values
 	}
 	if parsed.Usage.PromptTokens < 0 {
 		return nil, 0, fmt.Errorf("%w: negative token count", domain.ErrEmbeddingMisconfigured)
