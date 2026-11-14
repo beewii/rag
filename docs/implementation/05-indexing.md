@@ -65,9 +65,11 @@ collection (epic 6), and no quality tuning (epic 10).
   migration registers each one in an `index_profiles` table, with a short
   storage number, and the code holds its definition.
 - The first profile is `bekko-a25m-384-v1`: extraction pipeline 1, the
-  chunking below, `bekko-embedding-v1-a25m` (MIT) at 384 dimensions, amoxtli
-  in its `simple` text configuration with its default chunk size of 2,000
-  words. On the indecis benchmarks it is the best compromise within one
+  chunking below, `bekko-embedding-v1-a25m` (MIT) at 384 dimensions, read
+  up to 512 tokens a text (`indecis-serve -max-len 512`), and amoxtli in its
+  `simple` text configuration with its default `MaxWords` of 2,000, which
+  makes it cut a section longer than 12,000 characters. On the indecis
+  benchmarks it is the best compromise within one
   language, at about 3,300 tokens a second per core.
 - The deployment chooses the target profile with `RAG_INDEX_PROFILE`, among
   the registered ones. Choosing per organization is deferred.
@@ -83,6 +85,8 @@ collection (epic 6), and no quality tuning (epic 10).
   registers a profile creates its schema for every tenant, and the tenant
   trigger creates one for every registered profile not retired. The
   application role still holds `CREATE` on index schemas only.
+- The function that derives a schema name, and the name patterns the purge
+  hook and the migrations check, gain the profile suffix (#35).
 - The profile-less schema of epic 1 (`idx_<tenant hex>`) holds full-text
   passages with a 768-dimension placeholder column, and nothing has written
   product content to it, since no pipeline existed. The migration of #35
@@ -106,13 +110,22 @@ collection (epic 6), and no quality tuning (epic 10).
   gets a task for the new profile, at reindex priority. Meanwhile each
   content change is indexed under both profiles, so the serving index stays
   current.
-- When every task of the building profile of an organization is final,
-  indexed or failed, the organization serves it in one transaction, and the
-  tasks of the old profile are deleted. Search therefore reads exactly one
-  profile before, during and after the switch.
+- When every task of the building profile of an organization is final, the
+  organization serves it in one transaction, and the tasks of the old
+  profile are deleted. Search therefore reads exactly one profile before,
+  during and after the switch.
+- A build task that failed for a reason that can change, a connector class,
+  an extraction `timeout` or `embedding_refused`, is not final for the
+  switch: it is queued again after `RAG_INDEXING_MAX_BACKOFF`, so an outage
+  of a source during a build delays the switch instead of dropping its
+  documents. A build task failed for a permanent reason is final: that
+  document leaves search at the switch, as it would on a new revision, and
+  the Indexing screen lists it as failed with its reason. The build progress
+  shows these failures before the switch. The tasks of a disabled source do
+  not hold the switch; they run when it is enabled again.
 - Naming the serving profile again in `RAG_INDEX_PROFILE` cancels a build:
-  its tasks are deleted, and what it already wrote stays in its schema until
-  the profile is retired.
+  `building` is cleared, its tasks are deleted, and what it already wrote
+  stays in its schema until the profile is retired.
 - Retiring a profile is a deliberate step, never a side effect: an operator
   command run as the migration owner drops the schemas of a profile and
   marks it retired. It refuses the target profile and a profile that an
@@ -139,13 +152,24 @@ paragraphs extraction returns. The rules of the first profile:
   one line, then its paragraphs. A page with only a heading yields no
   passage of its own: the heading joins the path of what follows.
 - A CSV record, a code block or an OCR page is a paragraph like any other.
-- A passage holds at most 300 words, which stays under the 512 tokens of the
-  model and far under the chunk size of amoxtli, so amoxtli never cuts it
-  again and the stored text is the embedded text.
+- A passage also holds at most 1,800 bytes, heading path included; the
+  heading path keeps the nearest headings within 200 bytes. A passage over
+  either bound is cut as a long paragraph is. On French or English prose
+  that is about 450 tokens, under the 512 the model reads. Text that turns
+  into more tokens per byte, such as numbers, symbols or some code, can pass
+  512 tokens: indecis-serve then embeds its first 512 tokens, and the stored
+  text, which full-text search reads in full, keeps the rest. This bounded
+  gap is accepted for the first profile; counting tokens with the model's
+  tokenizer is a later profile's choice.
+- The largest passage of a profile stays under the cut size of its amoxtli
+  options, 12,000 characters for the first one, so amoxtli never cuts it
+  again and the stored text, which amoxtli trims of its outer spaces, is the
+  embedded text.
 - The identifier of a passage is its position in the document followed by
   its first page, such as `12-p3`, so a result can name its page.
-- A document with no text, such as a blank scan, has no passage: its earlier
-  passages are deleted and it is indexed with none. A document that would
+- A document with no text, such as a blank scan, has no passage: it goes
+  through the delete of the index port, which removes its earlier passages,
+  and it is indexed with none. A document that would
   yield more than `RAG_INDEXING_MAX_PASSAGES` passages fails with
   `too_many_passages`.
 
@@ -175,12 +199,15 @@ paragraphs extraction returns. The rules of the first profile:
   new or changed entry queues it, at the revision synchronization gave the
   entry, for the serving and the building profile. A reconciliation, at
   worker start and after a profile change, queues by pages the entries that
-  have no task for a profile, which also covers the catalog that existed
+  have no task for the serving or the building profile of their
+  organization, and for no other profile, which also covers the catalog that existed
   before the queue.
 - The worker claims a due task with `FOR UPDATE SKIP LOCKED` and a lease of
-  `RAG_INDEXING_LEASE`, renewed a third of the way through, in a short
-  transaction; the work runs outside it. Each commit checks that the lease is
-  still its own, so a worker that lost its lease commits nothing.
+  `RAG_INDEXING_LEASE`, in a short transaction; the work runs outside it.
+  While the task runs, the worker renews the lease every third of its length,
+  so a 10-minute extraction keeps it; a renewal that fails stops the task.
+  Each commit checks that the lease is still its own, so a worker that lost
+  its lease commits nothing.
 - Changes come before reindex tasks, then the earliest due. One worker runs
   at most `RAG_INDEXING_CONCURRENCY` tasks, and at most
   `RAG_INDEXING_TENANT_CONCURRENCY` tasks of one tenant run at once across
@@ -210,10 +237,16 @@ For one claimed task:
 6. record the task indexed, and, for the serving profile, the content state
    `unchanged`.
 
-- The index write makes no network call: the adapter hands amoxtli the
-  vectors of the write, so its transactions last the database work only, and
-  a failed embedding leaves the earlier passages in place. amoxtli replaces a
-  document in one transaction, so a failed write leaves them too.
+- The index write makes no network call. amoxtli v0.19.0 embeds through its
+  model client inside its write transaction and accepts no vector, so the
+  adapter gives it a model client that serves the vectors computed at step 4
+  for the exact passage texts, trimmed as amoxtli trims them, and fails on
+  any other text, which rolls the write back. Its transactions therefore
+  last the database work only, and a failed embedding leaves the earlier
+  passages in place. amoxtli replaces a document in one transaction, so a
+  failed write leaves them too.
+- The index port changes accordingly: a passage carries its vector, and a
+  document is written under a profile (#35, #36).
 - A write is fenced: under the document lock, in the barrier transaction,
   the adapter checks that the task still exists, at the revision written and
   under the lease of the writer. A stale worker therefore cannot overwrite a
@@ -232,13 +265,15 @@ For one claimed task:
     or `ocr_unavailable`, or `too_many_passages`;
   - after `RAG_INDEXING_MAX_ATTEMPTS` attempts, with an exponential backoff
     from one minute to `RAG_INDEXING_MAX_BACKOFF` with jitter, when it can:
-    an extraction `timeout` or a connector class.
+    an extraction `timeout`, a connector class, or `embedding_refused`, when
+    the endpoint refuses a batch for its content (`400`, `413` or `422`).
   A failed task records the classified reason, and, for the serving profile,
   the content state `failed`. A new revision, a retry or a reindex queues it
   again.
-- A failure of the embedding service never fails a document: an unreachable,
-  slow or refused endpoint, a rate limit, an authentication failure, or a
-  response with the wrong count, model or dimension.
+- Any other failure of the embedding service never fails a document: an
+  unreachable or slow endpoint, a server error, a rate limit, an
+  authentication failure, an unknown model, or a response with the wrong
+  count, model or dimension.
   - The adapter retries one request up to three times, after 1, 2 and 4
     seconds, or after the `Retry-After` it receives, 30 seconds at most.
   - A request lasts at most `RAG_EMBEDDING_TIMEOUT`, and one worker sends at
@@ -248,6 +283,11 @@ For one claimed task:
     from one minute to `RAG_INDEXING_MAX_BACKOFF`, so an outage does not
     churn the queue.
   - Nothing is deleted: the catalog and the earlier passages stay.
+  - An authentication failure, an unknown model, or a wrong count, model or
+    dimension will not clear without the operator: each pause logs it at
+    error level with its class. The Indexing screen does not show it, and
+    the documents stay pending, until the epic 9 review decides how an
+    outage is shown.
 - A failure of the deployment, such as a store error, follows epic 4: it is
   returned, never recorded on the document, and the task is retried after
   its lease.
@@ -258,7 +298,8 @@ For one claimed task:
 
 - A task is `pending`, `indexing` while leased, `indexed` or `failed`, with
   a classified reason when failed: an extraction reason, a connector class,
-  or `too_many_passages`. Embedding failures are never a document reason.
+  `too_many_passages` or `embedding_refused`. No other embedding failure is
+  a document reason.
 - The Indexing screen requires `manage_sources`, like the Source screens. It
   shows, for the organization, the totals by state of the serving profile,
   the progress of a profile being built, the failed documents with their
@@ -311,19 +352,23 @@ and the `RAG_INDEXING_*` ones with #36.
 - An extracted document is split, embedded through indecis-serve and
   indexed under the target profile (#34, #35, #36).
 - Adapter tests against a fake endpoint cover a success, a timeout, a rate
-  limit with `Retry-After`, an authentication failure, and a wrong count,
-  model or dimension; no log or error holds a text or the key (#34).
+  limit with `Retry-After`, an authentication failure, a batch refused for
+  its content, and a wrong count, model or dimension; no log or error holds a text or the key (#34).
 - Tests index one document under two profiles of different dimensions and
   prove that a search on one never returns passages of the other, and that a
   vector of the wrong dimension is refused (#35).
 - Each document carries an indexing state; a failure is visible with its
   reason and retried within the limits (#36, #38).
+- Chunking tests cover an empty text, a page with only a heading, a
+  paragraph over 300 words, a passage under 300 words but over 1,800 bytes,
+  and a paginated OCR document; no passage passes either bound (#36).
 - Tests interrupt the pipeline and resume it without duplicate passages, run
   it twice on an unchanged document and count no second embedding call, and
   prove that a stale worker writes nothing and that a removed document keeps
   no passage (#36).
 - A profile change reindexes without any source change; search reads one
-  profile before, during and after the switch; a build is resumed and
+  profile before, during and after the switch; a build task failed for a
+  reason that can change holds the switch; a build is resumed and
   cancelled; retiring a profile is refused while it is in use (#37).
 - The Indexing screen covers its states, an empty organization and a build
   in progress, in the full document and the HTMX fragment (#38).
