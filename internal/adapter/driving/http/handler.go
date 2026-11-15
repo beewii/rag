@@ -42,6 +42,9 @@ type Options struct {
 	// Indexing serves the Indexing screen, beside the Sources screens; nil
 	// leaves it unregistered.
 	Indexing indexingConsole
+	// Collections serves the Collections screens; nil leaves them
+	// unregistered.
+	Collections collectionManager
 
 	BaseURL                string
 	FormActionOrigins      []string
@@ -76,6 +79,7 @@ type handler struct {
 	sourceConsole         sourceManager
 	syncConsole           syncConsole
 	indexConsole          indexingConsole
+	collectionConsole     collectionManager
 	platform              platformManager
 	authOrigin            *url.URL
 	baseHostname          string
@@ -129,7 +133,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, platform: options.Platform,
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, platform: options.Platform,
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:         !options.Development,
@@ -225,6 +229,9 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 		if h.indexConsole != nil {
 			h.registerIndexingRoutes(mux)
 		}
+	}
+	if h.collectionConsole != nil {
+		h.registerCollectionRoutes(mux)
 	}
 
 	// The tenant console. Reads stay available in every console mode because

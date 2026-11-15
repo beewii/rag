@@ -82,6 +82,16 @@
 // actions and the failures of the page shown, whose stable identifiers let
 // htmx give the focus back to the control that had it.
 //
+// When Options.Collections is set, /o/{organizationSlug}/collections routes
+// require the manage_collections organization permission, reads and
+// confirmations included, and never the console write gate: collections are
+// local in every mode, and the permission opens no content. They accept
+// URL-encoded forms only. The edit form carries the version of the
+// collection it was rendered from, with full precision, so a stale form is a
+// conflict; a refused edit keeps the typed values with that version, and a
+// conflict on the current version is a name already taken. Removal goes
+// through a confirmation page and carries no version.
+//
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from
 // github.com/axadrn/shadcn-templ/v2/components and composed in views. The

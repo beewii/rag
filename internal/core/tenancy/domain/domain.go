@@ -135,8 +135,8 @@ func TenantRoles() []RoleDefinition[TenantRole] {
 
 func OrganizationRoles() []RoleDefinition[OrganizationRole] {
 	return []RoleDefinition[OrganizationRole]{
-		{OrganizationRoleOwner, []Permission{PermissionManageOrganizationMembers, PermissionManageOrganizationOwners, PermissionManageTeams, PermissionManageSources}},
-		{OrganizationRoleAdmin, []Permission{PermissionManageOrganizationMembers, PermissionManageTeams, PermissionManageSources}},
+		{OrganizationRoleOwner, []Permission{PermissionManageOrganizationMembers, PermissionManageOrganizationOwners, PermissionManageTeams, PermissionManageSources, PermissionManageCollections}},
+		{OrganizationRoleAdmin, []Permission{PermissionManageOrganizationMembers, PermissionManageTeams, PermissionManageSources, PermissionManageCollections}},
 		{OrganizationRoleMember, []Permission{}},
 	}
 }

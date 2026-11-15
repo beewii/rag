@@ -198,6 +198,7 @@ internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/indexing/                       search index port, scoped by tenant and organization
 internal/core/sources/                        organization sources, their document catalog, its synchronization and extraction, and the connector contract
+internal/core/collections/                    organization collections, the unit of access
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
@@ -288,11 +289,14 @@ vectors, refused when their dimension is not the profile's. The worker
 checks `RAG_INDEX_PROFILE` and the registered profiles against the
 definitions of the binary at startup, and deletes the index content of a
 removed document under every profile in use.
-Collections and their access, not built yet, follow
+Collections and their access follow
 [the epic 6 review](docs/implementation/06-collections-and-access.md): a
 collection holds catalog entries by explicit link, a grant gives it for
 reading to a member or a team of its organization, and one effective access
 service, read on every request, filters every search before ranking.
+`internal/core/collections` holds the collections themselves, and the HTTP
+adapter serves the Collections screens; document links and grants are not
+built yet.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -401,6 +405,14 @@ A credential is entered, replaced, never shown again, and no form accepts a
 file. A connection test runs within the request, bounded by
 `RAG_SOURCE_TEST_TIMEOUT`. Without `RAG_SOURCE_CREDENTIAL_KEY` the screens say
 so and refuse to save or use a credential.
+
+Collections group the documents of an organization and are its unit of
+access. Like sources they are local to RAG in both modes, and
+`manage_collections` (held by `org:owner` and `org:admin`) manages them from
+the Collections screens: create, rename, describe and, after a confirmation,
+remove. The permission opens no content. No collection route takes the
+console write gate. A name is unique within its organization without case;
+an edit carries the version it was based on, so a stale form is a conflict.
 
 An `admin:platform` may supply their own verified principal email as the first
 owner during standalone tenant creation. That exact account is linked at
@@ -561,6 +573,11 @@ identifiers only, without row-level security, for rag_app. Every
 organization with a source, removed ones included, serves the first
 profile, the only one a release registered before it. Rolling it back is
 refused while an organization serves or builds another profile.
+
+Migration `000032` adds `collections` under forced RLS, with a composite
+foreign key on the organization and no cascade, a trigger that freezes the
+collections of an owner pending deletion, and their deletion in the purge
+hook. Rolling it back is refused while a collection exists.
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is

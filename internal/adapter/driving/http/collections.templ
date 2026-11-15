@@ -1,0 +1,164 @@
+package httpadapter
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/label"
+	"github.com/axadrn/shadcn-templ/v2/components/table"
+	"github.com/axadrn/shadcn-templ/v2/components/textarea"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+)
+
+templ collectionsPage(state collectionsState) {
+	@layout(t(ctx, "collections.title")) {
+		@collectionsMain(state)
+	}
+}
+
+templ collectionsMain(state collectionsState) {
+	<title>{ t(ctx, "collections.title") }</title>
+	@appshell.Shell(state.Shell) {
+		<div class="flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.title") }</h1>
+				<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.intro", state.Organization.Name) }</p>
+			</div>
+			@button.Button(button.Props{Href: collectionsPath(state.Organization) + "/new", Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.add") } }
+		</div>
+		if len(state.Collections) == 0 {
+			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "collections.empty") }</p>
+		} else {
+			<div class="mt-8 border border-border bg-card">
+				@table.Table() {
+					@table.Header() {
+						@table.Row() {
+							@table.Head() { { t(ctx, "field.name") } }
+							@table.Head() { { t(ctx, "collections.field.description") } }
+						}
+					}
+					@table.Body() {
+						for _, item := range state.Collections {
+							@table.Row() {
+								@table.Cell(table.CellProps{Class: "min-w-40 max-w-64 whitespace-normal break-words"}) {
+									<a class="font-medium underline-offset-4 hover:underline" href={ templ.SafeURL(collectionPath(state.Organization, item.ID)) }>{ item.Name }</a>
+								}
+								@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-words"}) {
+									if item.Description == "" {
+										<span class="text-muted-foreground">{ t(ctx, "collections.description.none") }</span>
+									} else {
+										<span class="line-clamp-2 whitespace-pre-line">{ item.Description }</span>
+									}
+								}
+							}
+						}
+					}
+				}
+			</div>
+		}
+	}
+}
+
+templ newCollectionPage(state newCollectionState) {
+	@layout(t(ctx, "collections.new.title")) {
+		@newCollectionMain(state)
+	}
+}
+
+templ newCollectionMain(state newCollectionState) {
+	<title>{ t(ctx, "collections.new.title") }</title>
+	@appshell.Shell(state.Shell) {
+		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionsPath(state.Organization)) }>{ t(ctx, "collections.all") }</a></p>
+		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.new.title") }</h1>
+		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.new.intro") }</p>
+		<form
+			method="post"
+			action={ templ.SafeURL(collectionsPath(state.Organization)) }
+			hx-boost="false"
+			class="mt-6 grid max-w-2xl gap-4"
+			if state.Error != "" {
+				aria-describedby={ collectionFormErrorID }
+			}
+		>
+			if state.Error != "" {
+				@sourceAlert(state.Error, collectionFormErrorID)
+			}
+			@collectionFields(state.Form, "new-collection")
+			<div>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "collections.new.save") } }
+			</div>
+		</form>
+	}
+}
+
+// collectionFields renders the name and the description of a collection.
+// prefix keeps the identifiers unique on a page.
+templ collectionFields(form collectionForm, prefix string) {
+	@sourceField(sourceFieldProps{ID: prefix + "-name", Name: "name", Label: t(ctx, "field.name"), Value: form.Name, Required: true, MaxLength: "100", Autocomplete: "off"})
+	<div class="grid content-start gap-2">
+		@label.Label(label.Props{For: prefix + "-description"}) { { t(ctx, "collections.field.description") } }
+		@textarea.Textarea(textarea.Props{ID: prefix + "-description", Name: "description", Value: form.Description, Rows: 3, Attributes: templ.Attributes{"maxlength": "500", "aria-describedby": prefix + "-description-hint"}})
+		<p id={ prefix + "-description-hint" } class="text-xs text-muted-foreground">{ t(ctx, "collections.hint.description") }</p>
+	</div>
+}
+
+templ collectionPage(state collectionState) {
+	@layout(state.Collection.Name) {
+		@collectionMain(state)
+	}
+}
+
+templ collectionMain(state collectionState) {
+	<title>{ state.Collection.Name }</title>
+	@appshell.Shell(state.Shell) {
+		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionsPath(state.Organization)) }>{ t(ctx, "collections.all") }</a></p>
+		<h1 class="mt-4 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Collection.Name }</h1>
+		if state.Collection.Description != "" {
+			<p class="mt-2 max-w-2xl whitespace-pre-line break-words text-sm leading-6 text-muted-foreground">{ state.Collection.Description }</p>
+		}
+		<section class="mt-8" aria-labelledby="collection-edit-heading">
+			<h2 id="collection-edit-heading" class="text-lg font-semibold">{ t(ctx, "collections.section.edit") }</h2>
+			<form
+				method="post"
+				action={ templ.SafeURL(state.Path()) }
+				hx-boost="false"
+				class="mt-4 grid max-w-2xl gap-4"
+				if state.Error != "" {
+					aria-describedby={ collectionFormErrorID }
+				}
+			>
+				if state.Error != "" {
+					@sourceAlert(state.Error, collectionFormErrorID)
+				}
+				<input type="hidden" name="version" value={ state.EditVersion() }/>
+				@collectionFields(state.Form, "collection")
+				<div>
+					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "collections.edit.save") } }
+				</div>
+			</form>
+		</section>
+		<div class="mt-8">
+			@button.Button(button.Props{Href: state.Path() + "/delete", Variant: button.VariantDestructive, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.remove.action") } }
+		</div>
+	}
+}
+
+templ collectionRemovalPage(state collectionState) {
+	@layout(t(ctx, "collections.remove.title")) {
+		@collectionRemovalMain(state)
+	}
+}
+
+templ collectionRemovalMain(state collectionState) {
+	<title>{ t(ctx, "collections.remove.title") }</title>
+	@appshell.Shell(state.Shell) {
+		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.remove.title") }</h1>
+		<p class="mt-4 max-w-2xl break-words text-sm leading-6">{ t(ctx, "collections.remove.message", state.Collection.Name) }</p>
+		if state.Error != "" {
+			@sourceAlert(state.Error, collectionFormErrorID)
+		}
+		<form method="post" action={ templ.SafeURL(state.Path() + "/delete") } hx-boost="false" class="mt-6 flex flex-wrap gap-3">
+			<input type="hidden" name="confirm" value="yes"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Size: button.SizeSm}) { { t(ctx, "collections.remove.confirm") } }
+			@button.Button(button.Props{Href: state.Path(), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.remove.cancel") } }
+		</form>
+	}
+}

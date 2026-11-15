@@ -15,11 +15,12 @@ const sidebarCookieName = "sidebar_state"
 
 // Sections name the navigation item of the current page.
 const (
-	sectionNone     = ""
-	sectionMembers  = "members"
-	sectionTeams    = "teams"
-	sectionSources  = "sources"
-	sectionIndexing = "indexing"
+	sectionNone        = ""
+	sectionMembers     = "members"
+	sectionTeams       = "teams"
+	sectionSources     = "sources"
+	sectionIndexing    = "indexing"
+	sectionCollections = "collections"
 )
 
 // organizationShell gathers the chrome of a page of one organization. The
@@ -69,6 +70,9 @@ func (h *handler) organizationShell(r *http.Request, access tenantdomain.Organiz
 		if h.indexConsole != nil {
 			knowledge.Items = append(knowledge.Items, appshell.Item{Href: base + "/indexing", Label: t(ctx, "indexing.title"), Icon: icon.ScanText, Current: section == sectionIndexing})
 		}
+	}
+	if h.collectionConsole != nil && access.Role.Permits(tenantdomain.PermissionManageCollections) {
+		knowledge.Items = append(knowledge.Items, appshell.Item{Href: base + "/collections", Label: t(ctx, "collections.title"), Icon: icon.Library, Current: section == sectionCollections})
 	}
 
 	var members appshell.Group
