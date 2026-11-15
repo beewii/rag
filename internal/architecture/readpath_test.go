@@ -1,0 +1,94 @@
+package architecture
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// readPaths names the methods that read effective access or search the
+// index, and the only production files that may call them. Every read path
+// goes through reindex.Searcher, which asks the effective access service of
+// the collections context through the indexing access port; the index adapter
+// itself calls amoxtli. A new caller of one of these names fails the test,
+// whatever its receiver: widening the list is a reviewed decision.
+var readPaths = map[string][]string{
+	"ReadableCollections": {"internal/core/collections/service/access.go"},
+	"ReadableEntries":     {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/adapter.go"},
+	"ReadableDocuments":   {"internal/core/indexing/reindex/search.go"},
+	"Search":              {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go"},
+	"SearchFiltered":      {"internal/adapter/driven/amoxtli/adapter.go"},
+}
+
+// bypasses lists the calls of a guarded method outside its allowed files,
+// below root/internal, as "path: method". Tests and generated templ files are
+// not production read paths.
+func bypasses(t *testing.T, root string) []string {
+	t.Helper()
+	var found []string
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if entry.Name() == "testdata" && path != filepath.Join(root, "internal") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, "_templ.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			selector, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			allowed, guarded := readPaths[selector.Sel.Name]
+			if guarded && !slices.Contains(allowed, relative) {
+				found = append(found, relative+": "+selector.Sel.Name)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(found)
+	return found
+}
+
+func TestEveryReadPathGoesThroughTheAccessService(t *testing.T) {
+	if found := bypasses(t, filepath.Join("..", "..")); len(found) != 0 {
+		t.Fatalf("read paths bypass the effective access service or the filtered search:\n%s", strings.Join(found, "\n"))
+	}
+}
+
+// The guard fails on a handler that reads access or searches the index
+// itself.
+func TestTheReadPathGuardCatchesABypass(t *testing.T) {
+	found := bypasses(t, filepath.Join("testdata", "bypass"))
+	want := []string{"internal/adapter/driving/http/leak.go: ReadableEntries", "internal/adapter/driving/http/leak.go: Search"}
+	if !slices.Equal(found, want) {
+		t.Fatalf("bypasses = %v, want %v", found, want)
+	}
+}

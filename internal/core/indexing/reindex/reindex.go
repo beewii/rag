@@ -80,7 +80,7 @@ type Store interface {
 }
 
 // Service follows the target profile: it starts, cancels and completes the
-// builds of every organization, and searches the profile each one serves.
+// builds of every organization.
 type Service struct {
 	store      Store
 	index      driven.Index
@@ -180,20 +180,6 @@ func (s *Service) reconcile(ctx context.Context, organization Organization) erro
 		log.InfoContext(ctx, "index profile switched", "profile", s.target.ID(), "previous", state.Serving)
 	}
 	return nil
-}
-
-// Search searches the profile the organization serves, and that profile
-// only.
-func (s *Service) Search(ctx context.Context, scope domain.Scope, query string, limit int) ([]domain.SearchResult, error) {
-	storage, err := s.store.Serving(ctx, scope)
-	if err != nil {
-		return nil, err
-	}
-	profile, ok := s.profiles[storage]
-	if !ok {
-		return nil, fmt.Errorf("%w: storage %d", ErrUnknownProfile, storage)
-	}
-	return s.index.Search(ctx, scope, profile, query, limit)
 }
 
 // Progress counts the tasks of an organization.

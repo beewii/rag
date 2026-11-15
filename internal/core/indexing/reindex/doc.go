@@ -10,8 +10,10 @@
 // one transaction; a build task whose source did not answer is queued again
 // with fresh attempts and holds the switch until the source answers or is
 // disabled. Naming the served profile again cancels a build, and a third
-// target replaces it. Search reads the served profile only, so results come
-// from exactly one profile before, during and after a switch.
+// target replaces it. Searcher reads the served profile only, so results come
+// from exactly one profile before, during and after a switch. It asks the
+// access port first for the documents the member may read, and searches only
+// among them; an empty set returns nothing without asking the index.
 //
 // A reindex under the served profile queues every document of an
 // organization, or of one source, again. Retiring a profile is a separate,

@@ -54,11 +54,13 @@ func collectionError(err error, operation string) error {
 		return domain.ErrOwnerDeleted
 	case isUnique(err):
 		return domain.ErrConflict
-	case isConstraint(err, "collections_organization_fkey"), isConstraint(err, "collection_documents_collection_fkey"):
+	case isConstraint(err, "collections_organization_fkey"), isConstraint(err, "collection_documents_collection_fkey"), isConstraint(err, "collection_grants_collection_fkey"):
 		return domain.ErrNotFound
+	case isConstraint(err, "collection_grants_member_fkey"), isConstraint(err, "collection_grants_team_fkey"):
+		return domain.ErrSubjectGone
 	case isConstraint(err, "collection_documents_entry_fkey"):
 		return domain.ErrDocumentGone
-	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrDocumentGone), errors.Is(err, domain.ErrStaleCursor):
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrDocumentGone), errors.Is(err, domain.ErrStaleCursor), errors.Is(err, domain.ErrSubjectGone):
 		return err
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
@@ -170,10 +172,9 @@ func (s *CollectionStore) Update(ctx context.Context, scope domain.Scope, actor 
 	return item, nil
 }
 
-// Delete removes a collection and its document links in one transaction;
-// its grants (#43) will leave in the same one. The row is locked first, so a
-// link added meanwhile either lands before the links are removed or finds no
-// collection.
+// Delete removes a collection, its grants and its document links in one
+// transaction. The row is locked first, so a grant or a link added meanwhile
+// either lands before they are removed or finds no collection.
 func (s *CollectionStore) Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
 	return s.writeCollection(ctx, scope, "delete collection", func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT 1 FROM collections WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
@@ -182,6 +183,9 @@ func (s *CollectionStore) Delete(ctx context.Context, scope domain.Scope, actor 
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := removeCollectionGrants(ctx, tx, scope.TenantID(), scope.OrganizationID(), memberGrantActor(actor), `collection_id = $3`, id); err != nil {
 			return err
 		}
 		if _, err := removeCollectionLinks(ctx, tx, scope.TenantID(), scope.OrganizationID(), &actor, `collection_id = $3`, id); err != nil {

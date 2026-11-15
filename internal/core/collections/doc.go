@@ -16,7 +16,17 @@
 // The context sees them as catalog metadata only, never their content, and
 // never imports the sources context: the store reads the catalog itself. A
 // change adds or removes a bounded selection, all or none, and takes effect
-// on the next request without reindexing. The grants that open a collection
-// to members and teams come with #43. See
+// on the next request without reindexing.
+//
+// A grant gives a collection, for reading, to a member or a team of its
+// organization; a team grants nothing by itself. Grants leave with their
+// collection, their membership or their team. service.Access is the one
+// effective access service: it answers, from the current rows on every call,
+// the collections a member reads directly or through a team, and the catalog
+// entries a search for that member is filtered by. A grant counts only while
+// every link of its path is active. A collection the member may not read is
+// not found, an empty set stays empty, and a set above
+// domain.MaxReadableEntries is an error, never a truncated one. Other contexts
+// reach it through a port they own, which an adapter wires to it. See
 // docs/implementation/06-collections-and-access.md.
 package collections

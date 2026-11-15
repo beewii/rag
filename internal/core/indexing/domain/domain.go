@@ -18,6 +18,12 @@ var (
 	ErrInvalidScope    = errors.New("invalid index scope")
 	ErrInvalidDocument = errors.New("invalid index document")
 	ErrInvalidSearch   = errors.New("invalid index search")
+	// ErrUnknownCollection reports a search naming a collection the member
+	// may not read, which answers as one that does not exist.
+	ErrUnknownCollection = errors.New("unknown collection")
+	// ErrTooManyDocuments reports a readable set above MaxSearchDocuments,
+	// which is never truncated.
+	ErrTooManyDocuments = errors.New("too many readable documents")
 	// ErrStorageUnavailable reports a tenant whose index storage does not
 	// exist, or was removed.
 	ErrStorageUnavailable = errors.New("index storage unavailable")
@@ -143,6 +149,29 @@ func (d Document) ValidateFor(profile Profile) error {
 func ValidateDocumentID(id string) error {
 	if !identifier.MatchString(id) {
 		return fmt.Errorf("%w: invalid document identifier", ErrInvalidDocument)
+	}
+	return nil
+}
+
+// MaxSearchDocuments bounds the documents one search is filtered by: the
+// index binds three parameters per value, and PostgreSQL accepts 65,535 in a
+// query.
+const MaxSearchDocuments = 20000
+
+// ValidateSearchDocuments checks the documents a search is filtered by: 1 to
+// MaxSearchDocuments identifiers. An empty filter is refused, never read as
+// no filter.
+func ValidateSearchDocuments(documentIDs []string) error {
+	if len(documentIDs) == 0 {
+		return fmt.Errorf("%w: a search is filtered by at least one document", ErrInvalidSearch)
+	}
+	if len(documentIDs) > MaxSearchDocuments {
+		return ErrTooManyDocuments
+	}
+	for _, id := range documentIDs {
+		if err := ValidateDocumentID(id); err != nil {
+			return fmt.Errorf("%w: invalid document identifier", ErrInvalidSearch)
+		}
 	}
 	return nil
 }

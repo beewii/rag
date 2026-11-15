@@ -34,6 +34,11 @@
 // queue, extracts, chunks, embeds and writes each document, fenced by its
 // task, through Index.Apply. The reindex subpackage follows the target
 // profile: it builds it beside the served one for each organization,
-// switches once the build is final, and searches the served profile only.
-// See docs/implementation/05-indexing.md.
+// switches once the build is final, and its Searcher is the one read path:
+// it searches the served profile only, among the documents the effective
+// access of the member allows, which it reads through the Access port of
+// port/driven on every search. A search never runs unfiltered: a member who
+// reads nothing gets nothing without the index being asked. See
+// docs/implementation/05-indexing.md and
+// docs/implementation/06-collections-and-access.md.
 package indexing

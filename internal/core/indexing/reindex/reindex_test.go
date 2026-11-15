@@ -57,7 +57,8 @@ func (s *fakeStore) Reindex(_ context.Context, scope domain.Scope, sourceID stri
 
 type searchIndex struct {
 	domain.Profile
-	searched []int
+	searched  []int
+	documents []string
 }
 
 func (i *searchIndex) Replace(context.Context, domain.Scope, domain.Profile, domain.Document) error {
@@ -67,8 +68,8 @@ func (i *searchIndex) Delete(context.Context, domain.Scope, domain.Profile, stri
 func (i *searchIndex) Apply(context.Context, domain.Scope, domain.Profile, domain.Fence, domain.Document) error {
 	return nil
 }
-func (i *searchIndex) Search(_ context.Context, _ domain.Scope, profile domain.Profile, _ string, _ int) ([]domain.SearchResult, error) {
-	i.searched = append(i.searched, profile.Storage)
+func (i *searchIndex) Search(_ context.Context, _ domain.Scope, profile domain.Profile, _ string, _ int, documents []string) ([]domain.SearchResult, error) {
+	i.searched, i.documents = append(i.searched, profile.Storage), documents
 	return nil, nil
 }
 
@@ -145,26 +146,6 @@ func TestReconcileGoesOnAfterAFailedOrganization(t *testing.T) {
 	}
 	if got := strings.Join(store.calls, ","); got != "start 2 a,cancel b" {
 		t.Fatalf("calls = %s", got)
-	}
-}
-
-func TestSearchReadsTheServedProfileOnly(t *testing.T) {
-	store, index := &fakeStore{serving: 1}, &searchIndex{}
-	service := newService(t, store, index, 2)
-	target := scope(t, "a1111111-2222-4333-8444-555555555555")
-	if _, err := service.Search(context.Background(), target, "query", 10); err != nil {
-		t.Fatal(err)
-	}
-	store.serving = 2
-	if _, err := service.Search(context.Background(), target, "query", 10); err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(index.searched) != "[1 2]" {
-		t.Fatalf("searched %v, want the served profile each time", index.searched)
-	}
-	store.serving = 9
-	if _, err := service.Search(context.Background(), target, "query", 10); !errors.Is(err, ErrUnknownProfile) {
-		t.Fatalf("search of an unknown profile = %v", err)
 	}
 }
 

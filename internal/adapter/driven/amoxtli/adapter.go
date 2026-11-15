@@ -151,19 +151,33 @@ func (a *Adapter) Delete(ctx context.Context, scope domain.Scope, profile domain
 	})
 }
 
-func (a *Adapter) Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int) ([]domain.SearchResult, error) {
+// The PostgreSQL index applies a metadata filter inside its query, before
+// ranking and the limit.
+var _ index.FilterableIndex = (*postgres.Index)(nil)
+
+// Search keeps the organization collection, the organization boundary, and
+// adds the filter on the entry key: amoxtli reads an empty filter as none, so
+// it is refused before.
+func (a *Adapter) Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int, documentIDs []string) ([]domain.SearchResult, error) {
 	if err := validate(scope, profile); err != nil {
 		return nil, err
 	}
 	if err := domain.ValidateSearch(query, limit); err != nil {
 		return nil, err
 	}
+	if err := domain.ValidateSearchDocuments(documentIDs); err != nil {
+		return nil, err
+	}
+	values := make([]any, len(documentIDs))
+	for i, id := range documentIDs {
+		values[i] = id
+	}
 	key := indexKey{scope.TenantID(), profile.Storage}
 	tenant, err := a.acquire(ctx, key, profile)
 	if err != nil {
 		return nil, err
 	}
-	found, err := tenant.search.Search(ctx, query, index.SearchOptions{
+	found, err := tenant.search.SearchFiltered(ctx, query, index.Filter{index.In(entryKey, values...)}, index.SearchOptions{
 		MaxResults:  limit,
 		Collections: []model.CollectionID{model.CollectionID(scope.OrganizationID())},
 	})

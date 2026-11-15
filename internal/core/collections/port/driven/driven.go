@@ -1,5 +1,6 @@
-// Package driven declares the seam the collections context consumes: the
-// store of collections and of their documents.
+// Package driven declares the seams the collections context consumes: the
+// store of collections, of their documents and of their grants, and the
+// store of effective access.
 package driven
 
 import (
@@ -27,8 +28,9 @@ type Store interface {
 	// version, its UpdatedAt, is still version; a collection changed since,
 	// or a name already used, is ErrConflict.
 	Update(ctx context.Context, scope domain.Scope, actor domain.Actor, item domain.Collection, version time.Time) (domain.Collection, error)
-	// Delete removes a collection and its document links, with one fact per
-	// link. Deleting an absent collection succeeds.
+	// Delete removes a collection, its grants and its document links, with
+	// one fact per grant and per link. Deleting an absent collection
+	// succeeds.
 	Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error
 
 	// Documents lists the documents linked to a collection. A cursor that
@@ -49,4 +51,31 @@ type Store interface {
 	// RemoveDocuments unlinks catalog entries from a collection and returns
 	// the number of links removed; an absent link is skipped.
 	RemoveDocuments(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, entryIDs []string) (int, error)
+
+	// Grants lists the grants of a collection, members first, each by label.
+	Grants(ctx context.Context, scope domain.Scope, collectionID string) ([]domain.Grant, error)
+	// Grantees lists the members and the teams of the organization the
+	// collection is not granted to yet, members first, each by label.
+	Grantees(ctx context.Context, scope domain.Scope, collectionID string) ([]domain.Grantee, error)
+	// Grant gives the collection to a member or a team of its organization
+	// and reports whether the grant is new; a grant that exists already is
+	// kept as it is and records nothing. A subject that is not in the
+	// organization is ErrSubjectGone.
+	Grant(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, kind domain.SubjectKind, subjectID string) (bool, error)
+	// Revoke removes a grant and reports whether it existed.
+	Revoke(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, kind domain.SubjectKind, subjectID string) (bool, error)
+}
+
+// AccessStore reads effective access from the current rows, on every call.
+// A grant counts only while every link of its path is active: the tenant,
+// the organization, the account and its organization membership, and for a
+// team grant the team and the team membership.
+type AccessStore interface {
+	// ReadableCollections returns the identifiers of the collections of the
+	// organization the account may read, in identifier order.
+	ReadableCollections(ctx context.Context, scope domain.Scope, accountID string) ([]string, error)
+	// ReadableEntries returns the catalog entries linked to a collection the
+	// account may read, or to that one collection when collectionID is set,
+	// in identifier order and without duplicates: at most limit of them.
+	ReadableEntries(ctx context.Context, scope domain.Scope, accountID, collectionID string, limit int) ([]string, error)
 }

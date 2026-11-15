@@ -84,6 +84,26 @@ func (f *fakeStore) RemoveDocuments(_ context.Context, _ domain.Scope, _ domain.
 	return len(entryIDs), f.err
 }
 
+func (f *fakeStore) Grants(context.Context, domain.Scope, string) ([]domain.Grant, error) {
+	f.calls = append(f.calls, "grants")
+	return nil, f.err
+}
+
+func (f *fakeStore) Grantees(context.Context, domain.Scope, string) ([]domain.Grantee, error) {
+	f.calls = append(f.calls, "grantees")
+	return nil, f.err
+}
+
+func (f *fakeStore) Grant(_ context.Context, _ domain.Scope, _ domain.Actor, _ string, kind domain.SubjectKind, _ string) (bool, error) {
+	f.calls = append(f.calls, "grant:"+string(kind))
+	return true, f.err
+}
+
+func (f *fakeStore) Revoke(_ context.Context, _ domain.Scope, _ domain.Actor, _ string, kind domain.SubjectKind, _ string) (bool, error) {
+	f.calls = append(f.calls, "revoke:"+string(kind))
+	return true, f.err
+}
+
 func newService(t *testing.T, store *fakeStore) (*Collections, domain.Scope) {
 	t.Helper()
 	service, err := New(store)
@@ -256,5 +276,51 @@ func TestDocumentStoreErrorsAreWrapped(t *testing.T) {
 	}
 	if _, err := service.Sources(t.Context(), scope); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("sources = %v", err)
+	}
+}
+
+func TestGrantsValidateTheSubjectBeforeTheStore(t *testing.T) {
+	store := &fakeStore{}
+	service, scope := newService(t, store)
+	if given, err := service.Grant(t.Context(), scope, actor, collectionID, domain.SubjectTeam, entryA); err != nil || !given {
+		t.Fatalf("grant = %v, %v", given, err)
+	}
+	if revoked, err := service.Revoke(t.Context(), scope, actor, collectionID, domain.SubjectMember, entryA); err != nil || !revoked {
+		t.Fatalf("revoke = %v, %v", revoked, err)
+	}
+	if strings.Join(store.calls, ",") != "grant:team,revoke:member" {
+		t.Fatalf("calls = %v", store.calls)
+	}
+	store.calls = nil
+	for name, call := range map[string]func() error{
+		"unknown kind": func() error {
+			_, err := service.Grant(t.Context(), scope, actor, collectionID, "organization", entryA)
+			return err
+		},
+		"bad subject": func() error {
+			_, err := service.Revoke(t.Context(), scope, actor, collectionID, domain.SubjectTeam, "team")
+			return err
+		},
+		"bad collection": func() error {
+			_, err := service.Grant(t.Context(), scope, actor, "collection", domain.SubjectTeam, entryA)
+			return err
+		},
+		"no actor": func() error {
+			_, err := service.Grant(t.Context(), scope, domain.Actor{}, collectionID, domain.SubjectTeam, entryA)
+			return err
+		},
+		"grants of a bad collection": func() error { _, err := service.Grants(t.Context(), scope, "collection"); return err },
+		"grantees without scope":     func() error { _, err := service.Grantees(t.Context(), domain.Scope{}, collectionID); return err },
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if len(store.calls) != 0 {
+		t.Fatalf("invalid requests reached the store: %v", store.calls)
+	}
+	store.err = domain.ErrSubjectGone
+	if _, err := service.Grant(t.Context(), scope, actor, collectionID, domain.SubjectMember, entryA); !errors.Is(err, domain.ErrSubjectGone) || !strings.Contains(err.Error(), "grant collection") {
+		t.Fatalf("grant = %v", err)
 	}
 }

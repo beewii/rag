@@ -131,3 +131,31 @@ func TestDocumentQueryBoundsItsFields(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateSubjectAcceptsAKnownKindAndACanonicalUUID(t *testing.T) {
+	for _, kind := range []SubjectKind{SubjectMember, SubjectTeam} {
+		if err := ValidateSubject(kind, organization); err != nil {
+			t.Fatalf("%s = %v", kind, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		kind SubjectKind
+		id   string
+	}{
+		"unknown kind": {"organization", organization},
+		"empty kind":   {"", organization},
+		"malformed":    {SubjectTeam, "team"},
+		"uppercase":    {SubjectMember, strings.ToUpper(tenant)},
+	} {
+		if err := ValidateSubject(tc.kind, tc.id); !errors.Is(err, ErrInvalidGrant) {
+			t.Errorf("%s = %v, want ErrInvalidGrant", name, err)
+		}
+	}
+	if err := ValidateAccount("account"); !errors.Is(err, ErrInvalidScope) {
+		t.Fatalf("malformed account = %v", err)
+	}
+	// Three bound parameters per value must stay below the PostgreSQL limit.
+	if 3*MaxReadableEntries >= 65535 {
+		t.Fatalf("MaxReadableEntries = %d exceeds the parameter limit", MaxReadableEntries)
+	}
+}

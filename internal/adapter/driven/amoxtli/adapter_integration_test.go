@@ -208,7 +208,7 @@ func mustScope(t *testing.T, tenantID, organizationID string) domain.Scope {
 
 func searchDocuments(t *testing.T, adapter *Adapter, scope domain.Scope, query string) []string {
 	t.Helper()
-	found, err := adapter.Search(context.Background(), scope, testProfile, query, 10)
+	found, err := adapter.Search(context.Background(), scope, testProfile, query, 10, indexed(t, adapter, scope, testProfile))
 	if err != nil {
 		t.Fatalf("search %q: %v", query, err)
 	}
@@ -244,7 +244,7 @@ func TestIndexFindsADocumentOnlyInItsOrganizationAndTenant(t *testing.T) {
 			}
 		}
 
-		found, err := fixture.adapter.Search(ctx, a1, testProfile, "zephyrine", 10)
+		found, err := fixture.adapter.Search(ctx, a1, testProfile, "zephyrine", 10, indexed(t, fixture.adapter, a1, testProfile))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -347,7 +347,7 @@ func TestIndexTablesLiveInTheTenantSchemaOwnedByTheApplicationRole(t *testing.T)
 func TestIndexRefusesATenantWithoutSchema(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		scope := mustScope(t, randomUUID(t), randomUUID(t))
-		_, err := fixture.adapter.Search(context.Background(), scope, testProfile, "anything", 10)
+		_, err := fixture.adapter.Search(context.Background(), scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 		if !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("error = %v, want ErrStorageUnavailable", err)
 		}
@@ -500,7 +500,7 @@ func TestIndexSearchLimitBoundsPassages(t *testing.T) {
 		}
 
 		for _, limit := range []int{1, 3} {
-			found, err := fixture.adapter.Search(ctx, scope, testProfile, "quasar", limit)
+			found, err := fixture.adapter.Search(ctx, scope, testProfile, "quasar", limit, indexed(t, fixture.adapter, scope, testProfile))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -508,7 +508,7 @@ func TestIndexSearchLimitBoundsPassages(t *testing.T) {
 				t.Fatalf("limit %d returned %d passages in %+v", limit, got, found)
 			}
 		}
-		found, err := fixture.adapter.Search(ctx, scope, testProfile, "quasar", 20)
+		found, err := fixture.adapter.Search(ctx, scope, testProfile, "quasar", 20, indexed(t, fixture.adapter, scope, testProfile))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -529,7 +529,7 @@ func TestIndexReportsStorageDroppedUnderAnOpenPool(t *testing.T) {
 		}
 
 		fixture.dropSchema(t, tenantID)
-		if _, err := fixture.adapter.Search(ctx, scope, testProfile, "malachite", 10); !errors.Is(err, domain.ErrStorageUnavailable) {
+		if _, err := fixture.adapter.Search(ctx, scope, testProfile, "malachite", 10, indexed(t, fixture.adapter, scope, testProfile)); !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("search after the schema was dropped: %v, want ErrStorageUnavailable", err)
 		}
 		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); !errors.Is(err, domain.ErrStorageUnavailable) {
@@ -655,7 +655,7 @@ func TestIndexFirstUseSurvivesARetirement(t *testing.T) {
 
 		searched := make(chan error, 1)
 		go func() {
-			_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10)
+			_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 			searched <- err
 		}()
 		deadline := time.Now().Add(10 * time.Second)
@@ -713,7 +713,7 @@ func TestIndexReportsStorageDroppedDuringFirstUse(t *testing.T) {
 
 		searched := make(chan error, 1)
 		go func() {
-			_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10)
+			_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 			searched <- err
 		}()
 		deadline := time.Now().Add(10 * time.Second)
@@ -780,7 +780,7 @@ func TestIndexFirstUsersShareOneOpen(t *testing.T) {
 		searched := make(chan error, users)
 		for range users {
 			go func() {
-				_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10)
+				_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 				searched <- err
 			}()
 		}
@@ -837,8 +837,8 @@ func TestIndexRowsCanBeDeletedByTheMigrationOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		prefix := "rag://" + organizationID + "/%"
-		// The document carries no metadata, so only its chunks have rows.
-		for table, rows := range map[string]int64{"amoxtli_chunks": 1, "amoxtli_document_metadata": 0} {
+		// The document carries its entry key, so its metadata has a row too.
+		for table, rows := range map[string]int64{"amoxtli_chunks": 1, "amoxtli_document_metadata": 1} {
 			tag, err := fixture.owner.Exec(ctx, fmt.Sprintf(`DELETE FROM %s.%s WHERE source LIKE $1`, schema, table), prefix)
 			if err != nil {
 				t.Fatalf("delete from %s as the owner: %v", table, err)

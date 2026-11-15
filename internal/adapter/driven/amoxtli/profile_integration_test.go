@@ -95,7 +95,7 @@ func (f *indexFixture) chunksUnder(t *testing.T, scope domain.Scope, profile dom
 
 func searchUnder(t *testing.T, adapter *Adapter, scope domain.Scope, profile domain.Profile, query string) []string {
 	t.Helper()
-	found, err := adapter.Search(context.Background(), scope, profile, query, 10)
+	found, err := adapter.Search(context.Background(), scope, profile, query, 10, indexed(t, adapter, scope, profile))
 	if err != nil {
 		t.Fatalf("search %q under %s: %v", query, profile.ID(), err)
 	}

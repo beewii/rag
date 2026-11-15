@@ -35,6 +35,15 @@
 // filtered by that collection. amoxtli filters nothing when no collection is
 // given, which is why no method works without a scope.
 //
+// Each document records its identifier, the catalog entry, as the reserved
+// metadata _rag_entry, which amoxtli filters by and never publishes. A search
+// adds an In filter on it through SearchFiltered, inside the query of both
+// legs, so the documents a member may not read never take a place in the
+// limit. amoxtli reads an empty filter as no filter: the adapter refuses
+// one, and one above domain.MaxSearchDocuments values, since each binds three
+// parameters. A document written before the key matches no filter until it
+// is indexed again, which migration 000035 queues.
+//
 // The index keeps passage text. This package never logs it and never puts it
 // in an error.
 //

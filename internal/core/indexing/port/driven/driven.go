@@ -30,11 +30,26 @@ type Index interface {
 	// so neither a stale worker nor a removal that deleted the task first
 	// is undone; otherwise it is ErrFenced and writes nothing.
 	Apply(ctx context.Context, scope domain.Scope, profile domain.Profile, fence domain.Fence, document domain.Document) error
-	// Search returns the best matching passages of the profile, at most
-	// limit of them, grouped by document, best document first. It is
-	// lexical: no query is embedded. The limit bounds passages, not
-	// documents: several passages of one document count separately.
-	Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int) ([]domain.SearchResult, error)
+	// Search returns the best matching passages of the profile among the
+	// documents named, at most limit of them, grouped by document, best
+	// document first. The filter applies before ranking and the limit, so a
+	// passage of another document never takes a place; an empty or oversized
+	// filter is refused, never read as no filter. A document indexed without
+	// its identifier as filterable metadata matches nothing. It is lexical:
+	// no query is embedded. The limit bounds passages, not documents: several
+	// passages of one document count separately. Only reindex.Searcher calls
+	// it, with the documents the effective access of the member allows.
+	Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int, documentIDs []string) ([]domain.SearchResult, error)
+}
+
+// Access answers the documents a member may read, from the effective access
+// service of the collections context, which an adapter wires to this port.
+type Access interface {
+	// ReadableDocuments returns the documents of the organization the
+	// account may read, or of the one collection it names, without
+	// duplicates. A collection it may not read is ErrUnknownCollection, and a
+	// set above MaxSearchDocuments is ErrTooManyDocuments.
+	ReadableDocuments(ctx context.Context, scope domain.Scope, accountID, collectionID string) ([]string, error)
 }
 
 // Embedder computes the vectors of texts with the model of a profile. It

@@ -314,7 +314,7 @@ func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
 	if err := adapter.Delete(ctx, domain.Scope{}, testProfile, "doc-1"); !errors.Is(err, domain.ErrInvalidScope) {
 		t.Fatalf("delete without scope: %v", err)
 	}
-	if _, err := adapter.Search(ctx, domain.Scope{}, testProfile, "aurora", 10); !errors.Is(err, domain.ErrInvalidScope) {
+	if _, err := adapter.Search(ctx, domain.Scope{}, testProfile, "aurora", 10, []string{"doc"}); !errors.Is(err, domain.ErrInvalidScope) {
 		t.Fatalf("search without scope: %v", err)
 	}
 	invalid := domain.Document{ID: "doc-1", Passages: []domain.Passage{{ID: "p1", Text: secret}, {ID: "p1", Text: secret}}}
@@ -324,10 +324,10 @@ func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
 	if err := adapter.Delete(ctx, scope, testProfile, "a/b"); !errors.Is(err, domain.ErrInvalidDocument) {
 		t.Fatalf("delete an invalid identifier: %v", err)
 	}
-	if _, err := adapter.Search(ctx, scope, testProfile, " ", 10); !errors.Is(err, domain.ErrInvalidSearch) {
+	if _, err := adapter.Search(ctx, scope, testProfile, " ", 10, []string{"doc"}); !errors.Is(err, domain.ErrInvalidSearch) {
 		t.Fatalf("search a blank query: %v", err)
 	}
-	if _, err := adapter.Search(ctx, scope, testProfile, "aurora", 0); !errors.Is(err, domain.ErrInvalidSearch) {
+	if _, err := adapter.Search(ctx, scope, testProfile, "aurora", 0, []string{"doc"}); !errors.Is(err, domain.ErrInvalidSearch) {
 		t.Fatalf("search without limit: %v", err)
 	}
 }
@@ -340,7 +340,7 @@ func TestClosedAdapterRefusesOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.Search(context.Background(), scope, testProfile, "aurora", 10); !errors.Is(err, errClosed) {
+	if _, err := adapter.Search(context.Background(), scope, testProfile, "aurora", 10, []string{"doc"}); !errors.Is(err, errClosed) {
 		t.Fatalf("search on a closed adapter: %v", err)
 	}
 }

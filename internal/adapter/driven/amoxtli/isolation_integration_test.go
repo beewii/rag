@@ -27,7 +27,7 @@ import (
 // found searches through the port and returns "document/passage" pairs.
 func found(t *testing.T, index driven.Index, scope domain.Scope, query string, limit int) []string {
 	t.Helper()
-	results, err := index.Search(context.Background(), scope, testProfile, query, limit)
+	results, err := index.Search(context.Background(), scope, testProfile, query, limit, indexed(t, index.(*Adapter), scope, testProfile))
 	if err != nil {
 		t.Fatalf("search %q: %v", query, err)
 	}

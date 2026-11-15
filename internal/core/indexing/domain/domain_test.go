@@ -114,3 +114,18 @@ func TestValidateSearch(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateSearchDocumentsRefusesAnEmptyOrOversizedFilter(t *testing.T) {
+	if err := ValidateSearchDocuments([]string{"a1111111-2222-4333-8444-555555555555"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSearchDocuments(nil); !errors.Is(err, ErrInvalidSearch) {
+		t.Fatalf("empty filter = %v", err)
+	}
+	if err := ValidateSearchDocuments([]string{"not an identifier"}); !errors.Is(err, ErrInvalidSearch) {
+		t.Fatalf("malformed filter = %v", err)
+	}
+	if err := ValidateSearchDocuments(make([]string, MaxSearchDocuments+1)); !errors.Is(err, ErrTooManyDocuments) {
+		t.Fatalf("oversized filter = %v", err)
+	}
+}
