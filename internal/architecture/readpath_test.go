@@ -17,7 +17,9 @@ import (
 // service of the collections context through the indexing access port; the
 // index adapter itself calls amoxtli. The catalog is searched through the
 // search service, which asks the same service through the search access
-// port and passes the readable set to its store; for keywords, it passes the
+// port and passes the readable set to its store, and the Search screen calls
+// that service alone, its Search method sharing the name; for keywords, it
+// passes the
 // readable set, narrowed by the catalog filters, to the Searcher through the
 // keyword port, and the Searcher alone reads passages back. A new caller of one of these names fails the test,
 // whatever its receiver: widening the list is a reviewed decision.
@@ -34,7 +36,7 @@ var readPaths = map[string][]string{
 	"SearchAmong":           {"internal/adapter/driven/indexsearch/adapter.go"},
 	"Passages":              {"internal/core/indexing/reindex/search.go"},
 	"ReadableDocuments":     {"internal/core/indexing/reindex/search.go"},
-	"Search":                {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go"},
+	"Search":                {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go", "internal/adapter/driving/http/search.go"},
 	"SearchFiltered":        {"internal/adapter/driven/amoxtli/adapter.go"},
 }
 
