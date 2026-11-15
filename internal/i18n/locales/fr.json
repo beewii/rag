@@ -261,7 +261,7 @@
   "search.empty": "Saisissez des mots-clés ou un filtre pour rechercher dans les documents que vous pouvez lire.",
   "search.no_result": "Aucun document que vous pouvez lire ne correspond à cette recherche.",
   "search.results": "Résultats",
-  "search.limited": "Seuls les 20 meilleurs documents sont affichés. Ajoutez des mots-clés ou un filtre pour affiner la recherche.",
+  "search.limited": "D'autres documents peuvent correspondre. Ajoutez des mots-clés ou un filtre pour affiner la recherche.",
   "search.result.source": "Source :",
   "search.result.collections": "Collections :",
   "search.result.snippets": "Passages correspondants",

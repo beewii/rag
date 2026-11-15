@@ -175,7 +175,7 @@ func TestSearchShowsItsStates(t *testing.T) {
 		want   string
 	}{
 		"no result":   {url.Values{"q": {"invoice"}}, searchdomain.Page{}, nil, http.StatusOK, "No document you may read matches this search."},
-		"limited":     {url.Values{"q": {"report"}}, searchdomain.Page{Results: make([]searchdomain.Result, 3), Truncated: true}, nil, http.StatusOK, "Only the best 20 documents are shown."},
+		"limited":     {url.Values{"q": {"report"}}, searchdomain.Page{Results: make([]searchdomain.Result, 3), Truncated: true}, nil, http.StatusOK, "Other documents may match."},
 		"invalid":     {url.Values{"q": {"report"}}, searchdomain.Page{}, searchdomain.ErrInvalidFilter, http.StatusBadRequest, "Check the search"},
 		"bad date":    {url.Values{"from": {"yesterday"}}, searchdomain.Page{}, nil, http.StatusBadRequest, "Check the search"},
 		"too many":    {url.Values{"q": {"report"}}, searchdomain.Page{}, searchdomain.ErrTooManyEntries, http.StatusUnprocessableEntity, "Choose one collection to search it."},
@@ -262,7 +262,7 @@ func TestSearchLogsNoKeywordsOrContent(t *testing.T) {
 func TestSearchLimitedNoticeFollowsTheCore(t *testing.T) {
 	search := newFakeSearch()
 	search.page = searchdomain.Page{Results: make([]searchdomain.Result, searchdomain.MaxKeywordResults)}
-	if body := searchRequest(t, newSearchTestHandler(tenantdomain.OrganizationRoleMember, search, nil), url.Values{"q": {"report"}}, false).Body.String(); strings.Contains(body, "Only the best 20 documents are shown.") {
+	if body := searchRequest(t, newSearchTestHandler(tenantdomain.OrganizationRoleMember, search, nil), url.Values{"q": {"report"}}, false).Body.String(); strings.Contains(body, "Other documents may match.") {
 		t.Error("exactly 20 complete results show the limited notice")
 	}
 }
@@ -275,7 +275,7 @@ func TestSearchTreatsBlankKeywordsAsACatalogSearch(t *testing.T) {
 	if request := search.requests[0]; request.Keywords != "" || request.After != httpSearchEntry {
 		t.Fatalf("request = %+v, want a catalog search with its cursor", request)
 	}
-	if !strings.Contains(body, `id="next-page"`) || strings.Contains(body, "Only the best 20 documents are shown.") {
+	if !strings.Contains(body, `id="next-page"`) || strings.Contains(body, "Other documents may match.") {
 		t.Error("a blank keyword search lost its pager or shows the limited notice")
 	}
 }

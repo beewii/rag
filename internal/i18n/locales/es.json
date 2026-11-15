@@ -261,7 +261,7 @@
   "search.empty": "Introduzca palabras clave o un filtro para buscar en los documentos que puede leer.",
   "search.no_result": "Ningún documento que pueda leer coincide con esta búsqueda.",
   "search.results": "Resultados",
-  "search.limited": "Solo se muestran los 20 mejores documentos. Añada palabras clave o un filtro para acotar la búsqueda.",
+  "search.limited": "Otros documentos pueden coincidir. Añada palabras clave o un filtro para acotar la búsqueda.",
   "search.result.source": "Fuente:",
   "search.result.collections": "Colecciones:",
   "search.result.snippets": "Pasajes coincidentes",

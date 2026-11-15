@@ -261,7 +261,7 @@
   "search.empty": "Enter keywords or a filter to search the documents you may read.",
   "search.no_result": "No document you may read matches this search.",
   "search.results": "Results",
-  "search.limited": "Only the best 20 documents are shown. Add keywords or a filter to narrow the search.",
+  "search.limited": "Other documents may match. Add keywords or a filter to narrow the search.",
   "search.result.source": "Source:",
   "search.result.collections": "Collections:",
   "search.result.snippets": "Matching passages",
