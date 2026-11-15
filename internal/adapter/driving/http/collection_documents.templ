@@ -1,0 +1,175 @@
+package httpadapter
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/alert"
+	"github.com/axadrn/shadcn-templ/v2/components/badge"
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/table"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+	collectiondomain "github.com/beewii/rag/internal/core/collections/domain"
+)
+
+templ collectionDocumentsPage(state collectionDocumentsState) {
+	@layout(t(ctx, "collections.documents.title")) {
+		@collectionDocumentsMain(state)
+	}
+}
+
+templ collectionDocumentsMain(state collectionDocumentsState) {
+	<title>{ t(ctx, "collections.documents.title") }</title>
+	@appshell.Shell(state.Shell) {
+		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionPath(state.Organization, state.Collection.ID)) }>{ state.Collection.Name }</a></p>
+		<div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.documents.title") }</h1>
+				<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.documents.intro") }</p>
+			</div>
+			@button.Button(button.Props{Href: collectionCandidatesPath(state.Organization, state.Collection.ID), Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.documents.add") } }
+		</div>
+		if state.Removed > 0 {
+			@documentNotice(t(ctx, "collections.documents.removed", state.Removed))
+		}
+		if state.Restarted {
+			@syncNotice("collections.documents.page_restarted")
+		}
+		if len(state.Page.Documents) == 0 {
+			if state.Error != "" {
+				@sourceAlert(state.Error, collectionDocumentsErrorID)
+			}
+			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "collections.documents.empty") }</p>
+		} else {
+			<form
+				method="post"
+				action={ templ.SafeURL(state.Path() + "/remove") }
+				hx-boost="false"
+				class="mt-6 grid gap-4"
+				if state.Error != "" {
+					aria-describedby={ collectionDocumentsErrorID }
+				}
+			>
+				if state.Error != "" {
+					@sourceAlert(state.Error, collectionDocumentsErrorID)
+				}
+				@documentTable(state.Page.Documents, t(ctx, "collections.documents.caption", state.Collection.Name))
+				<div>
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Size: button.SizeSm}) { { t(ctx, "collections.documents.remove") } }
+				</div>
+			</form>
+		}
+		@syncPager(state.Paged, state.Path(), state.Path()+"?after="+state.Page.Next, state.Page.Next != "")
+	}
+}
+
+templ collectionCandidatesPage(state collectionCandidatesState) {
+	@layout(t(ctx, "collections.candidates.title")) {
+		@collectionCandidatesMain(state)
+	}
+}
+
+templ collectionCandidatesMain(state collectionCandidatesState) {
+	<title>{ t(ctx, "collections.candidates.title") }</title>
+	@appshell.Shell(state.Shell) {
+		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionDocumentsPath(state.Organization, state.Collection.ID)) }>{ t(ctx, "collections.candidates.back") }</a></p>
+		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.candidates.title") }</h1>
+		<p class="mt-2 max-w-2xl break-words text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.candidates.intro", state.Collection.Name) }</p>
+		if state.Added > 0 {
+			@documentNotice(t(ctx, "collections.candidates.added", state.Added))
+		}
+		if state.Restarted {
+			@syncNotice("collections.documents.page_restarted")
+		}
+		<form method="get" action={ templ.SafeURL(state.Path()) } class="mt-6 flex flex-wrap items-end gap-3" role="search" aria-label={ t(ctx, "collections.candidates.filter") }>
+			<label class="text-sm font-medium">
+				{ t(ctx, "collections.candidates.field.source") }
+				<select class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" name="source">
+					<option value="" selected?={ state.Filter.Source == "" }>{ t(ctx, "collections.candidates.any_source") }</option>
+					for _, source := range state.Sources {
+						<option value={ source.ID } selected?={ state.Filter.Source == source.ID }>{ source.Name }</option>
+					}
+				</select>
+			</label>
+			<label class="text-sm font-medium">
+				{ t(ctx, "collections.candidates.field.contains") }
+				<input class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" type="search" name="q" value={ state.Filter.Contains } maxlength="200" autocomplete="off"/>
+			</label>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "collections.candidates.apply") } }
+		</form>
+		if len(state.Page.Documents) == 0 {
+			if state.Error != "" {
+				@sourceAlert(state.Error, collectionDocumentsErrorID)
+			}
+			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
+				if state.Filter.active() {
+					{ t(ctx, "collections.candidates.empty_filtered") }
+				} else {
+					{ t(ctx, "collections.candidates.empty") }
+				}
+			</p>
+		} else {
+			<form
+				method="post"
+				action={ templ.SafeURL(collectionDocumentsPath(state.Organization, state.Collection.ID)) }
+				hx-boost="false"
+				class="mt-6 grid gap-4"
+				if state.Error != "" {
+					aria-describedby={ collectionDocumentsErrorID }
+				}
+			>
+				if state.Error != "" {
+					@sourceAlert(state.Error, collectionDocumentsErrorID)
+				}
+				<input type="hidden" name="source" value={ state.Filter.Source }/>
+				<input type="hidden" name="q" value={ state.Filter.Contains }/>
+				@documentTable(state.Page.Documents, t(ctx, "collections.candidates.caption", state.Collection.Name))
+				<div>
+					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "collections.candidates.save") } }
+				</div>
+			</form>
+		}
+		@syncPager(state.Paged, state.Path()+state.Filter.query("", 0), state.Path()+state.Filter.query(state.Page.Next, 0), state.Page.Next != "")
+	}
+}
+
+// documentNotice shows the outcome of a change, already translated.
+templ documentNotice(message string) {
+	@alert.Alert(alert.Props{Class: "mt-6"}) {
+		@alert.Description() { { message } }
+	}
+}
+
+// documentTable lists documents with a checkbox each, named entry_id. The
+// checkbox is native: the shadcn-templ one hides its input with an inline
+// style, which the content security policy refuses.
+templ documentTable(documents []collectiondomain.Document, caption string) {
+	<div class="border border-border bg-card">
+		@table.Table() {
+			@table.Caption(table.CaptionProps{Class: "sr-only"}) { { caption } }
+			@table.Header() {
+				@table.Row() {
+					@table.Head(table.HeadProps{Class: "w-10"}) { <span class="sr-only">{ t(ctx, "collections.documents.field.select") }</span> }
+					@table.Head() { { t(ctx, "collections.documents.field.document") } }
+					@table.Head() { { t(ctx, "collections.documents.field.source") } }
+				}
+			}
+			@table.Body() {
+				for _, document := range documents {
+					@table.Row() {
+						@table.Cell() {
+							<input class="size-4 accent-primary" type="checkbox" name="entry_id" value={ document.EntryID } aria-label={ t(ctx, "collections.documents.select", document.Name) }/>
+						}
+						@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
+							<span class="block font-medium">{ document.Name }</span>
+							<span class="block font-mono text-xs text-muted-foreground">{ document.Path }</span>
+							if document.Missed {
+								<span class="mt-1 block">
+									@badge.Badge(badge.Props{Variant: badge.VariantOutline}) { { t(ctx, "collections.documents.missed") } }
+								</span>
+							}
+						}
+						@table.Cell(table.CellProps{Class: "min-w-32 max-w-64 whitespace-normal break-words"}) { { document.SourceName } }
+					}
+				}
+			}
+		}
+	</div>
+}

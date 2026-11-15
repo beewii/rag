@@ -51,6 +51,14 @@ and no inheritance of native source permissions (a later extension).
   entry out, or its source is removed, its links go in the same
   transaction. Removing a link takes effect on the next request, without
   reindexing (#42).
+- Removing a source removes the links of its entries in its own
+  transaction, although the entries wait for the cleanup of the source: an
+  entry whose source is removed is never listed nor linked again.
+- The Collection documents screen lists the documents of a collection and
+  removes a selection; its add page lists the entries of the organization
+  that the collection does not hold, filtered by source and by a text the
+  name or the path contains. A change holds at most 100 documents and is
+  all or none: a selected entry that left the catalog refuses it.
 
 ### Access model
 
@@ -138,7 +146,10 @@ and no inheritance of native source permissions (a later extension).
   which leaves an audit fact.
 - Writes record audit and change facts through
   `persistence.RecordResourceEvent`: one for each collection change, link
-  added or removed, and grant given or revoked.
+  added or removed, and grant given or revoked. A link that leaves with a
+  catalog entry the removal rule of synchronization takes out records none,
+  as the entry records none: no member asked for it, and the data plane role
+  may name only a member as the actor of a fact.
 
 ### Removal of a subject
 

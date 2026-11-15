@@ -294,9 +294,9 @@ Collections and their access follow
 collection holds catalog entries by explicit link, a grant gives it for
 reading to a member or a team of its organization, and one effective access
 service, read on every request, filters every search before ranking.
-`internal/core/collections` holds the collections themselves, and the HTTP
-adapter serves the Collections screens; document links and grants are not
-built yet.
+`internal/core/collections` holds the collections and their document links,
+and the HTTP adapter serves the Collections and Collection documents
+screens; grants are not built yet.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -413,6 +413,12 @@ the Collections screens: create, rename, describe and, after a confirmation,
 remove. The permission opens no content. No collection route takes the
 console write gate. A name is unique within its organization without case;
 an edit carries the version it was based on, so a stale form is a conflict.
+The Collection documents screen lists the catalog entries a collection
+holds and adds or removes up to 100 at a time, chosen among the entries of
+the organization filtered by source or by a text its name or path contains.
+A document leaves a collection when it is removed from it, when the
+collection or its source is removed, or when it leaves the catalog; none of
+these reindexes anything.
 
 An `admin:platform` may supply their own verified principal email as the first
 owner during standalone tenant creation. That exact account is linked at
@@ -578,6 +584,13 @@ Migration `000032` adds `collections` under forced RLS, with a composite
 foreign key on the organization and no cascade, a trigger that freezes the
 collections of an owner pending deletion, and their deletion in the purge
 hook. Rolling it back is refused while a collection exists.
+
+Migration `000033` adds `collection_documents`, the links between catalog
+entries and collections, under forced RLS, with composite foreign keys on
+both sides and no cascade: every removal of a collection, a source or a
+catalog entry removes its links first, and the purge hook deletes them
+before collections and entries. Rolling it back is refused while a link
+exists.
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is

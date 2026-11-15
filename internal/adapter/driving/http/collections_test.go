@@ -34,6 +34,13 @@ type fakeCollections struct {
 	errs    map[string]error
 	created collectiondomain.Collection
 	edited  collectiondomain.Collection
+
+	linked, candidates collectiondomain.DocumentPage
+	queries            []collectiondomain.DocumentQuery
+	selection          []string
+	unlinked           int
+	// stale answers ErrStaleCursor to any listing that names a cursor.
+	stale bool
 }
 
 func newFakeCollections() *fakeCollections {
@@ -111,6 +118,7 @@ func collectionRoutes() []struct{ method, path string } {
 	return []struct{ method, path string }{
 		{http.MethodGet, base}, {http.MethodGet, base + "/new"}, {http.MethodPost, base}, {http.MethodGet, item}, {http.MethodPost, item},
 		{http.MethodGet, item + "/delete"}, {http.MethodPost, item + "/delete"},
+		{http.MethodGet, item + "/documents"}, {http.MethodGet, item + "/documents/add"}, {http.MethodPost, item + "/documents"}, {http.MethodPost, item + "/documents/remove"},
 	}
 }
 
@@ -184,7 +192,7 @@ func TestCollectionRoutesRefuseAMemberBeforeTheService(t *testing.T) {
 		if route.method == http.MethodGet {
 			status = getSource(t, handler, route.path, false).Code
 		} else {
-			status = postSource(t, handler, route.path, url.Values{"name": {"Taken"}, "confirm": {"yes"}, "version": {collectionVersionAt.Format(time.RFC3339Nano)}}).Code
+			status = postSource(t, handler, route.path, url.Values{"name": {"Taken"}, "confirm": {"yes"}, "version": {collectionVersionAt.Format(time.RFC3339Nano)}, "entry_id": {"00000000-0000-0000-0000-000000000601"}}).Code
 		}
 		if status != http.StatusForbidden {
 			t.Errorf("member %s %s status = %d, want 403", route.method, route.path, status)
@@ -206,12 +214,14 @@ func TestCollectionWritesIgnoreConsoleOwnership(t *testing.T) {
 	for _, resource := range []string{"tenant", "tenant_domain", "organization", "member", "organization_membership", "team", "team_membership"} {
 		ownership[resource] = "control_plane"
 	}
-	handler := newCollectionTestHandler(tenantdomain.OrganizationRoleAdmin, newFakeCollections(), ownership, nil)
+	handler := newCollectionTestHandler(tenantdomain.OrganizationRoleAdmin, newFakeCollectionDocuments(), ownership, nil)
 	item := "/o/main/collections/" + httpCollectionID
 	for path, form := range map[string]url.Values{
-		"/o/main/collections": {"name": {"Invoices"}},
-		item:                  {"name": {"Renamed"}, "version": {collectionVersionAt.Format(time.RFC3339Nano)}},
-		item + "/delete":      {"confirm": {"yes"}},
+		"/o/main/collections":      {"name": {"Invoices"}},
+		item:                       {"name": {"Renamed"}, "version": {collectionVersionAt.Format(time.RFC3339Nano)}},
+		item + "/delete":           {"confirm": {"yes"}},
+		item + "/documents":        {"entry_id": {httpEntryA}},
+		item + "/documents/remove": {"entry_id": {httpEntryA}},
 	} {
 		if rec := postSource(t, handler, path, form); rec.Code != http.StatusSeeOther {
 			t.Errorf("POST %s under managed ownership status = %d, want 303", path, rec.Code)
@@ -350,6 +360,10 @@ func TestCollectionRoutesAnswerNotFoundForAnUnknownCollection(t *testing.T) {
 			getSource(t, handler, base, false).Code,
 			getSource(t, handler, base+"/delete", false).Code,
 			postSource(t, handler, base+"/delete", url.Values{}).Code,
+			getSource(t, handler, base+"/documents", false).Code,
+			getSource(t, handler, base+"/documents/add", false).Code,
+			postSource(t, handler, base+"/documents", url.Values{"entry_id": {httpEntryA}}).Code,
+			postSource(t, handler, base+"/documents/remove", url.Values{"entry_id": {httpEntryA}}).Code,
 		} {
 			if rec != http.StatusNotFound {
 				t.Errorf("collection %q status = %d, want 404", id, rec)
@@ -357,7 +371,7 @@ func TestCollectionRoutesAnswerNotFoundForAnUnknownCollection(t *testing.T) {
 		}
 	}
 	for _, call := range collections.calls {
-		if !strings.HasPrefix(call, "read:00000000-0000-0000-0000-000000000598") {
+		if !strings.HasSuffix(call, ":00000000-0000-0000-0000-000000000598") {
 			t.Fatalf("a malformed identifier reached the service: %v", collections.calls)
 		}
 	}

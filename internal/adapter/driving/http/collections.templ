@@ -135,6 +135,13 @@ templ collectionMain(state collectionState) {
 				</div>
 			</form>
 		</section>
+		<section class="mt-8" aria-labelledby="collection-documents-heading">
+			<h2 id="collection-documents-heading" class="text-lg font-semibold">{ t(ctx, "collections.documents.title") }</h2>
+			<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.section.documents") }</p>
+			<div class="mt-4">
+				@button.Button(button.Props{Href: collectionDocumentsPath(state.Organization, state.Collection.ID), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.documents.manage") } }
+			</div>
+		</section>
 		<div class="mt-8">
 			@button.Button(button.Props{Href: state.Path() + "/delete", Variant: button.VariantDestructive, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.remove.action") } }
 		</div>
