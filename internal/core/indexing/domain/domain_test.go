@@ -145,6 +145,7 @@ func TestValidateSearchBoundsTheQuery(t *testing.T) {
 		"too long":        strings.Repeat("é", MaxQueryLength+1),
 		"too many words":  strings.Repeat("w ", MaxQueryWords+1),
 		"invalid UTF-8":   secret + "\xff",
+		"control":         secret + "\x00",
 		"separators only": `"" & | ( )`,
 		"blank":           " \t",
 	} {

@@ -37,7 +37,8 @@ type Snippet struct {
 // share a prefix of at least three letters that covers all but two letters
 // of the keyword. A text
 // without a marked word is cut from its start. A word longer than the
-// snippet is cut.
+// snippet, or a matched word that runs past its end, is cut, and so is the
+// span of its match.
 func NewSnippet(text, keywords string) Snippet {
 	runes := []rune(text)
 	terms := keywordTerms(keywords)
@@ -57,7 +58,11 @@ func NewSnippet(text, keywords string) Snippet {
 		for cut > start && isWordRune(runes[cut]) && isWordRune(runes[cut-1]) {
 			cut--
 		}
-		if cut > start {
+		// Cutting back never drops the first match: a matched word that
+		// runs past the end is cut inside, as a word longer than the snippet
+		// is.
+		first := len(matches) > 0 && matches[0].Start >= start && matches[0].Start < end
+		if cut > start && (!first || cut > matches[0].Start) {
 			end = cut
 		}
 	}
@@ -69,8 +74,8 @@ func NewSnippet(text, keywords string) Snippet {
 	}
 	snippet := Snippet{Text: string(runes[start:end])}
 	for _, match := range matches {
-		if match.Start >= start && match.End <= end {
-			snippet.Matches = append(snippet.Matches, Span{Start: match.Start - start, End: match.End - start})
+		if match.Start >= start && match.Start < end {
+			snippet.Matches = append(snippet.Matches, Span{Start: match.Start - start, End: min(match.End, end) - start})
 		}
 	}
 	return snippet

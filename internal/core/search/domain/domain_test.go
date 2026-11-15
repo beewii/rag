@@ -84,6 +84,7 @@ func TestRequestValidateBoundsTheKeywords(t *testing.T) {
 		"too long":        {Keywords: strings.Repeat("a", MaxKeywordsLength+1)},
 		"too many words":  {Keywords: strings.Repeat("w ", MaxKeywordsWords+1)},
 		"invalid UTF-8":   {Keywords: secret + "\xff"},
+		"control":         {Keywords: secret + "\x00"},
 		"separators only": {Keywords: `"" & |`},
 		"with a cursor":   {Keywords: secret, After: tenant},
 	} {

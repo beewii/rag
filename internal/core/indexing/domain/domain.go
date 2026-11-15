@@ -187,8 +187,9 @@ const (
 )
 
 // ValidateSearch checks a query and a limit. A query holds 1 to
-// MaxQueryLength code points of valid UTF-8, at most MaxQueryWords words,
-// and at least one letter or digit: quotes and operators are separators,
+// MaxQueryLength code points of valid UTF-8 without a control character
+// but white space, at most MaxQueryWords words, and at least one letter or
+// digit: quotes and operators are separators,
 // so a query of separators only would match nothing. Its errors never quote
 // the query.
 func ValidateSearch(query string, limit int) error {
@@ -197,6 +198,11 @@ func ValidateSearch(query string, limit int) error {
 	}
 	if !utf8.ValidString(query) || utf8.RuneCountInString(query) > MaxQueryLength {
 		return fmt.Errorf("%w: query must hold at most %d characters", ErrInvalidSearch, MaxQueryLength)
+	}
+	// PostgreSQL refuses a NUL in a text, and no query needs a control
+	// character but white space.
+	if strings.ContainsFunc(query, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }) {
+		return fmt.Errorf("%w: query holds a control character", ErrInvalidSearch)
 	}
 	if len(strings.Fields(query)) > MaxQueryWords {
 		return fmt.Errorf("%w: query must hold at most %d words", ErrInvalidSearch, MaxQueryWords)

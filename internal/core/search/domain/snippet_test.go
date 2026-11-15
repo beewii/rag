@@ -84,3 +84,24 @@ func TestNewSnippetHandlesMultibyteAndOverLongWords(t *testing.T) {
 		t.Fatalf("empty text = %+v", empty)
 	}
 }
+
+// A matched word longer than what is left of the window is cut inside, and
+// its span with it, never dropped.
+func TestNewSnippetKeepsALongFirstMatchThatRunsPastTheEnd(t *testing.T) {
+	long := strings.Repeat("a", MaxSnippetLength)
+	for name, text := range map[string]string{
+		"after a space":        " " + long + " trailing words here",
+		"after a lead-in":      "some words before " + long + " and after",
+		"after a long lead-in": strings.Repeat("lorem ipsum ", 10) + long + " and after",
+	} {
+		snippet := NewSnippet(text, "aaa")
+		n := utf8.RuneCountInString(snippet.Text)
+		if n == 0 || n > MaxSnippetLength || len(snippet.Matches) != 1 {
+			t.Errorf("%s = %d code points, matches %+v", name, n, snippet.Matches)
+			continue
+		}
+		if span := snippet.Matches[0]; span.End != n || span.Start >= span.End {
+			t.Errorf("%s: span %+v of %d code points", name, span, n)
+		}
+	}
+}
