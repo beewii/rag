@@ -21,9 +21,10 @@ type Access interface {
 	ReadableCollectionSet(ctx context.Context, scope domain.Scope, accountID string) ([]string, error)
 }
 
-// Store reads the catalog under the tenant. Every method takes the readable
-// set as a required parameter and applies it in the query; an empty set
-// returns nothing without querying.
+// Store reads the catalog under the tenant. Every method takes a part of
+// the readable set as a required parameter, the entries or the collections,
+// and applies it in the query; an empty one returns nothing without
+// querying.
 type Store interface {
 	// SearchEntries returns at most limit readable entries matching the
 	// filter, after the cursor, ordered by path then identifier, each with

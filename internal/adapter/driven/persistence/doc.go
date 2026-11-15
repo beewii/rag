@@ -317,7 +317,10 @@
 // transactions: the readable set of the member is a bound uuid[] parameter of
 // its WHERE clause, beside the filters, before the ordering by path and the
 // limit, and the collection labels of a result are restricted to readable
-// collections. It relies on the primary and unique keys of catalog entries:
+// collections. Paths are stored COLLATE "C" and folded under the default
+// collation of the database, which must be Unicode-aware, as the UTF-8
+// clusters of the local stack and CI are, for a non-ASCII path to match
+// without case. It relies on the primary and unique keys of catalog entries:
 // an index the planner may prefer on freshly written rows, before their
 // statistics, would turn a search over the readable set into a scan per
 // entry.

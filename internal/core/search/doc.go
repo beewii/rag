@@ -3,13 +3,15 @@
 //
 // Every member of an organization may search, and finds only the catalog
 // entries the effective access service of the collections context returns
-// for them, which the Access port owned here answers once per request.
+// for them, which the Access port owned here answers on every request.
 // Administration rights open no content, and a document in no collection
-// appears in no search. The readable set is a required parameter of every
-// store query, applied in the query before the filters, the ordering and the
-// page, so no page and no choice is built from an entry the member may not
-// read; an empty set queries nothing, a set above the bound is an error, and
-// a collection the member may not read is not found.
+// appears in no search. A search passes the readable entries to the store,
+// which applies them in the query before the filters, the ordering and the
+// page, so no page is built from an entry the member may not read; an empty
+// set queries nothing, a set above the bound is an error, and a collection
+// the member may not read is not found. The choices pass the readable
+// collections only, so they answer above the bound too, with the collections
+// to narrow the search by.
 //
 // Results are ordered by path, then entry identifier, and paged by a cursor
 // that names the last entry of a page. A cursor whose entry left the catalog

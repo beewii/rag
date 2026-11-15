@@ -58,10 +58,17 @@ func TestReadableSetTranslatesTheErrorsOfAccess(t *testing.T) {
 				t.Errorf("%s %v = %v %v, %v, want %v", name, given, entries, readable, err, want)
 			}
 		}
+		adapter, _ := NewSearch(&fakeReadableSet{collErr: given})
+		if readable, err := adapter.ReadableCollectionSet(context.Background(), scope, account); !errors.Is(err, want) || readable != nil {
+			t.Errorf("collections %v = %v, %v, want %v", given, readable, err, want)
+		}
 	}
 	adapter, _ := NewSearch(&fakeReadableSet{})
 	if _, _, err := adapter.ReadableSet(context.Background(), search.Scope{}, account, ""); !errors.Is(err, search.ErrInvalidScope) {
 		t.Fatalf("zero scope = %v", err)
+	}
+	if _, err := adapter.ReadableCollectionSet(context.Background(), search.Scope{}, account); !errors.Is(err, search.ErrInvalidScope) {
+		t.Fatalf("zero scope for collections = %v", err)
 	}
 	if _, err := NewSearch(nil); err == nil {
 		t.Fatal("a search adapter without access was built")

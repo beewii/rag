@@ -312,8 +312,9 @@ collections they may read, filters combine in the
 database with the readable set, keywords are plain terms matched without
 case or accents, under the language amoxtli detects unioned with `simple`,
 and snippets are cut at query time from the passage text the index keeps.
-`internal/core/search` holds the catalog search: it reads the readable set
-once per request through its access port, which
+`internal/core/search` holds the catalog search: it reads the readable
+entries and collections of the member on every request through its access
+port, the entries alone deciding the results, which
 `internal/adapter/driven/collectionaccess` serves from the effective access
 service, and `persistence.SearchStore` applies it in one tenant query with
 the filters, ordered by path and paged by a cursor of 50. The keyword search
