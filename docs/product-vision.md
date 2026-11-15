@@ -88,6 +88,14 @@ domain, member, and collection rules on every call.
 - People search the catalog by name, path, type, source, collection, and
   dates, and by keywords in the extracted text, with snippets.
 - This search is lexical. It is neither semantic nor generative.
+- Every member searches only the collections they may read, through the
+  effective access service; administration rights open no content, and a
+  document in no collection appears in no search.
+- A snippet is built at query time from the passage text the index already
+  keeps, only for readable passages, and is never persisted, cached or
+  logged. A result names its document, its path and its source, and links
+  to no external address. See the
+  [epic 7 review](implementation/07-search.md).
 
 ### Retrieval for Chat
 

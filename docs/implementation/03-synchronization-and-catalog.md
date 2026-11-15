@@ -295,7 +295,7 @@ Settled in #25.
 | A version argument on `Open`, to read the exact version a discovery reported | A later review, when a connector can honour it |
 | Incremental change feeds, for a connector that declares them | The review of that connector |
 | Export of the catalog and of run history | #59, with the epic 9 review |
-| Whether the index of a suspended owner stays searchable | Epic 7 review |
+| Whether the index of a suspended owner stays searchable | Settled: kept, and searched by nobody while it lasts, [epic 7 review](07-search.md#suspension) |
 | Whether indexing continues for a suspended owner | Epic 5 review |
 | Inheriting native permissions from sources | A later extension |
 

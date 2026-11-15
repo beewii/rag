@@ -204,8 +204,8 @@ and no inheritance of native source permissions (a later extension).
 | Membership by rule, folder or source | The review that asks for it, after the MVP |
 | Rights other than read, such as delegated collection management | The review that asks for it, after the MVP |
 | Inheriting native permissions from sources | A later extension |
-| Caching or materializing effective access, and lifting the bound on the readable entry filter, for large organizations | Epic 7 or epic 9 review |
-| Whether the index of a suspended owner stays searchable | Epic 7 review |
+| Caching or materializing effective access, and lifting the bound on the readable entry filter, for large organizations | Epic 9 review ([epic 7 review](07-search.md#deferred)) |
+| Whether the index of a suspended owner stays searchable | Settled: searched by nobody while it lasts, [epic 7 review](07-search.md#suspension) |
 
 ## Exit criteria
 
