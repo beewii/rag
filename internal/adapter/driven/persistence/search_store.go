@@ -53,36 +53,13 @@ func (s *SearchStore) SearchEntries(ctx context.Context, scope domain.Scope, ent
 			add(` AND (e.path, e.id) > (%s`, path)
 			add(`, %s::uuid)`, request.After)
 		}
-		filter := request.Filter
-		if filter.Contains != "" {
-			// strpos matches the text literally: no pattern character to
-			// escape. The path is stored COLLATE "C", under which lower folds
-			// ASCII only, so it is folded under the default collation, as the
-			// name and the text are.
-			add(` AND (strpos(lower(e.name), lower(%[1]s)) > 0 OR strpos(lower(e.path COLLATE "default"), lower(%[1]s)) > 0)`, filter.Contains)
-		}
-		if filter.ContentType != "" {
-			add(` AND lower(e.content_type) = lower(%s)`, filter.ContentType)
-		}
-		if filter.SourceID != "" {
-			add(` AND e.source_id = %s::uuid`, filter.SourceID)
-		}
-		if filter.ModifiedFrom != nil {
-			add(` AND e.modified_at >= %s`, *filter.ModifiedFrom)
-		}
-		if filter.ModifiedTo != nil {
-			add(` AND e.modified_at <= %s`, *filter.ModifiedTo)
-		}
+		filterEntries(request.Filter, add)
 		add(` ORDER BY e.path, e.id LIMIT %s`, limit+1)
 		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
 			return err
 		}
-		results, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Result, error) {
-			var item domain.Result
-			err := row.Scan(&item.EntryID, &item.SourceID, &item.SourceName, &item.Name, &item.Path, &item.ContentType, &item.ModifiedAt)
-			return item, err
-		})
+		results, err := pgx.CollectRows(rows, scanResult)
 		if err != nil {
 			return err
 		}
@@ -103,6 +80,88 @@ func (s *SearchStore) SearchEntries(ctx context.Context, scope domain.Scope, ent
 		return domain.Page{}, fmt.Errorf("search the catalog: %w", err)
 	}
 	return page, nil
+}
+
+// filterEntries adds the conditions of a filter on the entry e; the
+// collection is applied by the readable set.
+func filterEntries(filter domain.Filter, add func(condition string, value any)) {
+	if filter.Contains != "" {
+		// strpos matches the text literally: no pattern character to escape.
+		// The path is stored COLLATE "C", under which lower folds ASCII only,
+		// so it is folded under the default collation, as the name and the
+		// text are.
+		add(` AND (strpos(lower(e.name), lower(%[1]s)) > 0 OR strpos(lower(e.path COLLATE "default"), lower(%[1]s)) > 0)`, filter.Contains)
+	}
+	if filter.ContentType != "" {
+		add(` AND lower(e.content_type) = lower(%s)`, filter.ContentType)
+	}
+	if filter.SourceID != "" {
+		add(` AND e.source_id = %s::uuid`, filter.SourceID)
+	}
+	if filter.ModifiedFrom != nil {
+		add(` AND e.modified_at >= %s`, *filter.ModifiedFrom)
+	}
+	if filter.ModifiedTo != nil {
+		add(` AND e.modified_at <= %s`, *filter.ModifiedTo)
+	}
+}
+
+func (s *SearchStore) FilterEntries(ctx context.Context, scope domain.Scope, entryIDs []string, filter domain.Filter) ([]string, error) {
+	if len(entryIDs) == 0 {
+		return nil, nil
+	}
+	var ids []string
+	err := withTenantReadOnly(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+		query := `SELECT e.id FROM catalog_entries e
+			JOIN sources s ON s.tenant_id = e.tenant_id AND s.organization_id = e.organization_id AND s.id = e.source_id
+			WHERE e.tenant_id = $1 AND e.organization_id = $2 AND e.id = ANY($3::uuid[])`
+		args := []any{scope.TenantID(), scope.OrganizationID(), entryIDs}
+		filterEntries(filter, func(condition string, value any) {
+			args = append(args, value)
+			query += fmt.Sprintf(condition, "$"+strconv.Itoa(len(args)))
+		})
+		rows, err := tx.Query(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("filter the readable set: %w", err)
+	}
+	return ids, nil
+}
+
+func (s *SearchStore) DescribeEntries(ctx context.Context, scope domain.Scope, entryIDs, collectionIDs []string) ([]domain.Result, error) {
+	if len(entryIDs) == 0 {
+		return nil, nil
+	}
+	var results []domain.Result
+	err := withTenantReadOnly(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT e.id, e.source_id, s.name, e.name, e.path, e.content_type, e.modified_at
+			FROM catalog_entries e
+			JOIN sources s ON s.tenant_id = e.tenant_id AND s.organization_id = e.organization_id AND s.id = e.source_id
+			WHERE e.tenant_id = $1 AND e.organization_id = $2 AND e.id = ANY($3::uuid[])`,
+			scope.TenantID(), scope.OrganizationID(), entryIDs)
+		if err != nil {
+			return err
+		}
+		if results, err = pgx.CollectRows(rows, scanResult); err != nil {
+			return err
+		}
+		return labelResults(ctx, tx, scope, results, collectionIDs)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("describe entries: %w", err)
+	}
+	return results, nil
+}
+
+func scanResult(row pgx.CollectableRow) (domain.Result, error) {
+	var item domain.Result
+	err := row.Scan(&item.EntryID, &item.SourceID, &item.SourceName, &item.Name, &item.Path, &item.ContentType, &item.ModifiedAt)
+	return item, err
 }
 
 // labelResults names, for each result, the readable collections that hold

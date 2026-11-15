@@ -1,5 +1,5 @@
 // Package driven declares the seams the search context consumes: effective
-// access and the catalog store.
+// access, the catalog store and the keyword index.
 package driven
 
 import (
@@ -35,4 +35,20 @@ type Store interface {
 	// their entries, by name. It reads no entry set, so a member whose
 	// readable set exceeds the bound still gets the collections to narrow by.
 	SearchChoices(ctx context.Context, scope domain.Scope, collectionIDs []string) (domain.Choices, error)
+	// FilterEntries returns the readable entries that match the filter, all
+	// of them, in no order: a keyword search narrows the readable set with
+	// them before it searches the index.
+	FilterEntries(ctx context.Context, scope domain.Scope, entryIDs []string, filter domain.Filter) ([]string, error)
+	// DescribeEntries returns the catalog metadata of readable entries, each
+	// with its readable collections, in no order; an entry that left the
+	// catalog is left out.
+	DescribeEntries(ctx context.Context, scope domain.Scope, entryIDs, collectionIDs []string) ([]domain.Result, error)
+}
+
+// Keywords searches the passages of the index among entries the search
+// already holds as readable, and returns the best documents, best first,
+// with the text of their best matched passages. It is served by the one read
+// path into the index, which searches the profile the organization serves.
+type Keywords interface {
+	SearchKeywords(ctx context.Context, scope domain.Scope, entryIDs []string, keywords string) ([]domain.Match, error)
 }

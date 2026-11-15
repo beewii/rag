@@ -85,3 +85,58 @@ func TestNewSearcherNeedsItsSeams(t *testing.T) {
 		t.Fatal("a searcher without access was built")
 	}
 }
+
+func TestSearchAmongReadsTheBestPassagesOfTheBestDocuments(t *testing.T) {
+	store, index, access := &fakeStore{serving: 2}, &searchIndex{}, &fakeAccess{}
+	for i := range domain.MaxMatchDocuments + 2 {
+		index.results = append(index.results, domain.SearchResult{DocumentID: fmt.Sprintf("doc-%02d", i), PassageIDs: []string{"p1", "p2", "p3", "p4"}})
+	}
+	index.texts = []domain.PassageText{
+		{PassageRef: domain.PassageRef{DocumentID: "doc-00", PassageID: "p2"}, Text: "second"},
+		{PassageRef: domain.PassageRef{DocumentID: "doc-00", PassageID: "p1"}, Text: "first"},
+		{PassageRef: domain.PassageRef{DocumentID: "doc-01", PassageID: "p9"}, Text: "never asked"},
+	}
+	searcher := newSearcher(t, store, index, access)
+	target := scope(t, "a1111111-2222-4333-8444-555555555555")
+	matches, err := searcher.SearchAmong(context.Background(), target, []string{"doc-00", "doc-01"}, "query")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != domain.MaxMatchDocuments || matches[0].DocumentID != "doc-00" || matches[19].DocumentID != "doc-19" {
+		t.Fatalf("matches = %d, first %q", len(matches), matches[0].DocumentID)
+	}
+	// Passages keep the order of the search, and a passage the read did not
+	// return, or that was not asked for, is left out.
+	if len(matches[0].Passages) != 2 || matches[0].Passages[0].Text != "first" || matches[0].Passages[1].Text != "second" || len(matches[1].Passages) != 0 {
+		t.Fatalf("passages = %+v / %+v", matches[0].Passages, matches[1].Passages)
+	}
+	if len(index.readRef) != domain.MaxMatchDocuments*domain.MaxMatchPassages || index.readRef[3].PassageID != "p1" {
+		t.Fatalf("read %d passages, %+v", len(index.readRef), index.readRef[:4])
+	}
+	// One profile for the search and the read, the documents as given, and
+	// no access read.
+	if fmt.Sprint(index.searched) != "[2]" || fmt.Sprint(index.read) != "[2]" || index.limit != domain.MaxSearchLimit || len(index.documents) != 2 || len(access.asked) != 0 {
+		t.Fatalf("searched %v, read %v, limit %d, documents %v, access %v", index.searched, index.read, index.limit, index.documents, access.asked)
+	}
+}
+
+func TestSearchAmongNothingAsksNothing(t *testing.T) {
+	store, index := &fakeStore{serving: 1}, &searchIndex{}
+	searcher := newSearcher(t, store, index, &fakeAccess{})
+	target := scope(t, "a1111111-2222-4333-8444-555555555555")
+	if matches, err := searcher.SearchAmong(context.Background(), target, nil, "query"); err != nil || matches != nil {
+		t.Fatalf("no documents = %v, %v", matches, err)
+	}
+	if matches, err := searcher.SearchAmong(context.Background(), target, []string{"doc"}, "query"); err != nil || matches != nil {
+		t.Fatalf("no result = %v, %v", matches, err)
+	}
+	if len(index.read) != 0 {
+		t.Fatal("passages were read without a result")
+	}
+	if _, err := searcher.SearchAmong(context.Background(), target, []string{"doc"}, `"" |`); !errors.Is(err, domain.ErrInvalidSearch) {
+		t.Fatalf("a query of separators = %v", err)
+	}
+	if len(index.searched) != 1 || len(store.calls) != 0 {
+		t.Fatalf("searched %v, store %v", index.searched, store.calls)
+	}
+}

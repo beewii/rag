@@ -59,6 +59,17 @@ type searchIndex struct {
 	domain.Profile
 	searched  []int
 	documents []string
+	limit     int
+	results   []domain.SearchResult
+	texts     []domain.PassageText
+	// read records the profile and the passages of each passage read.
+	read    []int
+	readRef []domain.PassageRef
+}
+
+func (i *searchIndex) Passages(_ context.Context, _ domain.Scope, profile domain.Profile, refs []domain.PassageRef) ([]domain.PassageText, error) {
+	i.read, i.readRef = append(i.read, profile.Storage), refs
+	return i.texts, nil
 }
 
 func (i *searchIndex) Replace(context.Context, domain.Scope, domain.Profile, domain.Document) error {
@@ -68,9 +79,9 @@ func (i *searchIndex) Delete(context.Context, domain.Scope, domain.Profile, stri
 func (i *searchIndex) Apply(context.Context, domain.Scope, domain.Profile, domain.Fence, domain.Document) error {
 	return nil
 }
-func (i *searchIndex) Search(_ context.Context, _ domain.Scope, profile domain.Profile, _ string, _ int, documents []string) ([]domain.SearchResult, error) {
-	i.searched, i.documents = append(i.searched, profile.Storage), documents
-	return nil, nil
+func (i *searchIndex) Search(_ context.Context, _ domain.Scope, profile domain.Profile, _ string, limit int, documents []string) ([]domain.SearchResult, error) {
+	i.searched, i.documents, i.limit = append(i.searched, profile.Storage), documents, limit
+	return i.results, nil
 }
 
 var first, _ = domain.LookupProfile("bekko-a25m-384-v1")

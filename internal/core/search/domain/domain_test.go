@@ -70,3 +70,31 @@ func TestRequestValidateTrimsAndBoundsEveryField(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestValidateBoundsTheKeywords(t *testing.T) {
+	request, err := Request{Keywords: "  annual report  "}.Validate()
+	if err != nil || request.Keywords != "annual report" {
+		t.Fatalf("request = %+v, %v", request, err)
+	}
+	if _, err := (Request{Keywords: strings.Repeat("é", MaxKeywordsLength), Filter: Filter{Contains: "legal"}}).Validate(); err != nil {
+		t.Fatalf("full keywords with a filter = %v", err)
+	}
+	const secret = "confidential-marker"
+	for name, request := range map[string]Request{
+		"too long":        {Keywords: strings.Repeat("a", MaxKeywordsLength+1)},
+		"too many words":  {Keywords: strings.Repeat("w ", MaxKeywordsWords+1)},
+		"invalid UTF-8":   {Keywords: secret + "\xff"},
+		"separators only": {Keywords: `"" & |`},
+		"with a cursor":   {Keywords: secret, After: tenant},
+	} {
+		_, err := request.Validate()
+		if !errors.Is(err, ErrInvalidFilter) {
+			t.Errorf("%s = %v", name, err)
+		} else if strings.Contains(err.Error(), secret) {
+			t.Errorf("%s quotes its value: %v", name, err)
+		}
+	}
+	if (Filter{CollectionID: tenant}).Filtered() || !(Filter{ContentType: "text/plain"}).Filtered() {
+		t.Fatal("Filtered counts the collection or misses a field")
+	}
+}

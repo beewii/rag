@@ -64,3 +64,72 @@ func (s *Searcher) Search(ctx context.Context, scope domain.Scope, accountID, co
 	}
 	return s.index.Search(ctx, scope, profile, query, limit, documents)
 }
+
+// SearchAmong searches the profile the organization serves among documents
+// the caller already holds as readable for the member, from the effective
+// access service in the same request, and returns the best documents with
+// the text of their best matched passages. It reads no access itself: only
+// the keyword search of the search context calls it, after reading the
+// readable set and narrowing it by the catalog filters. The profile is
+// resolved once, for the search and the passage read alike. amoxtli bounds a
+// search by passages, so it asks for MaxSearchLimit of them and keeps the
+// first MaxMatchDocuments documents: fewer when a few documents hold most of
+// the matched passages.
+func (s *Searcher) SearchAmong(ctx context.Context, scope domain.Scope, documentIDs []string, query string) ([]domain.Match, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	if err := domain.ValidateSearch(query, domain.MaxSearchLimit); err != nil {
+		return nil, err
+	}
+	if len(documentIDs) == 0 {
+		return nil, nil
+	}
+	if err := domain.ValidateSearchDocuments(documentIDs); err != nil {
+		return nil, err
+	}
+	storage, err := s.store.Serving(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	profile, ok := s.profiles[storage]
+	if !ok {
+		return nil, fmt.Errorf("%w: storage %d", ErrUnknownProfile, storage)
+	}
+	results, err := s.index.Search(ctx, scope, profile, query, domain.MaxSearchLimit, documentIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(results) > domain.MaxMatchDocuments {
+		results = results[:domain.MaxMatchDocuments]
+	}
+	var refs []domain.PassageRef
+	for _, result := range results {
+		for _, passage := range result.PassageIDs[:min(len(result.PassageIDs), domain.MaxMatchPassages)] {
+			refs = append(refs, domain.PassageRef{DocumentID: result.DocumentID, PassageID: passage})
+		}
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	texts, err := s.index.Passages(ctx, scope, profile, refs)
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[domain.PassageRef]string, len(texts))
+	for _, text := range texts {
+		found[text.PassageRef] = text.Text
+	}
+	matches := make([]domain.Match, 0, len(results))
+	for _, result := range results {
+		match := domain.Match{DocumentID: result.DocumentID}
+		for _, passage := range result.PassageIDs[:min(len(result.PassageIDs), domain.MaxMatchPassages)] {
+			ref := domain.PassageRef{DocumentID: result.DocumentID, PassageID: passage}
+			if text, ok := found[ref]; ok {
+				match.Passages = append(match.Passages, domain.PassageText{PassageRef: ref, Text: text})
+			}
+		}
+		matches = append(matches, match)
+	}
+	return matches, nil
+}

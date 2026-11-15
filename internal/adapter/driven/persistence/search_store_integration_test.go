@@ -39,12 +39,19 @@ func eachSearchCluster(t *testing.T, test func(t *testing.T, f *searchFixture)) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		catalog, err := searchservice.New(adapter, NewSearchStore(base.app))
+		catalog, err := searchservice.New(adapter, NewSearchStore(base.app), noKeywords{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		test(t, &searchFixture{accessFixture: base, search: catalog})
 	})
+}
+
+// noKeywords stands for the index, which the catalog search never asks.
+type noKeywords struct{}
+
+func (noKeywords) SearchKeywords(context.Context, search.Scope, []string, string) ([]search.Match, error) {
+	return nil, errors.New("the catalog search asked the index")
 }
 
 func searchScope(t *testing.T, tenant, organization string) search.Scope {
@@ -329,6 +336,51 @@ func TestCatalogSearchRefusesAReadableSetAboveTheBound(t *testing.T) {
 		}
 		if elapsed := time.Since(started); elapsed > 5*time.Second {
 			t.Fatalf("a search at the bound took %v", elapsed)
+		}
+	})
+}
+
+func TestSearchStoreFiltersAndDescribesEveryReadableEntry(t *testing.T) {
+	eachSearchCluster(t, func(t *testing.T, f *searchFixture) {
+		ctx := t.Context()
+		archives := f.source(t, f.sourceFixture.a1, f.sourceFixture.actorA, "Archives")
+		var entries []catalog.Entry
+		for i := range search.PageLength + 10 {
+			entries = append(entries, entryAt(fmt.Sprintf("doc-%03d.pdf", i), "application/pdf", time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)))
+		}
+		entries = append(entries, entryAt("note.txt", "text/plain", time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)))
+		recorded := f.record(t, f.sourceFixture.a1, archives.ID, catalogRun1, entries...)
+		contracts := f.collection(t, f.a1, f.actorA, "Contracts")
+		secret := f.collection(t, f.a1, f.actorA, "Secret")
+		f.link(t, contracts.ID, recorded...)
+		f.link(t, secret.ID, recorded[0])
+		store := NewSearchStore(f.app)
+		scope := searchScope(t, sourceTenantA, sourceOrgA1)
+
+		// Every match, beyond one page, and only among the entries given.
+		ids, err := store.FilterEntries(ctx, scope, entryIDs(recorded[:len(recorded)-1]), search.Filter{ContentType: "application/pdf"})
+		if err != nil || len(ids) != search.PageLength+10 {
+			t.Fatalf("filtered = %d, %v", len(ids), err)
+		}
+		if ids, err := store.FilterEntries(ctx, scope, entryIDs(recorded), search.Filter{ContentType: "application/pdf", Contains: "doc-00"}); err != nil || len(ids) != 10 {
+			t.Fatalf("filters combined = %d, %v", len(ids), err)
+		}
+		// Description names only the readable collections, and nothing for
+		// another scope.
+		described, err := store.DescribeEntries(ctx, scope, []string{recorded[0].ID}, []string{contracts.ID})
+		if err != nil || len(described) != 1 || len(described[0].Collections) != 1 || described[0].Collections[0].Name != "Contracts" || described[0].SourceName != "Archives" {
+			t.Fatalf("described = %+v, %v", described, err)
+		}
+		for name, other := range map[string]search.Scope{"a sibling organization": searchScope(t, sourceTenantA, sourceOrgA2), "another tenant": searchScope(t, sourceTenantB, sourceOrgB1)} {
+			if ids, err := store.FilterEntries(ctx, other, entryIDs(recorded), search.Filter{ContentType: "application/pdf"}); err != nil || len(ids) != 0 {
+				t.Errorf("%s filters %d entries, %v", name, len(ids), err)
+			}
+			if described, err := store.DescribeEntries(ctx, other, entryIDs(recorded), []string{contracts.ID}); err != nil || len(described) != 0 {
+				t.Errorf("%s describes %d entries, %v", name, len(described), err)
+			}
+		}
+		if ids, err := store.FilterEntries(ctx, scope, nil, search.Filter{ContentType: "text/plain"}); err != nil || ids != nil {
+			t.Fatalf("an empty set = %v, %v", ids, err)
 		}
 	})
 }

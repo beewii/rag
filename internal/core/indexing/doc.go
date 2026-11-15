@@ -38,7 +38,10 @@
 // it searches the served profile only, among the documents the effective
 // access of the member allows, which it reads through the Access port of
 // port/driven on every search. A search never runs unfiltered: a member who
-// reads nothing gets nothing without the index being asked. See
+// reads nothing gets nothing without the index being asked. The keyword
+// search of the search context asks it through SearchAmong with the readable
+// documents it already holds, and reads back passage text through the
+// Passages method of the port. See
 // docs/implementation/05-indexing.md and
 // docs/implementation/06-collections-and-access.md.
 package indexing

@@ -44,6 +44,12 @@
 // parameters. A document written before the key matches no filter until it
 // is indexed again, which migration 000035 queues.
 //
+// Passages reads the text of passages back from amoxtli_chunks, on the pool
+// of the tenant schema, by document source and section and within the
+// amoxtli collection of the organization: amoxtli offers no method for it,
+// so the query is tied to its tables, and an amoxtli upgrade reviews it as a
+// schema change.
+//
 // The index keeps passage text. This package never logs it and never puts it
 // in an error.
 //

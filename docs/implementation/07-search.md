@@ -78,7 +78,9 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   word of the language detected for a query is dropped from both, so it
   matches nothing. A text whose language is not
   detected reliably falls back to `simple`, the configuration of the serving
-  profile. Matching ignores case and accents (`unaccent`) in every case.
+  profile; a query is short, so most queries fall back to it, and their
+  stop words then match like other words. Matching ignores case and accents
+  (`unaccent`) in every case.
 - A query is a list of plain terms that amoxtli ORs together. Quotes,
   operators and wildcards are never syntax: the text-search parser treats
   them as separators between terms. A query holds 1 to 200 characters and
@@ -90,7 +92,9 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   set is computed once per request.
 - Keyword results are ranked by score, best first, one result per document,
   and are not paged: the screen shows the best 20 documents and asks for a
-  narrower query beyond them. The score ranks results within one response
+  narrower query beyond them. amoxtli bounds a search by passages: the
+  search asks for 100 and keeps the first 20 documents, fewer when a few
+  documents hold most of the matched passages. The score ranks results within one response
   only and is not shown.
 
 ### Snippets
@@ -108,6 +112,11 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   each at most 200 characters, cut on word boundaries around the first
   match. Matched terms are marked with `<mark>` and bold text, never by
   color alone. A snippet is escaped when rendered.
+- Marking is approximate: the search marks a word that shares, folded to
+  lower case without accents, a prefix covering all but two letters of a
+  keyword of at least three letters, which approaches the stemming of the
+  index without reproducing it. A snippet whose passage has no marked word
+  starts at the start of the passage.
 - Lengths of queries and snippets count Unicode code points of the raw
   text, before marking and escaping.
 
@@ -156,8 +165,7 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   above the bound is an explicit error, and a named unreadable collection is
   not found (#46, #47).
 - Keyword search: tests cover a match, no match, accents and case, an
-  English and a French query matching an inflected form, a stop word of
-  the detected language matching nothing, quotes and
+  English and a French query matching an inflected form, quotes and
   operator characters as separators, an over-long query refused, and
   filters combined with keywords before the limit (#47).
 - A snippet comes only from a readable passage, holds at most 200

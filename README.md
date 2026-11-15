@@ -317,8 +317,13 @@ entries and collections of the member on every request through its access
 port, the entries alone deciding the results, which
 `internal/adapter/driven/collectionaccess` serves from the effective access
 service, and `persistence.SearchStore` applies it in one tenant query with
-the filters, ordered by path and paged by a cursor of 50. The keyword search
-(#47) and the Search screen (#48) are not built yet, so nothing calls it.
+the filters, ordered by path and paged by a cursor of 50. With keywords, it
+narrows the readable set by the filters in the catalog, then asks
+`reindex.Searcher.SearchAmong` through `internal/adapter/driven/indexsearch`
+for the best 20 documents among them, reads back the text of their best 3
+matched passages from the index schema, and cuts a snippet of at most 200
+characters from each. The Search screen (#48) is not built yet, so nothing
+calls it.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

@@ -129,3 +129,30 @@ func TestValidateSearchDocumentsRefusesAnEmptyOrOversizedFilter(t *testing.T) {
 		t.Fatalf("oversized filter = %v", err)
 	}
 }
+
+func TestValidateSearchBoundsTheQuery(t *testing.T) {
+	for name, query := range map[string]string{
+		"full length": strings.Repeat("é", MaxQueryLength),
+		"full words":  strings.TrimSpace(strings.Repeat("word ", MaxQueryWords)),
+		"operators":   `"annual report" -draft & (q1 | q2)`,
+	} {
+		if err := ValidateSearch(query, 10); err != nil {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	const secret = "confidential-marker"
+	for name, query := range map[string]string{
+		"too long":        strings.Repeat("é", MaxQueryLength+1),
+		"too many words":  strings.Repeat("w ", MaxQueryWords+1),
+		"invalid UTF-8":   secret + "\xff",
+		"separators only": `"" & | ( )`,
+		"blank":           " \t",
+	} {
+		err := ValidateSearch(query, 10)
+		if !errors.Is(err, ErrInvalidSearch) {
+			t.Errorf("%s = %v", name, err)
+		} else if strings.Contains(err.Error(), secret) {
+			t.Errorf("%s quotes the query: %v", name, err)
+		}
+	}
+}
