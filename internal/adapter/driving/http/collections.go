@@ -25,6 +25,10 @@ type collectionManager interface {
 	Sources(context.Context, collectiondomain.Scope) ([]collectiondomain.Source, error)
 	AddDocuments(context.Context, collectiondomain.Scope, collectiondomain.Actor, string, []string) (int, error)
 	RemoveDocuments(context.Context, collectiondomain.Scope, collectiondomain.Actor, string, []string) (int, error)
+	Grants(context.Context, collectiondomain.Scope, string) ([]collectiondomain.Grant, error)
+	Grantees(context.Context, collectiondomain.Scope, string) ([]collectiondomain.Grantee, error)
+	Grant(context.Context, collectiondomain.Scope, collectiondomain.Actor, string, collectiondomain.SubjectKind, string) (bool, error)
+	Revoke(context.Context, collectiondomain.Scope, collectiondomain.Actor, string, collectiondomain.SubjectKind, string) (bool, error)
 }
 
 // Collections are local to RAG in every deployment mode, so no route takes the
@@ -41,6 +45,7 @@ func (h *handler) registerCollectionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /o/{organizationSlug}/collections/{collectionID}/delete", manage(h.confirmCollectionRemoval))
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}/delete", manage(h.removeCollection))
 	h.registerCollectionDocumentRoutes(mux, manage)
+	h.registerCollectionAccessRoutes(mux, manage)
 }
 
 // collectionScope cannot fail once requireOrganizationPermission has resolved

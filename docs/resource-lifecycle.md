@@ -129,6 +129,10 @@ Physical purge removes:
   resources replace the actor with `urn:rag:actor:erased`. Global principal,
   provider links and other tenant sessions follow existing orphan retention.
 - Sources: a tenant or organization purge deletes its sources.
+- Collections: a tenant or organization purge deletes its collections, their
+  document links and their grants; a member purge deletes the grants that
+  name the member, and the facts of those grants with the member's other
+  facts.
 - Index storage: a tenant purge drops the tenant index schema with every
   passage it holds; an organization purge deletes the chunks, collection links
   and document metadata of that organization from the tenant schema; a member
