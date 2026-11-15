@@ -39,6 +39,10 @@ const (
 	// MaxContentTypeLength bounds the content type, in bytes, as the catalog
 	// stores it.
 	MaxContentTypeLength = 255
+	// MaxKeywordsLength and MaxKeywordsWords bound keywords, in code points
+	// and in words separated by white space.
+	MaxKeywordsLength = 200
+	MaxKeywordsWords  = 16
 )
 
 // Scope names the tenant and the organization a search runs in. The zero
@@ -96,7 +100,11 @@ type Filter struct {
 // Request asks for one page of a search.
 type Request struct {
 	Filter Filter
-	// After is the entry identifier of the last result of the previous page.
+	// Keywords, when set, make the search a keyword search: the best
+	// documents among those the filter selects, unpaged, with snippets.
+	Keywords string
+	// After is the entry identifier of the last result of the previous page
+	// of a search without keywords.
 	After string
 }
 
@@ -119,7 +127,29 @@ func (r Request) Validate() (Request, error) {
 	case f.ModifiedFrom != nil && f.ModifiedTo != nil && f.ModifiedFrom.After(*f.ModifiedTo):
 		return Request{}, fmt.Errorf("%w: the date range ends before it starts", ErrInvalidFilter)
 	}
+	r.Keywords = strings.TrimSpace(r.Keywords)
+	if r.Keywords == "" {
+		return r, nil
+	}
+	switch {
+	case !utf8.ValidString(r.Keywords) || strings.ContainsFunc(r.Keywords, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }):
+		return Request{}, fmt.Errorf("%w: the keywords must hold printable characters", ErrInvalidFilter)
+	case utf8.RuneCountInString(r.Keywords) > MaxKeywordsLength:
+		return Request{}, fmt.Errorf("%w: the keywords must hold at most %d characters", ErrInvalidFilter, MaxKeywordsLength)
+	case len(strings.Fields(r.Keywords)) > MaxKeywordsWords:
+		return Request{}, fmt.Errorf("%w: the keywords must hold at most %d words", ErrInvalidFilter, MaxKeywordsWords)
+	case strings.IndexFunc(r.Keywords, isWordRune) < 0:
+		return Request{}, fmt.Errorf("%w: the keywords hold no letter or digit", ErrInvalidFilter)
+	case r.After != "":
+		return Request{}, fmt.Errorf("%w: a keyword search has no next page", ErrInvalidFilter)
+	}
 	return r, nil
+}
+
+// Filtered reports whether the filter narrows the readable set beyond the
+// collection, which the readable set applies itself.
+func (f Filter) Filtered() bool {
+	return f.Contains != "" || f.ContentType != "" || f.SourceID != "" || f.ModifiedFrom != nil || f.ModifiedTo != nil
 }
 
 // printable refuses invalid UTF-8 and control characters.
@@ -158,6 +188,18 @@ type Result struct {
 	ContentType string
 	ModifiedAt  time.Time
 	Collections []Collection
+	// Snippets holds the snippets of a keyword search, best first.
+	Snippets []Snippet
+}
+
+// MaxKeywordResults bounds the documents a keyword search returns.
+const MaxKeywordResults = 20
+
+// Match is one document a keyword search found, with the text of its best
+// matched passages, best first.
+type Match struct {
+	EntryID  string
+	Passages []string
 }
 
 // Page is one page of results; Next, when set, is the cursor of the

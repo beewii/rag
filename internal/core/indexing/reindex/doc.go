@@ -14,6 +14,10 @@
 // from exactly one profile before, during and after a switch. It asks the
 // access port first for the documents the member may read, and searches only
 // among them; an empty set returns nothing without asking the index.
+// SearchAmong serves the keyword search of the search context, which already
+// holds the readable documents, narrowed by the catalog filters: it reads no
+// access, keeps the first 20 documents of a search of 100 passages, and reads
+// back the text of their best 3 passages under the same profile.
 //
 // A reindex under the served profile queues every document of an
 // organization, or of one source, again. Retiring a profile is a separate,

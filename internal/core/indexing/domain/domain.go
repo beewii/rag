@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // MaxSearchLimit bounds the number of passages one search may ask for.
@@ -176,14 +178,69 @@ func ValidateSearchDocuments(documentIDs []string) error {
 	return nil
 }
 
+const (
+	// MaxQueryLength bounds a query, in code points.
+	MaxQueryLength = 200
+	// MaxQueryWords bounds a query, in words separated by white space,
+	// before the text-search parser splits them further.
+	MaxQueryWords = 16
+)
+
+// ValidateSearch checks a query and a limit. A query holds 1 to
+// MaxQueryLength code points of valid UTF-8 without a control character
+// but white space, at most MaxQueryWords words, and at least one letter or
+// digit: quotes and operators are separators,
+// so a query of separators only would match nothing. Its errors never quote
+// the query.
 func ValidateSearch(query string, limit int) error {
 	if strings.TrimSpace(query) == "" {
 		return fmt.Errorf("%w: query is blank", ErrInvalidSearch)
+	}
+	if !utf8.ValidString(query) || utf8.RuneCountInString(query) > MaxQueryLength {
+		return fmt.Errorf("%w: query must hold at most %d characters", ErrInvalidSearch, MaxQueryLength)
+	}
+	// PostgreSQL refuses a NUL in a text, and no query needs a control
+	// character but white space.
+	if strings.ContainsFunc(query, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }) {
+		return fmt.Errorf("%w: query holds a control character", ErrInvalidSearch)
+	}
+	if len(strings.Fields(query)) > MaxQueryWords {
+		return fmt.Errorf("%w: query must hold at most %d words", ErrInvalidSearch, MaxQueryWords)
+	}
+	if strings.IndexFunc(query, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) < 0 {
+		return fmt.Errorf("%w: query holds no letter or digit", ErrInvalidSearch)
 	}
 	if limit < 1 || limit > MaxSearchLimit {
 		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidSearch, MaxSearchLimit)
 	}
 	return nil
+}
+
+// PassageRef names one passage of one document of an organization.
+type PassageRef struct {
+	DocumentID string
+	PassageID  string
+}
+
+// PassageText is the text an index keeps for one passage, read back for a
+// snippet. It is document content: never logged, never in an error.
+type PassageText struct {
+	PassageRef
+	Text string
+}
+
+const (
+	// MaxMatchDocuments bounds the documents a keyword search returns.
+	MaxMatchDocuments = 20
+	// MaxMatchPassages bounds the matched passages read for one document.
+	MaxMatchPassages = 3
+)
+
+// Match is one document a keyword search found, with the text of its best
+// matched passages, best first.
+type Match struct {
+	DocumentID string
+	Passages   []PassageText
 }
 
 // SearchResult is one matching document with the passages that matched. Score

@@ -1,5 +1,5 @@
 // Package search is the bounded context of search in RAG: the catalog
-// search by metadata, and later the keyword search with its snippets (#47).
+// search by metadata, and the keyword search with its snippets.
 //
 // Every member of an organization may search, and finds only the catalog
 // entries the effective access service of the collections context returns
@@ -17,6 +17,14 @@
 // that names the last entry of a page. A cursor whose entry left the catalog
 // starts again from the first page; one whose entry is no longer readable
 // still positions the page, its path never returned. No total is counted.
-// Errors and logs carry identifiers only, never a filter text, a name or a
-// path. See docs/implementation/07-search.md.
+// Keywords make the search a keyword search: the filters narrow the readable
+// entries in the catalog, the Keywords port searches the index among the
+// remaining ones, before ranking and the limit, and the best 20 documents
+// come back unpaged, in the order of the index, each with a snippet per
+// matched passage. A snippet is raw text with the spans of its matches,
+// marked approximately, for the page to escape and mark; it is never
+// persisted, cached or logged.
+//
+// Errors and logs carry identifiers only, never keywords, a snippet, a
+// filter text, a name or a path. See docs/implementation/07-search.md.
 package search

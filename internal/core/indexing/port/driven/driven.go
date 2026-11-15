@@ -40,6 +40,11 @@ type Index interface {
 	// passages of one document count separately. Only reindex.Searcher calls
 	// it, with the documents the effective access of the member allows.
 	Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int, documentIDs []string) ([]domain.SearchResult, error)
+	// Passages reads back the text the index keeps for the passages named,
+	// under the profile and within the organization of the scope: a passage
+	// of another organization, or no longer indexed, is omitted. Only
+	// reindex.Searcher calls it, for passages its search just returned.
+	Passages(ctx context.Context, scope domain.Scope, profile domain.Profile, passages []domain.PassageRef) ([]domain.PassageText, error)
 }
 
 // Access answers the documents a member may read, from the effective access

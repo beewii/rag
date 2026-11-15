@@ -34,6 +34,8 @@ func (a *fakeAccess) ReadableSet(_ context.Context, _ domain.Scope, accountID, c
 }
 
 type fakeStore struct {
+	filtered []string
+	gone     string
 	calls    []string
 	entries  []string
 	requests []domain.Request
@@ -56,9 +58,46 @@ func (s *fakeStore) SearchChoices(context.Context, domain.Scope, []string) (doma
 	return domain.Choices{Sources: []domain.Source{{ID: entry}}}, s.err
 }
 
+func (s *fakeStore) FilterEntries(_ context.Context, _ domain.Scope, entryIDs []string, _ domain.Filter) ([]string, error) {
+	s.calls = append(s.calls, "filter")
+	if s.filtered != nil {
+		return s.filtered, s.err
+	}
+	return entryIDs, s.err
+}
+
+func (s *fakeStore) DescribeEntries(_ context.Context, _ domain.Scope, entryIDs, _ []string) ([]domain.Result, error) {
+	s.calls = append(s.calls, "describe")
+	var results []domain.Result
+	// Described in reverse, and without the entry that left the catalog.
+	for i := len(entryIDs) - 1; i >= 0; i-- {
+		if entryIDs[i] != s.gone {
+			results = append(results, domain.Result{EntryID: entryIDs[i], Name: entryIDs[i]})
+		}
+	}
+	return results, s.err
+}
+
+type fakeKeywords struct {
+	matches []domain.Match
+	entries []string
+	asked   int
+	err     error
+}
+
+func (k *fakeKeywords) SearchKeywords(_ context.Context, _ domain.Scope, entryIDs []string, _ string) ([]domain.Match, error) {
+	k.asked++
+	k.entries = entryIDs
+	return k.matches, k.err
+}
+
 func newCatalog(t *testing.T, access *fakeAccess, store *fakeStore) (*Catalog, domain.Scope) {
+	return newCatalogWith(t, access, store, &fakeKeywords{})
+}
+
+func newCatalogWith(t *testing.T, access *fakeAccess, store *fakeStore, keywords *fakeKeywords) (*Catalog, domain.Scope) {
 	t.Helper()
-	catalog, err := New(access, store)
+	catalog, err := New(access, store, keywords)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +109,14 @@ func newCatalog(t *testing.T, access *fakeAccess, store *fakeStore) (*Catalog, d
 }
 
 func TestNewNeedsItsSeams(t *testing.T) {
-	if _, err := New(nil, &fakeStore{}); err == nil {
+	if _, err := New(nil, &fakeStore{}, &fakeKeywords{}); err == nil {
 		t.Fatal("a search without access was built")
 	}
-	if _, err := New(&fakeAccess{}, nil); err == nil {
+	if _, err := New(&fakeAccess{}, nil, &fakeKeywords{}); err == nil {
 		t.Fatal("a search without a store was built")
+	}
+	if _, err := New(&fakeAccess{}, &fakeStore{}, nil); err == nil {
+		t.Fatal("a search without a keyword index was built")
 	}
 }
 
@@ -167,5 +209,57 @@ func TestChoicesReadOnlyTheReadableCollections(t *testing.T) {
 	}
 	if len(access.asked) != 1 || access.asked[0] != account+"/collections" || store.calls[0] != "choices" {
 		t.Fatalf("access asked %v, store %v", access.asked, store.calls)
+	}
+}
+
+func TestKeywordSearchNarrowsByTheFilterBeforeTheIndex(t *testing.T) {
+	access := &fakeAccess{entries: []string{"e1", "e2", "e3"}, collections: []string{collection}}
+	store := &fakeStore{filtered: []string{"e2", "e3"}, gone: "e3"}
+	keywords := &fakeKeywords{matches: []domain.Match{
+		{EntryID: "e3", Passages: []string{"gone"}},
+		{EntryID: "e2", Passages: []string{"the annual report", "a second report", "a third report", "a fourth report"}},
+	}}
+	catalog, scope := newCatalogWith(t, access, store, keywords)
+	page, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report", Filter: domain.Filter{ContentType: "application/pdf"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(access.asked) != 1 || strings.Join(store.calls, ",") != "filter,describe" || strings.Join(keywords.entries, ",") != "e2,e3" {
+		t.Fatalf("access %v, store %v, index among %v", access.asked, store.calls, keywords.entries)
+	}
+	// The order of the index is kept, an entry that left the catalog is
+	// dropped, and a result holds at most three snippets, unpaged.
+	if len(page.Results) != 1 || page.Results[0].EntryID != "e2" || len(page.Results[0].Snippets) != domain.MaxSnippets || page.Next != "" {
+		t.Fatalf("page = %+v", page)
+	}
+	if snippet := page.Results[0].Snippets[0]; snippet.Text != "the annual report" || len(snippet.Matches) != 1 {
+		t.Fatalf("snippet = %+v", snippet)
+	}
+}
+
+func TestKeywordSearchWithoutFilterOrMatchStopsEarly(t *testing.T) {
+	access := &fakeAccess{entries: []string{"e1"}}
+	store, keywords := &fakeStore{}, &fakeKeywords{}
+	catalog, scope := newCatalogWith(t, access, store, keywords)
+	// No filter: the readable set goes to the index as it is.
+	if page, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); err != nil || len(page.Results) != 0 {
+		t.Fatalf("no match = %+v, %v", page, err)
+	}
+	if len(store.calls) != 0 || keywords.asked != 1 || strings.Join(keywords.entries, ",") != "e1" {
+		t.Fatalf("store %v, index asked %d among %v", store.calls, keywords.asked, keywords.entries)
+	}
+	// A filter that leaves nothing never reaches the index.
+	store.filtered = []string{}
+	if page, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report", Filter: domain.Filter{Contains: "x"}}); err != nil || len(page.Results) != 0 || keywords.asked != 1 {
+		t.Fatalf("an empty narrowed set = %+v, %v, index asked %d", page, err, keywords.asked)
+	}
+	// Nothing readable reaches neither.
+	empty, _ := newCatalogWith(t, &fakeAccess{}, store, keywords)
+	if _, err := empty.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); err != nil || keywords.asked != 1 {
+		t.Fatalf("an empty readable set = %v, index asked %d", err, keywords.asked)
+	}
+	keywords.err = errors.New("index unavailable")
+	if _, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); !errors.Is(err, keywords.err) {
+		t.Fatalf("an index failure = %v", err)
 	}
 }
