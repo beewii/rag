@@ -120,7 +120,7 @@ func TestSearchRequestCarriesEveryFilter(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 	request := search.requests[0]
-	from, to := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC).Add(-time.Nanosecond)
+	from, to := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC).Add(-time.Microsecond)
 	if request.Filter.Contains != "legal" || request.Filter.ContentType != "application/pdf" || request.Filter.SourceID != httpSearchSource || request.Filter.CollectionID != httpSearchCollection ||
 		!request.Filter.ModifiedFrom.Equal(from) || !request.Filter.ModifiedTo.Equal(to) || request.After != httpSearchEntry || request.Keywords != "" {
 		t.Fatalf("request = %+v", request)
@@ -175,7 +175,7 @@ func TestSearchShowsItsStates(t *testing.T) {
 		want   string
 	}{
 		"no result":   {url.Values{"q": {"invoice"}}, searchdomain.Page{}, nil, http.StatusOK, "No document you may read matches this search."},
-		"limited":     {url.Values{"q": {"report"}}, searchdomain.Page{Results: make([]searchdomain.Result, searchdomain.MaxKeywordResults)}, nil, http.StatusOK, "Only the best 20 documents are shown."},
+		"limited":     {url.Values{"q": {"report"}}, searchdomain.Page{Results: make([]searchdomain.Result, 3), Truncated: true}, nil, http.StatusOK, "Only the best 20 documents are shown."},
 		"invalid":     {url.Values{"q": {"report"}}, searchdomain.Page{}, searchdomain.ErrInvalidFilter, http.StatusBadRequest, "Check the search"},
 		"bad date":    {url.Values{"from": {"yesterday"}}, searchdomain.Page{}, nil, http.StatusBadRequest, "Check the search"},
 		"too many":    {url.Values{"q": {"report"}}, searchdomain.Page{}, searchdomain.ErrTooManyEntries, http.StatusUnprocessableEntity, "Choose one collection to search it."},
@@ -255,5 +255,27 @@ func TestSearchLogsNoKeywordsOrContent(t *testing.T) {
 		if strings.Contains(logs.String(), secret) || strings.Contains(rec.Body.String(), secret) {
 			t.Errorf("%s exposes the keywords: %q", name, logs.String())
 		}
+	}
+}
+
+// The notice follows what the core reports, never the length of the page.
+func TestSearchLimitedNoticeFollowsTheCore(t *testing.T) {
+	search := newFakeSearch()
+	search.page = searchdomain.Page{Results: make([]searchdomain.Result, searchdomain.MaxKeywordResults)}
+	if body := searchRequest(t, newSearchTestHandler(tenantdomain.OrganizationRoleMember, search, nil), url.Values{"q": {"report"}}, false).Body.String(); strings.Contains(body, "Only the best 20 documents are shown.") {
+		t.Error("exactly 20 complete results show the limited notice")
+	}
+}
+
+// White space alone is no keyword: the search is a paged catalog search.
+func TestSearchTreatsBlankKeywordsAsACatalogSearch(t *testing.T) {
+	search := newFakeSearch()
+	search.page.Truncated = true
+	body := searchRequest(t, newSearchTestHandler(tenantdomain.OrganizationRoleMember, search, nil), url.Values{"q": {"   "}, "contains": {"legal"}, "after": {httpSearchEntry}}, false).Body.String()
+	if request := search.requests[0]; request.Keywords != "" || request.After != httpSearchEntry {
+		t.Fatalf("request = %+v, want a catalog search with its cursor", request)
+	}
+	if !strings.Contains(body, `id="next-page"`) || strings.Contains(body, "Only the best 20 documents are shown.") {
+		t.Error("a blank keyword search lost its pager or shows the limited notice")
 	}
 }

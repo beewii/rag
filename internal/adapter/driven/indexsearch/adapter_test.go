@@ -16,30 +16,30 @@ const (
 )
 
 type fakeSearcher struct {
-	matches   []indexing.Match
+	matches   indexing.Matches
 	err       error
 	scope     indexing.Scope
 	documents []string
 	query     string
 }
 
-func (f *fakeSearcher) SearchAmong(_ context.Context, scope indexing.Scope, documentIDs []string, query string) ([]indexing.Match, error) {
+func (f *fakeSearcher) SearchAmong(_ context.Context, scope indexing.Scope, documentIDs []string, query string) (indexing.Matches, error) {
 	f.scope, f.documents, f.query = scope, documentIDs, query
 	return f.matches, f.err
 }
 
 func TestSearchKeywordsMapsMatchesInOrder(t *testing.T) {
-	searcher := &fakeSearcher{matches: []indexing.Match{
+	searcher := &fakeSearcher{matches: indexing.Matches{Truncated: true, Documents: []indexing.Match{
 		{DocumentID: "e2", Passages: []indexing.PassageText{{Text: "best"}, {Text: "second"}}},
 		{DocumentID: "e1"},
-	}}
+	}}}
 	adapter, err := New(searcher)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope, _ := search.NewScope(tenant, organization)
 	matches, err := adapter.SearchKeywords(context.Background(), scope, []string{"e1", "e2"}, "report")
-	if err != nil || len(matches) != 2 || matches[0].EntryID != "e2" || strings.Join(matches[0].Passages, ",") != "best,second" || len(matches[1].Passages) != 0 {
+	if err != nil || len(matches.Documents) != 2 || !matches.Truncated || matches.Documents[0].EntryID != "e2" || strings.Join(matches.Documents[0].Passages, ",") != "best,second" || len(matches.Documents[1].Passages) != 0 {
 		t.Fatalf("matches = %+v, %v", matches, err)
 	}
 	if searcher.scope.OrganizationID() != organization || len(searcher.documents) != 2 || searcher.query != "report" {
@@ -59,7 +59,7 @@ func TestSearchKeywordsClassifiesErrorsWithoutTheirMessage(t *testing.T) {
 	} {
 		adapter, _ := New(&fakeSearcher{err: given})
 		matches, err := adapter.SearchKeywords(context.Background(), scope, []string{"e1"}, "report")
-		if !errors.Is(err, want) || matches != nil {
+		if !errors.Is(err, want) || len(matches.Documents) != 0 {
 			t.Errorf("%v = %v, %v, want %v", given, matches, err, want)
 		} else if strings.Contains(err.Error(), secret) {
 			t.Errorf("%v keeps its message: %v", given, err)

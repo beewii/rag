@@ -74,32 +74,38 @@ func (s *Searcher) Search(ctx context.Context, scope domain.Scope, accountID, co
 // resolved once, for the search and the passage read alike. amoxtli bounds a
 // search by passages, so it asks for MaxSearchLimit of them and keeps the
 // first MaxMatchDocuments documents: fewer when a few documents hold most of
-// the matched passages.
-func (s *Searcher) SearchAmong(ctx context.Context, scope domain.Scope, documentIDs []string, query string) ([]domain.Match, error) {
+// the matched passages. Matches.Truncated reports either case, when more
+// documents may match than it returns.
+func (s *Searcher) SearchAmong(ctx context.Context, scope domain.Scope, documentIDs []string, query string) (domain.Matches, error) {
 	if err := scope.Validate(); err != nil {
-		return nil, err
+		return domain.Matches{}, err
 	}
 	if err := domain.ValidateSearch(query, domain.MaxSearchLimit); err != nil {
-		return nil, err
+		return domain.Matches{}, err
 	}
 	if len(documentIDs) == 0 {
-		return nil, nil
+		return domain.Matches{}, nil
 	}
 	if err := domain.ValidateSearchDocuments(documentIDs); err != nil {
-		return nil, err
+		return domain.Matches{}, err
 	}
 	storage, err := s.store.Serving(ctx, scope)
 	if err != nil {
-		return nil, err
+		return domain.Matches{}, err
 	}
 	profile, ok := s.profiles[storage]
 	if !ok {
-		return nil, fmt.Errorf("%w: storage %d", ErrUnknownProfile, storage)
+		return domain.Matches{}, fmt.Errorf("%w: storage %d", ErrUnknownProfile, storage)
 	}
 	results, err := s.index.Search(ctx, scope, profile, query, domain.MaxSearchLimit, documentIDs)
 	if err != nil {
-		return nil, err
+		return domain.Matches{}, err
 	}
+	passages := 0
+	for _, result := range results {
+		passages += len(result.PassageIDs)
+	}
+	truncated := len(results) > domain.MaxMatchDocuments || passages >= domain.MaxSearchLimit
 	if len(results) > domain.MaxMatchDocuments {
 		results = results[:domain.MaxMatchDocuments]
 	}
@@ -110,11 +116,11 @@ func (s *Searcher) SearchAmong(ctx context.Context, scope domain.Scope, document
 		}
 	}
 	if len(refs) == 0 {
-		return nil, nil
+		return domain.Matches{Truncated: truncated}, nil
 	}
 	texts, err := s.index.Passages(ctx, scope, profile, refs)
 	if err != nil {
-		return nil, err
+		return domain.Matches{}, err
 	}
 	found := make(map[domain.PassageRef]string, len(texts))
 	for _, text := range texts {
@@ -131,5 +137,5 @@ func (s *Searcher) SearchAmong(ctx context.Context, scope domain.Scope, document
 		}
 		matches = append(matches, match)
 	}
-	return matches, nil
+	return domain.Matches{Documents: matches, Truncated: truncated}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
@@ -47,10 +48,12 @@ func (f searchForm) empty() bool { return f == searchForm{} }
 // the start of the first, the last instant of the last. A date that does not
 // parse makes the request invalid; the core validates every other field.
 func (f searchForm) request(after string) (searchdomain.Request, bool) {
-	request := searchdomain.Request{Keywords: f.Keywords, Filter: searchdomain.Filter{
+	// White space alone is no keyword, as the core reads it: the search is
+	// then a paged catalog search.
+	request := searchdomain.Request{Keywords: strings.TrimSpace(f.Keywords), Filter: searchdomain.Filter{
 		Contains: f.Contains, ContentType: f.ContentType, SourceID: f.Source, CollectionID: f.Collection,
 	}}
-	if f.Keywords == "" {
+	if request.Keywords == "" {
 		request.After = after
 	}
 	if f.From != "" {
@@ -65,7 +68,8 @@ func (f searchForm) request(after string) (searchdomain.Request, bool) {
 		if err != nil {
 			return searchdomain.Request{}, false
 		}
-		to := day.AddDate(0, 0, 1).Add(-time.Nanosecond)
+		// The last microsecond of the day, the precision the database keeps.
+		to := day.AddDate(0, 0, 1).Add(-time.Microsecond)
 		request.Filter.ModifiedTo = &to
 	}
 	return request, true
@@ -111,7 +115,7 @@ func (h *handler) search(w http.ResponseWriter, r *http.Request) {
 			state.Page, err = h.searchConsole.Search(ctx, scope, account, request)
 			switch {
 			case err == nil:
-				state.Limited = state.Keyword && len(state.Page.Results) >= searchdomain.MaxKeywordResults
+				state.Limited = state.Keyword && state.Page.Truncated
 			case errors.Is(err, searchdomain.ErrInvalidFilter):
 				status, state.Error = http.StatusBadRequest, "search.error.invalid"
 			case errors.Is(err, searchdomain.ErrTooManyEntries):

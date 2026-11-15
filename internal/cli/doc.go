@@ -47,8 +47,9 @@
 // a key is configured, and the source store, before any listener starts. It
 // composes the console of the Indexing screen from the task store alone, and
 // the search of the Search screen: effective access, the catalog store, and
-// an index adapter whose tenant pools serve searches and passage reads only,
-// since a keyword search embeds no query. It closes the index before the
+// an index adapter it uses for searches and passage reads only, since a
+// keyword search embeds no query; opening a tenant index still runs the
+// first-use setup of amoxtli. It closes the index before the
 // application pool.
 // source-credentials rotate builds the credential keyring from the RAG_*
 // keys and re-encrypts every source credential under the current one through

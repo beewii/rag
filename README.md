@@ -324,8 +324,8 @@ for the best 20 documents among them, reads back the text of their best 3
 matched passages from the index schema, and cuts a snippet of at most 200
 characters from each. The Search screen, `GET /o/{slug}/search`, is open
 to every member of the organization with no permission and is its only
-caller: `serve` composes it with an index adapter of its own, whose tenant
-pools serve searches only. Without keywords it pages the catalog results;
+caller: `serve` composes it with an index adapter of its own, which it uses
+for searches and passage reads only. Without keywords it pages the catalog results;
 with keywords it shows the best 20 documents, unpaged, each with its
 snippets, escaped and with their matches in `<mark>`. Date filters are
 whole days in UTC.

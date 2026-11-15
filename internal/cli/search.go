@@ -17,9 +17,11 @@ import (
 )
 
 // newSearch composes the search of the Search screen: the effective access
-// service, the catalog store, and the index, whose tenant pools serve reads
-// only, since a keyword search embeds no query. The caller closes the index
-// before the application pool.
+// service, the catalog store, and an index adapter of its own. The web
+// process only searches and reads passages through it, and a keyword search
+// embeds no query; opening a tenant index still runs the first-use setup of
+// amoxtli, as in the workers. The caller closes the index before the
+// application pool.
 func newSearch(cfg config.Config, pool *pgxpool.Pool) (*searchservice.Catalog, func(), error) {
 	access, err := collectionservice.NewAccess(persistence.NewCollectionStore(pool))
 	if err != nil {

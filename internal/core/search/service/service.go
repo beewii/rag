@@ -75,15 +75,16 @@ func (c *Catalog) searchKeywords(ctx context.Context, scope domain.Scope, entrie
 			return domain.Page{}, nil
 		}
 	}
-	matches, err := c.keywords.SearchKeywords(ctx, scope, entries, request.Keywords)
+	found, err := c.keywords.SearchKeywords(ctx, scope, entries, request.Keywords)
 	if err != nil {
 		return domain.Page{}, fmt.Errorf("search the keywords: %w", err)
 	}
+	matches, truncated := found.Documents, found.Truncated
 	if len(matches) > domain.MaxKeywordResults {
-		matches = matches[:domain.MaxKeywordResults]
+		matches, truncated = matches[:domain.MaxKeywordResults], true
 	}
 	if len(matches) == 0 {
-		return domain.Page{}, nil
+		return domain.Page{Truncated: truncated}, nil
 	}
 	ids := make([]string, len(matches))
 	for i, match := range matches {
@@ -97,7 +98,7 @@ func (c *Catalog) searchKeywords(ctx context.Context, scope domain.Scope, entrie
 	for _, result := range described {
 		byID[result.EntryID] = result
 	}
-	var page domain.Page
+	page := domain.Page{Truncated: truncated}
 	for _, match := range matches {
 		result, ok := byID[match.EntryID]
 		if !ok {

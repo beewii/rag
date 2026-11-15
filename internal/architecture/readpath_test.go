@@ -12,7 +12,8 @@ import (
 )
 
 // readPaths names the methods that read effective access, search the index
-// or search the catalog, and the only production files that may call them.
+// or search the catalog, and the only production files that may call them;
+// an entry "file:receiver" allows only calls on that receiver in the file.
 // The index is read through reindex.Searcher, which asks the effective access
 // service of the collections context through the indexing access port; the
 // index adapter itself calls amoxtli. The catalog is searched through the
@@ -36,7 +37,7 @@ var readPaths = map[string][]string{
 	"SearchAmong":           {"internal/adapter/driven/indexsearch/adapter.go"},
 	"Passages":              {"internal/core/indexing/reindex/search.go"},
 	"ReadableDocuments":     {"internal/core/indexing/reindex/search.go"},
-	"Search":                {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go", "internal/adapter/driving/http/search.go"},
+	"Search":                {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go", "internal/adapter/driving/http/search.go:h.searchConsole"},
 	"SearchFiltered":        {"internal/adapter/driven/amoxtli/adapter.go"},
 }
 
@@ -78,7 +79,7 @@ func bypasses(t *testing.T, root string) []string {
 				return true
 			}
 			allowed, guarded := readPaths[selector.Sel.Name]
-			if guarded && !slices.Contains(allowed, relative) {
+			if guarded && !slices.Contains(allowed, relative) && !slices.Contains(allowed, relative+":"+receiver(selector.X)) {
 				found = append(found, relative+": "+selector.Sel.Name)
 			}
 			return true
@@ -92,6 +93,18 @@ func bypasses(t *testing.T, root string) []string {
 	return found
 }
 
+// receiver names the expression a method is called on, such as
+// h.searchConsole, so an allowance can name the receiver as well as the file.
+func receiver(expression ast.Expr) string {
+	switch x := expression.(type) {
+	case *ast.Ident:
+		return x.Name
+	case *ast.SelectorExpr:
+		return receiver(x.X) + "." + x.Sel.Name
+	}
+	return ""
+}
+
 func TestEveryReadPathGoesThroughTheAccessService(t *testing.T) {
 	if found := bypasses(t, filepath.Join("..", "..")); len(found) != 0 {
 		t.Fatalf("read paths bypass the effective access service or the filtered search:\n%s", strings.Join(found, "\n"))
@@ -102,7 +115,7 @@ func TestEveryReadPathGoesThroughTheAccessService(t *testing.T) {
 // itself.
 func TestTheReadPathGuardCatchesABypass(t *testing.T) {
 	found := bypasses(t, filepath.Join("testdata", "bypass"))
-	want := []string{"internal/adapter/driving/http/leak.go: ReadableEntries", "internal/adapter/driving/http/leak.go: Search"}
+	want := []string{"internal/adapter/driving/http/leak.go: ReadableEntries", "internal/adapter/driving/http/leak.go: Search", "internal/adapter/driving/http/search.go: Search"}
 	if !slices.Equal(found, want) {
 		t.Fatalf("bypasses = %v, want %v", found, want)
 	}
