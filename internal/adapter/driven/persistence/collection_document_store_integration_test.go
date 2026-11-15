@@ -191,7 +191,7 @@ func TestCollectionDocumentsPageByPathAndFilterCandidates(t *testing.T) {
 		archives := f.source(t, f.sourceFixture.a1, f.sourceFixture.actorA, "Archives")
 		reports := f.source(t, f.sourceFixture.a1, f.sourceFixture.actorA, "Reports")
 		f.record(t, f.sourceFixture.a1, archives.ID, catalogRun1, catalogEntry("a/Annual-Report.pdf"), catalogEntry("b/notes.txt"), catalogEntry("c/report-draft.pdf"))
-		f.record(t, f.sourceFixture.a1, reports.ID, catalogRun1, catalogEntry("d/REPORT.pdf"))
+		f.record(t, f.sourceFixture.a1, reports.ID, catalogRun1, catalogEntry("d/REPORT.pdf"), catalogEntry("ÉQUIPE/plan.txt"))
 		contracts := f.collection(t, f.a1, f.actorA, "Contracts")
 
 		var paths []string
@@ -209,7 +209,7 @@ func TestCollectionDocumentsPageByPathAndFilterCandidates(t *testing.T) {
 			}
 			query.After = page.Next
 		}
-		if strings.Join(paths, ",") != "a/Annual-Report.pdf,b/notes.txt,c/report-draft.pdf,d/REPORT.pdf" {
+		if strings.Join(paths, ",") != "a/Annual-Report.pdf,b/notes.txt,c/report-draft.pdf,d/REPORT.pdf,ÉQUIPE/plan.txt" {
 			t.Fatalf("pages = %v", paths)
 		}
 		for name, tc := range map[string]struct {
@@ -218,7 +218,8 @@ func TestCollectionDocumentsPageByPathAndFilterCandidates(t *testing.T) {
 		}{
 			"contains, without case":   {collections.DocumentQuery{Contains: "report", Limit: 10}, "a/Annual-Report.pdf,c/report-draft.pdf,d/REPORT.pdf"},
 			"literal pattern":          {collections.DocumentQuery{Contains: "%", Limit: 10}, ""},
-			"source":                   {collections.DocumentQuery{SourceID: reports.ID, Limit: 10}, "d/REPORT.pdf"},
+			"non-ASCII path":           {collections.DocumentQuery{Contains: "équipe", Limit: 10}, "ÉQUIPE/plan.txt"},
+			"source":                   {collections.DocumentQuery{SourceID: reports.ID, Limit: 10}, "d/REPORT.pdf,ÉQUIPE/plan.txt"},
 			"source and contains":      {collections.DocumentQuery{SourceID: archives.ID, Contains: "draft", Limit: 10}, "c/report-draft.pdf"},
 			"source of another tenant": {collections.DocumentQuery{SourceID: "93000000-0000-4000-8000-0000000000ef", Limit: 10}, ""},
 		} {

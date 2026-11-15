@@ -23,6 +23,11 @@ type fakeAccess struct {
 	asked                []string
 }
 
+func (a *fakeAccess) ReadableCollectionSet(_ context.Context, _ domain.Scope, accountID string) ([]string, error) {
+	a.asked = append(a.asked, accountID+"/collections")
+	return a.collections, a.err
+}
+
 func (a *fakeAccess) ReadableSet(_ context.Context, _ domain.Scope, accountID, collectionID string) ([]string, []string, error) {
 	a.asked = append(a.asked, accountID+"/"+collectionID)
 	return a.entries, a.collections, a.err
@@ -46,7 +51,7 @@ func (s *fakeStore) SearchEntries(_ context.Context, _ domain.Scope, entryIDs, _
 	return domain.Page{Results: []domain.Result{{EntryID: entry}}}, s.err
 }
 
-func (s *fakeStore) SearchChoices(context.Context, domain.Scope, []string, []string) (domain.Choices, error) {
+func (s *fakeStore) SearchChoices(context.Context, domain.Scope, []string) (domain.Choices, error) {
 	s.calls = append(s.calls, "choices")
 	return domain.Choices{Sources: []domain.Source{{ID: entry}}}, s.err
 }
@@ -98,7 +103,7 @@ func TestSearchOfNothingReadableNeverQueriesTheCatalog(t *testing.T) {
 	if page, err := catalog.Search(t.Context(), scope, account, domain.Request{}); err != nil || len(page.Results) != 0 || page.Next != "" {
 		t.Fatalf("empty set = %+v, %v", page, err)
 	}
-	empty, _ := newCatalog(t, &fakeAccess{}, store)
+	empty, _ := newCatalog(t, &fakeAccess{entries: []string{entry}}, store)
 	if choices, err := empty.Choices(t.Context(), scope, account); err != nil || len(choices.Sources) != 0 {
 		t.Fatalf("empty choices = %+v, %v", choices, err)
 	}
@@ -149,5 +154,18 @@ func TestAStaleCursorStartsAgainFromTheFirstPage(t *testing.T) {
 	}
 	if len(store.requests) != 2 || store.requests[1].After != "" {
 		t.Fatalf("requests = %+v, want one restart from the first page", store.requests)
+	}
+}
+
+// Above the bound the member still gets the collections to narrow by: the
+// choices read no entry set.
+func TestChoicesReadOnlyTheReadableCollections(t *testing.T) {
+	access, store := &fakeAccess{collections: []string{collection}, err: nil}, &fakeStore{}
+	catalog, scope := newCatalog(t, access, store)
+	if choices, err := catalog.Choices(t.Context(), scope, account); err != nil || len(choices.Sources) != 1 {
+		t.Fatalf("choices = %+v, %v", choices, err)
+	}
+	if len(access.asked) != 1 || access.asked[0] != account+"/collections" || store.calls[0] != "choices" {
+		t.Fatalf("access asked %v, store %v", access.asked, store.calls)
 	}
 }

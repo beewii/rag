@@ -127,6 +127,19 @@ func TestCatalogSearchFiltersCombineWithinTheReadableSet(t *testing.T) {
 			}
 		}
 
+		// The path is stored COLLATE "C": a non-ASCII directory still matches
+		// without case.
+		team := f.record(t, f.sourceFixture.a1, archives.ID, catalogRun2, entryAt("ÉQUIPE/plan.txt", "text/plain", march))
+		f.link(t, contracts.ID, team...)
+		for _, text := range []string{"équipe", "ÉQUIPE", "Équipe/"} {
+			if got, _ := f.paths(t, scope, grantReader, search.Request{Filter: search.Filter{Contains: text}}); strings.Join(got, ",") != "ÉQUIPE/plan.txt" {
+				t.Errorf("a non-ASCII path searched by %q = %v", text, got)
+			}
+		}
+		if _, err := f.collections.RemoveDocuments(t.Context(), f.a1, f.actorA, contracts.ID, entryIDs(team)); err != nil {
+			t.Fatal(err)
+		}
+
 		// A shared document names only the readable collections that hold
 		// it, and the choices hold only readable sources and collections.
 		secret := f.collection(t, f.a1, f.actorA, "Secret")
@@ -293,6 +306,11 @@ func TestCatalogSearchRefusesAReadableSetAboveTheBound(t *testing.T) {
 		scope := searchScope(t, sourceTenantA, sourceOrgA1)
 		if _, err := f.search.Search(t.Context(), scope, grantReader, search.Request{}); !errors.Is(err, search.ErrTooManyEntries) {
 			t.Fatalf("a readable set above the bound = %v", err)
+		}
+		// The choices still list the collections to narrow the search by.
+		choices, err := f.search.Choices(t.Context(), scope, grantReader)
+		if err != nil || len(choices.Collections) != 2 || len(choices.Sources) != 1 || choices.Sources[0].ID != archives.ID {
+			t.Fatalf("choices above the bound = %+v, %v", choices, err)
 		}
 		// One collection within the bound is searchable.
 		if got, _ := f.paths(t, scope, grantReader, search.Request{Filter: search.Filter{CollectionID: small.ID}}); strings.Join(got, ",") != "bulk/000001" {

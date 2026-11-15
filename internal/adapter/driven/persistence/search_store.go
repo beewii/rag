@@ -56,8 +56,10 @@ func (s *SearchStore) SearchEntries(ctx context.Context, scope domain.Scope, ent
 		filter := request.Filter
 		if filter.Contains != "" {
 			// strpos matches the text literally: no pattern character to
-			// escape.
-			add(` AND (strpos(lower(e.name), lower(%[1]s)) > 0 OR strpos(lower(e.path), lower(%[1]s)) > 0)`, filter.Contains)
+			// escape. The path is stored COLLATE "C", under which lower folds
+			// ASCII only, so it is folded under the default collation, as the
+			// name and the text are.
+			add(` AND (strpos(lower(e.name), lower(%[1]s)) > 0 OR strpos(lower(e.path COLLATE "default"), lower(%[1]s)) > 0)`, filter.Contains)
 		}
 		if filter.ContentType != "" {
 			add(` AND lower(e.content_type) = lower(%s)`, filter.ContentType)
@@ -133,16 +135,18 @@ func labelResults(ctx context.Context, tx pgx.Tx, scope domain.Scope, results []
 	return rows.Err()
 }
 
-func (s *SearchStore) SearchChoices(ctx context.Context, scope domain.Scope, entryIDs, collectionIDs []string) (domain.Choices, error) {
+func (s *SearchStore) SearchChoices(ctx context.Context, scope domain.Scope, collectionIDs []string) (domain.Choices, error) {
 	var choices domain.Choices
-	if len(entryIDs) == 0 && len(collectionIDs) == 0 {
+	if len(collectionIDs) == 0 {
 		return choices, nil
 	}
 	err := withTenantReadOnly(ctx, s.pool, scope.TenantID(), func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT s.id, s.name FROM sources s
 			WHERE s.tenant_id = $1 AND s.organization_id = $2
-			  AND EXISTS (SELECT 1 FROM catalog_entries e WHERE e.tenant_id = s.tenant_id AND e.organization_id = s.organization_id AND e.source_id = s.id AND e.id = ANY($3::uuid[]))
-			ORDER BY lower(s.name), s.id`, scope.TenantID(), scope.OrganizationID(), entryIDs)
+			  AND EXISTS (SELECT 1 FROM collection_documents d
+				JOIN catalog_entries e ON e.tenant_id = d.tenant_id AND e.organization_id = d.organization_id AND e.id = d.entry_id
+				WHERE d.tenant_id = s.tenant_id AND d.organization_id = s.organization_id AND d.collection_id = ANY($3::uuid[]) AND e.source_id = s.id)
+			ORDER BY lower(s.name), s.id`, scope.TenantID(), scope.OrganizationID(), collectionIDs)
 		if err != nil {
 			return err
 		}

@@ -30,13 +30,14 @@ func NewSearch(access readableSet) (*Search, error) {
 	return &Search{access: access}, nil
 }
 
+// ReadableSet reads the entries, then the collections: two reads of current
+// rows, so a change between them may label a result with a collection that
+// just closed, or leave one out; it never widens the entries, which alone
+// decide what is returned.
 func (s *Search) ReadableSet(ctx context.Context, scope search.Scope, accountID, collectionID string) ([]string, []string, error) {
-	if err := scope.Validate(); err != nil {
-		return nil, nil, err
-	}
-	target, err := collections.NewScope(scope.TenantID(), scope.OrganizationID())
+	target, err := collectionScope(scope)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", search.ErrInvalidScope, err)
+		return nil, nil, err
 	}
 	entries, err := s.access.ReadableEntries(ctx, target, accountID, collectionID)
 	if err != nil {
@@ -47,6 +48,29 @@ func (s *Search) ReadableSet(ctx context.Context, scope search.Scope, accountID,
 		return nil, nil, searchError(err)
 	}
 	return entries, readable, nil
+}
+
+func (s *Search) ReadableCollectionSet(ctx context.Context, scope search.Scope, accountID string) ([]string, error) {
+	target, err := collectionScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	readable, err := s.access.ReadableCollections(ctx, target, accountID)
+	if err != nil {
+		return nil, searchError(err)
+	}
+	return readable, nil
+}
+
+func collectionScope(scope search.Scope) (collections.Scope, error) {
+	if err := scope.Validate(); err != nil {
+		return collections.Scope{}, err
+	}
+	target, err := collections.NewScope(scope.TenantID(), scope.OrganizationID())
+	if err != nil {
+		return collections.Scope{}, fmt.Errorf("%w: %v", search.ErrInvalidScope, err)
+	}
+	return target, nil
 }
 
 func searchError(err error) error {

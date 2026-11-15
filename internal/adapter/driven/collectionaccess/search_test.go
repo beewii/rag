@@ -30,6 +30,14 @@ func TestReadableSetIsTheReadableEntriesAndCollections(t *testing.T) {
 	if err != nil || len(entries) != 1 || len(readable) != 1 || access.asked != account+"/"+collection || access.scope.OrganizationID() != organization {
 		t.Fatalf("set = %v %v, %v, asked %q", entries, readable, err, access.asked)
 	}
+	if readable, err := adapter.ReadableCollectionSet(context.Background(), scope, account); err != nil || len(readable) != 1 {
+		t.Fatalf("collections = %v, %v", readable, err)
+	}
+	// Collections are read whatever the entry set: above the bound too.
+	bounded, _ := NewSearch(&fakeReadableSet{fakeAccess: fakeAccess{err: collections.ErrTooManyEntries}, collections: []string{collection}})
+	if readable, err := bounded.ReadableCollectionSet(context.Background(), scope, account); err != nil || len(readable) != 1 {
+		t.Fatalf("collections above the bound = %v, %v", readable, err)
+	}
 }
 
 func TestReadableSetTranslatesTheErrorsOfAccess(t *testing.T) {

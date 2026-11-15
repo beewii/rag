@@ -56,20 +56,22 @@ func (c *Catalog) Search(ctx context.Context, scope domain.Scope, accountID stri
 	return page, nil
 }
 
-// Choices returns the sources and the collections the member may filter
-// by, from the whole readable set.
+// Choices returns the collections the member may read and the sources of
+// their documents, to filter by. It does not read the readable entries, so
+// it answers above the bound too, when the member must narrow the search to
+// one collection.
 func (c *Catalog) Choices(ctx context.Context, scope domain.Scope, accountID string) (domain.Choices, error) {
 	if err := validate(scope, accountID); err != nil {
 		return domain.Choices{}, err
 	}
-	entries, collections, err := c.access.ReadableSet(ctx, scope, accountID, "")
+	collections, err := c.access.ReadableCollectionSet(ctx, scope, accountID)
 	if err != nil {
-		return domain.Choices{}, fmt.Errorf("read the readable set: %w", err)
+		return domain.Choices{}, fmt.Errorf("read the readable collections: %w", err)
 	}
-	if len(entries) == 0 && len(collections) == 0 {
+	if len(collections) == 0 {
 		return domain.Choices{}, nil
 	}
-	choices, err := c.store.SearchChoices(ctx, scope, entries, collections)
+	choices, err := c.store.SearchChoices(ctx, scope, collections)
 	if err != nil {
 		return domain.Choices{}, fmt.Errorf("list search choices: %w", err)
 	}

@@ -16,6 +16,9 @@ type Access interface {
 	// collection it may not read is ErrNotFound, and a set above the bound
 	// is ErrTooManyEntries.
 	ReadableSet(ctx context.Context, scope domain.Scope, accountID, collectionID string) (entryIDs, collectionIDs []string, err error)
+	// ReadableCollectionSet returns the collections the account may read,
+	// whatever the number of their entries.
+	ReadableCollectionSet(ctx context.Context, scope domain.Scope, accountID string) ([]string, error)
 }
 
 // Store reads the catalog under the tenant. Every method takes the readable
@@ -27,7 +30,8 @@ type Store interface {
 	// its readable collections. A cursor whose entry left the catalog is
 	// ErrStaleCursor.
 	SearchEntries(ctx context.Context, scope domain.Scope, entryIDs, collectionIDs []string, request domain.Request, limit int) (domain.Page, error)
-	// SearchChoices returns the sources of the readable entries and the
-	// readable collections, by name.
-	SearchChoices(ctx context.Context, scope domain.Scope, entryIDs, collectionIDs []string) (domain.Choices, error)
+	// SearchChoices returns the readable collections and the sources of
+	// their entries, by name. It reads no entry set, so a member whose
+	// readable set exceeds the bound still gets the collections to narrow by.
+	SearchChoices(ctx context.Context, scope domain.Scope, collectionIDs []string) (domain.Choices, error)
 }

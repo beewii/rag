@@ -20,14 +20,15 @@ import (
 // port and passes the readable set to its store. A new caller of one of these names fails the test,
 // whatever its receiver: widening the list is a reviewed decision.
 var readPaths = map[string][]string{
-	"ReadableCollections": {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/search.go"},
-	"ReadableEntries":     {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/adapter.go", "internal/adapter/driven/collectionaccess/search.go"},
-	"ReadableSet":         {"internal/core/search/service/service.go"},
-	"SearchEntries":       {"internal/core/search/service/service.go"},
-	"SearchChoices":       {"internal/core/search/service/service.go"},
-	"ReadableDocuments":   {"internal/core/indexing/reindex/search.go"},
-	"Search":              {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go"},
-	"SearchFiltered":      {"internal/adapter/driven/amoxtli/adapter.go"},
+	"ReadableCollections":   {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/search.go"},
+	"ReadableEntries":       {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/adapter.go", "internal/adapter/driven/collectionaccess/search.go"},
+	"ReadableSet":           {"internal/core/search/service/service.go"},
+	"ReadableCollectionSet": {"internal/core/search/service/service.go"},
+	"SearchEntries":         {"internal/core/search/service/service.go"},
+	"SearchChoices":         {"internal/core/search/service/service.go"},
+	"ReadableDocuments":     {"internal/core/indexing/reindex/search.go"},
+	"Search":                {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go"},
+	"SearchFiltered":        {"internal/adapter/driven/amoxtli/adapter.go"},
 }
 
 // bypasses lists the calls of a guarded method outside its allowed files,
