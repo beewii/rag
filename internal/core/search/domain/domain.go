@@ -132,7 +132,9 @@ func (r Request) Validate() (Request, error) {
 		return r, nil
 	}
 	switch {
-	case !printable(r.Keywords) || utf8.RuneCountInString(r.Keywords) > MaxKeywordsLength:
+	case !utf8.ValidString(r.Keywords) || strings.ContainsFunc(r.Keywords, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }):
+		return Request{}, fmt.Errorf("%w: the keywords must hold printable characters", ErrInvalidFilter)
+	case utf8.RuneCountInString(r.Keywords) > MaxKeywordsLength:
 		return Request{}, fmt.Errorf("%w: the keywords must hold at most %d characters", ErrInvalidFilter, MaxKeywordsLength)
 	case len(strings.Fields(r.Keywords)) > MaxKeywordsWords:
 		return Request{}, fmt.Errorf("%w: the keywords must hold at most %d words", ErrInvalidFilter, MaxKeywordsWords)

@@ -76,6 +76,10 @@ func TestRequestValidateBoundsTheKeywords(t *testing.T) {
 	if err != nil || request.Keywords != "annual report" {
 		t.Fatalf("request = %+v, %v", request, err)
 	}
+	// White space is a separator, tab included.
+	if _, err := (Request{Keywords: "annual\treport"}).Validate(); err != nil {
+		t.Fatalf("a tab = %v", err)
+	}
 	if _, err := (Request{Keywords: strings.Repeat("é", MaxKeywordsLength), Filter: Filter{Contains: "legal"}}).Validate(); err != nil {
 		t.Fatalf("full keywords with a filter = %v", err)
 	}

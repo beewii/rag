@@ -74,9 +74,9 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   the configurations PostgreSQL ships, such as English, French, German or
   Spanish. A text of a detected language is stemmed and its stop words are
   dropped under that language, always unioned with the `simple`
-  configuration, so the literal forms of content words still match; a stop
-  word of the language detected for a query is dropped from both, so it
-  matches nothing. A text whose language is not
+  configuration, so the literal forms of content words still match; when
+  the language of a query is detected reliably, its stop words are dropped
+  from both, so they match nothing. A text whose language is not
   detected reliably falls back to `simple`, the configuration of the serving
   profile; a query is short, so most queries fall back to it, and their
   stop words then match like other words. Matching ignores case and accents
