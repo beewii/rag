@@ -56,9 +56,10 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
 - Filters combine with AND. A filter left empty selects everything readable.
 - Results are ordered by path, then by entry identifier, as the Source
   catalog screen orders them, and paged by a cursor of 50 entries that
-  continues after the path and identifier of the last one. A cursor that
-  left the readable set starts again from the first page. No total is
-  shown.
+  continues after the path and identifier of the last one. The cursor names
+  that entry: one that left the catalog starts again from the first page,
+  and one that is no longer readable still positions the page, its path
+  never shown. No total is shown.
 - Filtering runs in the database, under the tenant, inside the query that
   applies the readable set (#46).
 
@@ -68,13 +69,19 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   the PostgreSQL full-text index of amoxtli, through `reindex.Searcher`, the
   one read path into the index. No query is embedded: the vector leg is not
   used by this search.
-- The text-search configuration is the one of the serving profile, `simple`
-  with `unaccent`: matching ignores case and accents, and nothing is
-  stemmed. Another language configuration is a new indexing profile, which
-  never changes in place, and a reindex; it is deferred.
+- Matching follows amoxtli v0.19.0, unchanged: it detects the language of
+  each passage when it is written and of each query when it runs, among
+  the configurations PostgreSQL ships, such as English, French, German or
+  Spanish. A text of a detected language is stemmed and its stop words are
+  dropped under that language, always unioned with the `simple`
+  configuration, so literal forms still match; a text whose language is not
+  detected reliably falls back to `simple`, the configuration of the serving
+  profile. Matching ignores case and accents (`unaccent`) in every case.
 - A query is a list of plain terms that amoxtli ORs together. Quotes,
-  operators and wildcards are characters, never syntax. A query holds 1 to
-  200 characters and at most 16 terms; a longer one is refused as invalid.
+  operators and wildcards are never syntax: the text-search parser treats
+  them as separators between terms. A query holds 1 to 200 characters and
+  at most 16 words, counted as whitespace-separated words before amoxtli
+  parses them; a longer one is refused as invalid.
 - Keywords combine with the catalog filters in one request: the filters
   narrow the readable set in the database, and the index searches only
   among the remaining entries, before ranking and the limit. The readable
@@ -99,6 +106,8 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   each at most 200 characters, cut on word boundaries around the first
   match. Matched terms are marked with `<mark>` and bold text, never by
   color alone. A snippet is escaped when rendered.
+- Lengths of queries and snippets count Unicode code points of the raw
+  text, before marking and escaping.
 
 ### Result shape
 
@@ -129,7 +138,7 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
 | --- | --- |
 | Use of the vector leg, and hybrid retrieval | Epic 8 review |
 | Caching or materializing effective access, and lifting the 20,000 bound | Epic 9 review |
-| Text-search configurations per language, through new indexing profiles | Epic 10 review |
+| Choosing or forcing the language of a query or a passage, or disabling language detection, which needs an amoxtli option or a new indexing profile | Epic 10 review |
 | Query syntax beyond plain terms: phrases, exclusions, wildcards | Epic 10 review |
 | Paging keyword results, and relevance tuning | Epic 10 review |
 | A link to the external source, per connector | The review of the first connector that has a browsable address |
@@ -144,8 +153,9 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
 - An empty readable set queries neither the catalog nor the index, a set
   above the bound is an explicit error, and a named unreadable collection is
   not found (#46, #47).
-- Keyword search: tests cover a match, no match, accents and case, quotes
-  and operator characters as plain terms, an over-long query refused, and
+- Keyword search: tests cover a match, no match, accents and case, an
+  English and a French query matching an inflected form, quotes and
+  operator characters as separators, an over-long query refused, and
   filters combined with keywords before the limit (#47).
 - A snippet comes only from a readable passage, holds at most 200
   characters with its matches marked, and is escaped in the page (#47, #48).

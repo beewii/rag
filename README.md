@@ -309,8 +309,8 @@ Search in RAG follows [the epic 7 review](docs/implementation/07-search.md),
 decided and not built yet: every member searches the catalog metadata and
 the passage text of the collections they may read, filters combine in the
 database with the readable set, keywords are plain terms matched without
-case, accents or stemming, and snippets are cut at query time from the
-passage text the index keeps.
+case or accents, under the language amoxtli detects unioned with `simple`,
+and snippets are cut at query time from the passage text the index keeps.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
