@@ -74,7 +74,9 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   the configurations PostgreSQL ships, such as English, French, German or
   Spanish. A text of a detected language is stemmed and its stop words are
   dropped under that language, always unioned with the `simple`
-  configuration, so literal forms still match; a text whose language is not
+  configuration, so the literal forms of content words still match; a stop
+  word of the language detected for a query is dropped from both, so it
+  matches nothing. A text whose language is not
   detected reliably falls back to `simple`, the configuration of the serving
   profile. Matching ignores case and accents (`unaccent`) in every case.
 - A query is a list of plain terms that amoxtli ORs together. Quotes,
@@ -154,7 +156,8 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
   above the bound is an explicit error, and a named unreadable collection is
   not found (#46, #47).
 - Keyword search: tests cover a match, no match, accents and case, an
-  English and a French query matching an inflected form, quotes and
+  English and a French query matching an inflected form, a stop word of
+  the detected language matching nothing, quotes and
   operator characters as separators, an over-long query refused, and
   filters combined with keywords before the limit (#47).
 - A snippet comes only from a readable passage, holds at most 200
