@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -79,16 +80,17 @@ func (s *fakeStore) DescribeEntries(_ context.Context, _ domain.Scope, entryIDs,
 }
 
 type fakeKeywords struct {
-	matches []domain.Match
-	entries []string
-	asked   int
-	err     error
+	matches   []domain.Match
+	truncated bool
+	entries   []string
+	asked     int
+	err       error
 }
 
-func (k *fakeKeywords) SearchKeywords(_ context.Context, _ domain.Scope, entryIDs []string, _ string) ([]domain.Match, error) {
+func (k *fakeKeywords) SearchKeywords(_ context.Context, _ domain.Scope, entryIDs []string, _ string) (domain.Matches, error) {
 	k.asked++
 	k.entries = entryIDs
-	return k.matches, k.err
+	return domain.Matches{Documents: k.matches, Truncated: k.truncated}, k.err
 }
 
 func newCatalog(t *testing.T, access *fakeAccess, store *fakeStore) (*Catalog, domain.Scope) {
@@ -261,5 +263,26 @@ func TestKeywordSearchWithoutFilterOrMatchStopsEarly(t *testing.T) {
 	keywords.err = errors.New("index unavailable")
 	if _, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); !errors.Is(err, keywords.err) {
 		t.Fatalf("an index failure = %v", err)
+	}
+}
+
+func TestKeywordSearchReportsTruncation(t *testing.T) {
+	access := &fakeAccess{entries: []string{"e1"}}
+	keywords := &fakeKeywords{matches: []domain.Match{{EntryID: "e1"}}}
+	catalog, scope := newCatalogWith(t, access, &fakeStore{}, keywords)
+	if page, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); err != nil || page.Truncated {
+		t.Fatalf("a complete search = %+v, %v", page, err)
+	}
+	keywords.truncated = true
+	if page, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); err != nil || !page.Truncated {
+		t.Fatalf("a truncated search = %+v, %v", page, err)
+	}
+	// More matches than results is a truncation too.
+	keywords.truncated, keywords.matches = false, nil
+	for i := range domain.MaxKeywordResults + 1 {
+		keywords.matches = append(keywords.matches, domain.Match{EntryID: fmt.Sprintf("e%d", i)})
+	}
+	if page, err := catalog.Search(t.Context(), scope, account, domain.Request{Keywords: "report"}); err != nil || !page.Truncated || len(page.Results) > domain.MaxKeywordResults {
+		t.Fatalf("too many matches = %d results, truncated %v, %v", len(page.Results), page.Truncated, err)
 	}
 }

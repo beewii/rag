@@ -12,7 +12,7 @@ import (
 
 // searcher is what the adapter needs from reindex.Searcher.
 type searcher interface {
-	SearchAmong(ctx context.Context, scope indexing.Scope, documentIDs []string, query string) ([]indexing.Match, error)
+	SearchAmong(ctx context.Context, scope indexing.Scope, documentIDs []string, query string) (indexing.Matches, error)
 }
 
 // Adapter serves the keyword port of the search context.
@@ -27,23 +27,23 @@ func New(searcher searcher) (*Adapter, error) {
 	return &Adapter{searcher: searcher}, nil
 }
 
-func (a *Adapter) SearchKeywords(ctx context.Context, scope search.Scope, entryIDs []string, keywords string) ([]search.Match, error) {
+func (a *Adapter) SearchKeywords(ctx context.Context, scope search.Scope, entryIDs []string, keywords string) (search.Matches, error) {
 	if err := scope.Validate(); err != nil {
-		return nil, err
+		return search.Matches{}, err
 	}
 	target, err := indexing.NewScope(scope.TenantID(), scope.OrganizationID())
 	if err != nil {
-		return nil, fmt.Errorf("%w: the scope is not an index scope", search.ErrInvalidScope)
+		return search.Matches{}, fmt.Errorf("%w: the scope is not an index scope", search.ErrInvalidScope)
 	}
 	found, err := a.searcher.SearchAmong(ctx, target, entryIDs, keywords)
 	if err != nil {
-		return nil, keywordError(err)
+		return search.Matches{}, keywordError(err)
 	}
-	matches := make([]search.Match, len(found))
-	for i, match := range found {
-		matches[i].EntryID = match.DocumentID
+	matches := search.Matches{Documents: make([]search.Match, len(found.Documents)), Truncated: found.Truncated}
+	for i, match := range found.Documents {
+		matches.Documents[i].EntryID = match.DocumentID
 		for _, passage := range match.Passages {
-			matches[i].Passages = append(matches[i].Passages, passage.Text)
+			matches.Documents[i].Passages = append(matches.Documents[i].Passages, passage.Text)
 		}
 	}
 	return matches, nil

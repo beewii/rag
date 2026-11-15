@@ -50,8 +50,8 @@ func eachSearchCluster(t *testing.T, test func(t *testing.T, f *searchFixture)) 
 // noKeywords stands for the index, which the catalog search never asks.
 type noKeywords struct{}
 
-func (noKeywords) SearchKeywords(context.Context, search.Scope, []string, string) ([]search.Match, error) {
-	return nil, errors.New("the catalog search asked the index")
+func (noKeywords) SearchKeywords(context.Context, search.Scope, []string, string) (search.Matches, error) {
+	return search.Matches{}, errors.New("the catalog search asked the index")
 }
 
 func searchScope(t *testing.T, tenant, organization string) search.Scope {

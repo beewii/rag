@@ -105,6 +105,19 @@
 // select that names its kind and identifier, and revokes one per row. A
 // change redirects with its outcome, which the next page announces.
 //
+// When Options.Search is set, GET /o/{organizationSlug}/search serves the
+// Search screen to every member of the organization: requireOrganizationMember
+// resolves the organization as the permission wrappers do, with no
+// permission, since the screen shows only what the member may read. Its
+// navigation item follows the service alone. A form with nothing to search
+// by shows the introduction; otherwise catalog results page by cursor and
+// keyword results come unpaged, with their snippets split on their match
+// spans and rendered through templ escaping, each match in a <mark>. Date
+// fields are whole days in UTC. An invalid search answers 400, a readable
+// set above the bound 422 with the collections to narrow by, an unreadable
+// collection 404, and anything else 500, logged with identifiers and a
+// classification only, never keywords, a name, a path or a snippet.
+//
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from
 // github.com/axadrn/shadcn-templ/v2/components and composed in views. The

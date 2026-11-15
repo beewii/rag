@@ -50,5 +50,5 @@ type Store interface {
 // with the text of their best matched passages. It is served by the one read
 // path into the index, which searches the profile the organization serves.
 type Keywords interface {
-	SearchKeywords(ctx context.Context, scope domain.Scope, entryIDs []string, keywords string) ([]domain.Match, error)
+	SearchKeywords(ctx context.Context, scope domain.Scope, entryIDs []string, keywords string) (domain.Matches, error)
 }

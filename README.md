@@ -322,8 +322,13 @@ narrows the readable set by the filters in the catalog, then asks
 `reindex.Searcher.SearchAmong` through `internal/adapter/driven/indexsearch`
 for the best 20 documents among them, reads back the text of their best 3
 matched passages from the index schema, and cuts a snippet of at most 200
-characters from each. The Search screen (#48) is not built yet, so nothing
-calls it.
+characters from each. The Search screen, `GET /o/{slug}/search`, is open
+to every member of the organization with no permission and is its only
+caller: `serve` composes it with an index adapter of its own, which it uses
+for searches and passage reads only. Without keywords it pages the catalog results;
+with keywords it shows the best 20 documents, unpaged, each with its
+snippets, escaped and with their matches in `<mark>`. Date filters are
+whole days in UTC.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

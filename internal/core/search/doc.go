@@ -21,7 +21,9 @@
 // entries in the catalog, the Keywords port searches the index among the
 // remaining ones, before ranking and the limit, and the best 20 documents
 // come back unpaged, in the order of the index, each with a snippet per
-// matched passage. A snippet is raw text with the spans of its matches,
+// matched passage. Page.Truncated reports a keyword search that may have
+// left matching documents out, because more than 20 matched or the search
+// filled its passage limit. A snippet is raw text with the spans of its matches,
 // marked approximately, for the page to escape and mark; it is never
 // persisted, cached or logged.
 //

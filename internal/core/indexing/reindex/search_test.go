@@ -98,9 +98,13 @@ func TestSearchAmongReadsTheBestPassagesOfTheBestDocuments(t *testing.T) {
 	}
 	searcher := newSearcher(t, store, index, access)
 	target := scope(t, "a1111111-2222-4333-8444-555555555555")
-	matches, err := searcher.SearchAmong(context.Background(), target, []string{"doc-00", "doc-01"}, "query")
+	found, err := searcher.SearchAmong(context.Background(), target, []string{"doc-00", "doc-01"}, "query")
 	if err != nil {
 		t.Fatal(err)
+	}
+	matches := found.Documents
+	if !found.Truncated {
+		t.Fatal("a search of more documents than it returns is not truncated")
 	}
 	if len(matches) != domain.MaxMatchDocuments || matches[0].DocumentID != "doc-00" || matches[19].DocumentID != "doc-19" {
 		t.Fatalf("matches = %d, first %q", len(matches), matches[0].DocumentID)
@@ -124,10 +128,10 @@ func TestSearchAmongNothingAsksNothing(t *testing.T) {
 	store, index := &fakeStore{serving: 1}, &searchIndex{}
 	searcher := newSearcher(t, store, index, &fakeAccess{})
 	target := scope(t, "a1111111-2222-4333-8444-555555555555")
-	if matches, err := searcher.SearchAmong(context.Background(), target, nil, "query"); err != nil || matches != nil {
+	if matches, err := searcher.SearchAmong(context.Background(), target, nil, "query"); err != nil || matches.Documents != nil || matches.Truncated {
 		t.Fatalf("no documents = %v, %v", matches, err)
 	}
-	if matches, err := searcher.SearchAmong(context.Background(), target, []string{"doc"}, "query"); err != nil || matches != nil {
+	if matches, err := searcher.SearchAmong(context.Background(), target, []string{"doc"}, "query"); err != nil || matches.Documents != nil || matches.Truncated {
 		t.Fatalf("no result = %v, %v", matches, err)
 	}
 	if len(index.read) != 0 {
@@ -138,5 +142,19 @@ func TestSearchAmongNothingAsksNothing(t *testing.T) {
 	}
 	if len(index.searched) != 1 || len(store.calls) != 0 {
 		t.Fatalf("searched %v, store %v", index.searched, store.calls)
+	}
+}
+
+func TestSearchAmongIsCompleteBelowItsLimits(t *testing.T) {
+	store, index := &fakeStore{serving: 1}, &searchIndex{results: []domain.SearchResult{{DocumentID: "doc", PassageIDs: []string{"p1"}}}}
+	index.texts = []domain.PassageText{{PassageRef: domain.PassageRef{DocumentID: "doc", PassageID: "p1"}, Text: "text"}}
+	found, err := newSearcher(t, store, index, &fakeAccess{}).SearchAmong(context.Background(), scope(t, "a1111111-2222-4333-8444-555555555555"), []string{"doc"}, "query")
+	if err != nil || len(found.Documents) != 1 || found.Truncated {
+		t.Fatalf("a complete search = %+v, %v", found, err)
+	}
+	// A search that fills its passage limit may have left documents out.
+	index.results = []domain.SearchResult{{DocumentID: "doc", PassageIDs: make([]string, domain.MaxSearchLimit)}}
+	if found, err := newSearcher(t, store, index, &fakeAccess{}).SearchAmong(context.Background(), scope(t, "a1111111-2222-4333-8444-555555555555"), []string{"doc"}, "query"); err != nil || !found.Truncated {
+		t.Fatalf("a full passage limit = %+v, %v", found, err)
 	}
 }

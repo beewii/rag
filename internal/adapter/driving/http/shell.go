@@ -21,6 +21,7 @@ const (
 	sectionSources     = "sources"
 	sectionIndexing    = "indexing"
 	sectionCollections = "collections"
+	sectionSearch      = "search"
 )
 
 // organizationShell gathers the chrome of a page of one organization. The
@@ -65,6 +66,10 @@ func (h *handler) organizationShell(r *http.Request, access tenantdomain.Organiz
 	}
 
 	knowledge := appshell.Group{Label: t(ctx, "nav.group.knowledge")}
+	// Every member searches: the screen shows only what they may read.
+	if h.searchConsole != nil {
+		knowledge.Items = append(knowledge.Items, appshell.Item{Href: base + "/search", Label: t(ctx, "search.title"), Icon: icon.Search, Current: section == sectionSearch})
+	}
 	if h.sourceConsole != nil && access.Role.Permits(tenantdomain.PermissionManageSources) {
 		knowledge.Items = append(knowledge.Items, appshell.Item{Href: base + "/sources", Label: t(ctx, "sources.title"), Icon: icon.Database, Current: section == sectionSources})
 		if h.indexConsole != nil {

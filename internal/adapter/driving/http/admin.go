@@ -50,6 +50,25 @@ func (h *handler) requirePermission(permission tenantdomain.Permission, next htt
 // membership-scoped lookup every organization route uses. A tenant owner
 // without a membership therefore gets the ordinary 404, not an exception.
 func (h *handler) requireOrganizationPermission(permission tenantdomain.Permission, next http.HandlerFunc) http.HandlerFunc {
+	return h.requireOrganization(func(w http.ResponseWriter, r *http.Request, access tenantdomain.OrganizationAccess) bool {
+		if !access.Role.Permits(permission) {
+			h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
+			return false
+		}
+		return true
+	}, next)
+}
+
+// requireOrganizationMember opens a route to every member of the
+// organization, resolved as requireOrganizationPermission resolves it, with
+// no permission: the route itself shows only what the member may read.
+func (h *handler) requireOrganizationMember(next http.HandlerFunc) http.HandlerFunc {
+	return h.requireOrganization(func(http.ResponseWriter, *http.Request, tenantdomain.OrganizationAccess) bool { return true }, next)
+}
+
+// requireOrganization authenticates the request, resolves the organization
+// of its path among those of the member, and lets allow refuse it.
+func (h *handler) requireOrganization(allow func(http.ResponseWriter, *http.Request, tenantdomain.OrganizationAccess) bool, next http.HandlerFunc) http.HandlerFunc {
 	return h.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		tenant, identity := tenantFromRequest(r), identityFromRequest(r)
 		access, err := h.tenancy.ResolveAccessibleOrganization(r.Context(), tenant.ID, identity.ID, r.PathValue("organizationSlug"))
@@ -57,8 +76,7 @@ func (h *handler) requireOrganizationPermission(permission tenantdomain.Permissi
 			h.tenancyFailure(w, r, "resolve organization", err)
 			return
 		}
-		if !access.Role.Permits(permission) {
-			h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
+		if !allow(w, r, access) {
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), organizationAccessKey, access)))

@@ -202,11 +202,21 @@ type Match struct {
 	Passages []string
 }
 
+// Matches is the outcome of a keyword search: its best documents, and
+// whether other matching documents may have been left out.
+type Matches struct {
+	Documents []Match
+	Truncated bool
+}
+
 // Page is one page of results; Next, when set, is the cursor of the
 // following page.
 type Page struct {
 	Results []Result
 	Next    string
+	// Truncated reports a keyword search that may have left matching
+	// documents out: narrowing it may find them.
+	Truncated bool
 }
 
 // Choices lists the sources and the collections a member may filter by:

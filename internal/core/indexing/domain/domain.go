@@ -243,6 +243,15 @@ type Match struct {
 	Passages   []PassageText
 }
 
+// Matches is the outcome of a keyword search: its best documents, and
+// whether other matching documents may have been left out.
+type Matches struct {
+	Documents []Match
+	// Truncated reports a search that found more than MaxMatchDocuments
+	// documents, or that filled its passage limit, so that more may match.
+	Truncated bool
+}
+
 // SearchResult is one matching document with the passages that matched. Score
 // ranks results within one search only; it is not comparable across searches.
 type SearchResult struct {
