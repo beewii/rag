@@ -298,4 +298,19 @@
 // none, as the entries do, since the data plane role may name only a member
 // as an actor. Rollback is refused while a link exists, and restores the
 // 000032 hook.
+// Migration 000034 adds collection_grants: one row gives a collection to a
+// member, by the composite key of its organization membership, or to a team,
+// exactly one of the two, with composite foreign keys that prove both belong
+// to the organization of the collection, and no cascade. rag_provisioner may
+// read and delete them, since removing a membership or a team in the same
+// transaction removes its grants, with one fact each for the actor of the
+// removal; removing a collection does too, and the purge hook removes them
+// first, for a member purge as well. Grant facts carry the member or team in
+// their key, so a member purge erases them. CollectionStore reads effective
+// access in one read-only statement whose every join names the tenant and
+// the organization, over active tenants, organizations, accounts,
+// memberships, teams and team memberships. Rollback is refused while a grant
+// exists, and restores the 000033 hook. Migration 000035 queues the task
+// of every indexed document again, so that it is written with its entry key;
+// its rollback changes nothing.
 package persistence

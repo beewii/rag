@@ -41,6 +41,12 @@ type fakeCollections struct {
 	unlinked           int
 	// stale answers ErrStaleCursor to any listing that names a cursor.
 	stale bool
+
+	grants   []collectiondomain.Grant
+	grantees []collectiondomain.Grantee
+	subject  string
+	// unchanged makes a grant or a revocation report no change.
+	unchanged bool
 }
 
 func newFakeCollections() *fakeCollections {
@@ -119,6 +125,7 @@ func collectionRoutes() []struct{ method, path string } {
 		{http.MethodGet, base}, {http.MethodGet, base + "/new"}, {http.MethodPost, base}, {http.MethodGet, item}, {http.MethodPost, item},
 		{http.MethodGet, item + "/delete"}, {http.MethodPost, item + "/delete"},
 		{http.MethodGet, item + "/documents"}, {http.MethodGet, item + "/documents/add"}, {http.MethodPost, item + "/documents"}, {http.MethodPost, item + "/documents/remove"},
+		{http.MethodGet, item + "/access"}, {http.MethodPost, item + "/access"}, {http.MethodPost, item + "/access/revoke"},
 	}
 }
 
@@ -192,7 +199,7 @@ func TestCollectionRoutesRefuseAMemberBeforeTheService(t *testing.T) {
 		if route.method == http.MethodGet {
 			status = getSource(t, handler, route.path, false).Code
 		} else {
-			status = postSource(t, handler, route.path, url.Values{"name": {"Taken"}, "confirm": {"yes"}, "version": {collectionVersionAt.Format(time.RFC3339Nano)}, "entry_id": {"00000000-0000-0000-0000-000000000601"}}).Code
+			status = postSource(t, handler, route.path, url.Values{"name": {"Taken"}, "confirm": {"yes"}, "version": {collectionVersionAt.Format(time.RFC3339Nano)}, "entry_id": {"00000000-0000-0000-0000-000000000601"}, "subject": {"team:00000000-0000-0000-0000-000000000701"}}).Code
 		}
 		if status != http.StatusForbidden {
 			t.Errorf("member %s %s status = %d, want 403", route.method, route.path, status)
@@ -222,6 +229,8 @@ func TestCollectionWritesIgnoreConsoleOwnership(t *testing.T) {
 		item + "/delete":           {"confirm": {"yes"}},
 		item + "/documents":        {"entry_id": {httpEntryA}},
 		item + "/documents/remove": {"entry_id": {httpEntryA}},
+		item + "/access":           {"subject": {"team:" + httpGrantTeam}},
+		item + "/access/revoke":    {"subject": {"team:" + httpGrantTeam}},
 	} {
 		if rec := postSource(t, handler, path, form); rec.Code != http.StatusSeeOther {
 			t.Errorf("POST %s under managed ownership status = %d, want 303", path, rec.Code)
@@ -364,6 +373,9 @@ func TestCollectionRoutesAnswerNotFoundForAnUnknownCollection(t *testing.T) {
 			getSource(t, handler, base+"/documents/add", false).Code,
 			postSource(t, handler, base+"/documents", url.Values{"entry_id": {httpEntryA}}).Code,
 			postSource(t, handler, base+"/documents/remove", url.Values{"entry_id": {httpEntryA}}).Code,
+			getSource(t, handler, base+"/access", false).Code,
+			postSource(t, handler, base+"/access", url.Values{"subject": {"team:" + httpGrantTeam}}).Code,
+			postSource(t, handler, base+"/access/revoke", url.Values{"subject": {"team:" + httpGrantTeam}}).Code,
 		} {
 			if rec != http.StatusNotFound {
 				t.Errorf("collection %q status = %d, want 404", id, rec)

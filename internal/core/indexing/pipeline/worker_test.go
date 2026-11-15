@@ -128,7 +128,7 @@ func (i *fakeIndex) Delete(context.Context, domain.Scope, domain.Profile, string
 	return errors.New("the pipeline writes through Apply only")
 }
 
-func (i *fakeIndex) Search(context.Context, domain.Scope, domain.Profile, string, int) ([]domain.SearchResult, error) {
+func (i *fakeIndex) Search(context.Context, domain.Scope, domain.Profile, string, int, []string) ([]domain.SearchResult, error) {
 	return nil, nil
 }
 

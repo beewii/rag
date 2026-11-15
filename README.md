@@ -198,7 +198,7 @@ internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/indexing/                       search index port, scoped by tenant and organization
 internal/core/sources/                        organization sources, their document catalog, its synchronization and extraction, and the connector contract
-internal/core/collections/                    organization collections, the unit of access
+internal/core/collections/                    organization collections, their documents and grants, and effective access
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
@@ -210,6 +210,8 @@ internal/adapter/driven/smb/                  SMB file share connector
 internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT extractors, in pure Go
 internal/adapter/driven/indecisocr/           PDF and image extraction with indecis-ocr and pdftoppm
 internal/adapter/driven/indecisserve/         embeddings through the OpenAI-compatible API of indecis-serve
+internal/adapter/driven/collectionaccess/     the indexing access port, served by the collections access service
+internal/architecture/                        tests of cross-package rules, such as the read path guard
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
@@ -294,9 +296,15 @@ Collections and their access follow
 collection holds catalog entries by explicit link, a grant gives it for
 reading to a member or a team of its organization, and one effective access
 service, read on every request, filters every search before ranking.
-`internal/core/collections` holds the collections and their document links,
-and the HTTP adapter serves the Collections and Collection documents
-screens; grants are not built yet.
+`internal/core/collections` holds the collections, their document links,
+their grants and the effective access service, and the HTTP adapter serves
+the Collections, Collection documents and Collection access screens.
+`reindex.Searcher` is the one read path into the index: it reads the
+documents a member may read through the indexing access port, which
+`internal/adapter/driven/collectionaccess` wires to that service, and
+searches only among them. The search screens and the retrieval API that
+call it come with epics 7 and 8; `internal/architecture` fails the build of
+any other caller of effective access or of the index search.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -419,6 +427,14 @@ the organization filtered by source or by a text its name or path contains.
 A document leaves a collection when it is removed from it, when the
 collection or its source is removed, or when it leaves the catalog; none of
 these reindexes anything.
+The Collection access screen grants a collection, for reading, to a member
+or a team of its organization, and revokes it. A team grants nothing by
+itself; a member reads a collection granted to them or to a team they
+belong to, while the account, the membership, the organization and, for a
+team grant, the team and the team membership are active. A suspension keeps
+the grant, and removing the membership, the team or the collection removes
+it. Every change takes effect on the next request. A search is filtered by
+at most 20,000 readable documents, and a larger set is an error.
 
 An `admin:platform` may supply their own verified principal email as the first
 owner during standalone tenant creation. That exact account is linked at
@@ -591,6 +607,19 @@ both sides and no cascade: every removal of a collection, a source or a
 catalog entry removes its links first, and the purge hook deletes them
 before collections and entries. Rolling it back is refused while a link
 exists.
+
+Migration `000034` adds `collection_grants` under forced RLS: a grant names
+an organization membership or a team, never both, with composite foreign
+keys and no cascade. Removing a collection, a membership or a team removes
+its grants in the same transaction, and the purge hook deletes them first,
+for a member purge too. Rolling it back is refused while a grant exists.
+
+Migration `000035` queues again the task of every indexed document:
+searches filter by the `_rag_entry` metadata each document now carries, and
+a document indexed before it is unreachable until the worker writes it
+again. Stop the
+indexing workers before migrating; access to documents returns as the
+queue drains. Its rollback changes nothing.
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is

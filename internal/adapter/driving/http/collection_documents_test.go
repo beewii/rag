@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,9 +117,12 @@ func TestCollectionDocumentPagesRenderDocumentAndFragment(t *testing.T) {
 			t.Errorf("GET %s fragment status=%d", path, fragment.Code)
 		}
 	}
-	last := collections.queries[len(collections.queries)-1]
-	if last.SourceID != httpSourceA || last.Contains != "rep" || last.Limit != collectionDocumentsPageLength {
-		t.Fatalf("candidates query = %+v", last)
+	// The paths are visited in map order: find the filtered query.
+	filtered := slices.ContainsFunc(collections.queries, func(query collectiondomain.DocumentQuery) bool {
+		return query.SourceID == httpSourceA && query.Contains == "rep" && query.Limit == collectionDocumentsPageLength
+	})
+	if !filtered {
+		t.Fatalf("queries = %+v, want the candidates filtered by source and text", collections.queries)
 	}
 	if scope := collections.scopes[0]; scope.TenantID() != httpTenantID || scope.OrganizationID() != httpOrganizationID {
 		t.Fatalf("scope = %+v, want the resolved organization", scope)

@@ -1,5 +1,5 @@
 // Package domain holds the collection, its scope, the rules of its name and
-// description, and the documents linked to it.
+// description, the documents linked to it, and the grants that open it.
 package domain
 
 import (
@@ -37,6 +37,15 @@ var (
 	// ErrStaleCursor reports a listing that continues after a document no
 	// longer listed.
 	ErrStaleCursor = errors.New("stale document cursor")
+	// ErrInvalidGrant reports a grant whose subject kind or identifier
+	// breaks a rule of this package.
+	ErrInvalidGrant = errors.New("invalid collection grant")
+	// ErrSubjectGone reports a member or a team that is not, or no longer,
+	// a member or a team of the organization of the collection.
+	ErrSubjectGone = errors.New("grant subject is not in the organization")
+	// ErrTooManyEntries reports a readable set above MaxReadableEntries,
+	// which is never truncated.
+	ErrTooManyEntries = errors.New("too many readable documents")
 )
 
 var (
@@ -224,6 +233,58 @@ func NormalizeSelection(entryIDs []string) ([]string, error) {
 	return slices.Compact(selection), nil
 }
 
+// SubjectKind names what a grant gives a collection to.
+type SubjectKind string
+
+const (
+	SubjectMember SubjectKind = "member"
+	SubjectTeam   SubjectKind = "team"
+)
+
+// Grantee is a member, named by the account of its organization membership,
+// or a team of the organization: the subject of a grant. Label is its email or its name, for the
+// screens only; Suspended reports an account, a membership or a team that is
+// disabled, which keeps its grants but reads nothing while it lasts.
+type Grantee struct {
+	Kind      SubjectKind
+	ID        string
+	Label     string
+	Suspended bool
+}
+
+// ValidateSubject accepts a known kind and a canonical UUID.
+func ValidateSubject(kind SubjectKind, id string) error {
+	if kind != SubjectMember && kind != SubjectTeam {
+		return fmt.Errorf("%w: unknown subject kind", ErrInvalidGrant)
+	}
+	if !canonicalUUID.MatchString(id) {
+		return fmt.Errorf("%w: the subject is not a canonical UUID", ErrInvalidGrant)
+	}
+	return nil
+}
+
+// Grant gives one collection, for reading, to one subject of its
+// organization. It holds no right: read is the only one.
+type Grant struct {
+	Grantee   Grantee
+	CreatedAt time.Time
+}
+
+// ValidateAccount accepts the canonical UUID of the account whose access is
+// asked.
+func ValidateAccount(id string) error {
+	if !canonicalUUID.MatchString(id) {
+		return fmt.Errorf("%w: account is not a canonical UUID", ErrInvalidScope)
+	}
+	return nil
+}
+
+// MaxReadableEntries bounds the documents one search may be filtered by. The
+// index binds three parameters per value and PostgreSQL accepts 65,535 in a
+// query, so a larger set could not be sent; it is an error, never a
+// truncated filter.
+const MaxReadableEntries = 20000
+
 // Audit facts of collections. The subject and the actions follow the product
 // fact rules of the change journal: <subject>.<verb>.
 const (
@@ -236,4 +297,9 @@ const (
 	DocumentSubject      = "collection_document"
 	EventDocumentAdded   = "collection_document.added"
 	EventDocumentRemoved = "collection_document.removed"
+
+	// The grant of one collection to one subject.
+	GrantSubject      = "collection_grant"
+	EventGrantGiven   = "collection_grant.given"
+	EventGrantRevoked = "collection_grant.revoked"
 )

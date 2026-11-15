@@ -71,20 +71,12 @@ func (f *indexFixture) stored(t *testing.T, tenantID, organizationID string) (ch
 	return chunks, links, metadata
 }
 
-// seed indexes one document for the organization and gives it a metadata
-// row, which amoxtli writes only for a document that carries metadata.
+// seed indexes one document for the organization; its entry key gives it a
+// metadata row.
 func (f *indexFixture) seed(t *testing.T, scope domain.Scope, text string) {
 	t.Helper()
-	ctx := context.Background()
 	document := domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: text}}}
-	if err := f.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := SchemaName(scope.TenantID(), testProfile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.app.Exec(ctx, fmt.Sprintf(`INSERT INTO %s.amoxtli_document_metadata (source, metadata) VALUES ($1, '{}')`, schema), source(scope.OrganizationID(), document.ID).String()); err != nil {
+	if err := f.adapter.Replace(context.Background(), scope, testProfile, vectored(document)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -215,7 +207,7 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 			}
 			fixture.adapter.RetireTenant(tenantID)
 		}
-		if _, err := fixture.adapter.Search(ctx, neighbour, testProfile, "turquoise", 10); !errors.Is(err, domain.ErrStorageUnavailable) {
+		if _, err := fixture.adapter.Search(ctx, neighbour, testProfile, "turquoise", 10, indexed(t, fixture.adapter, neighbour, testProfile)); !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("search in a purged tenant = %v, want ErrStorageUnavailable", err)
 		}
 	})

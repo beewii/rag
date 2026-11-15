@@ -34,6 +34,26 @@ func indexDue(t *testing.T, worker *pipeline.Worker, store *persistence.Indexing
 	}
 }
 
+// readerAccount stands for the member who searches; readable answers for it.
+const readerAccount = "a1111111-2222-4333-8444-555555555555"
+
+// readable grants every search the documents it holds.
+type readable []string
+
+func (r readable) ReadableDocuments(context.Context, domain.Scope, string, string) ([]string, error) {
+	return r, nil
+}
+
+// searcher searches the profile an organization serves among documents.
+func (f *indexFixture) searcher(t *testing.T, documents string, profiles ...domain.Profile) *reindex.Searcher {
+	t.Helper()
+	searcher, err := reindex.NewSearcher(persistence.NewReindexStore(f.app), f.adapter, readable{documents}, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return searcher
+}
+
 func TestReindexServesOneProfileBeforeDuringAndAfterTheSwitch(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		ctx := context.Background()
@@ -62,7 +82,7 @@ func TestReindexServesOneProfileBeforeDuringAndAfterTheSwitch(t *testing.T) {
 		toSecond := service(second)
 		found := func() []string {
 			t.Helper()
-			results, err := toSecond.Search(ctx, scope, "indigo", 10)
+			results, err := fixture.searcher(t, entry.ID, testProfile, second).Search(ctx, scope, readerAccount, "", "indigo", 10)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +205,7 @@ func TestAFailedRebuildLeavesNoStalePassagesBehindTheSwitch(t *testing.T) {
 		if err != nil || progress.State != (reindex.State{Serving: testProfile.Storage}) {
 			t.Fatalf("progress after the switch = %+v, %v", progress, err)
 		}
-		results, err := service.Search(ctx, scope, "indigo", 10)
+		results, err := fixture.searcher(t, entry.ID, testProfile, second).Search(ctx, scope, readerAccount, "", "indigo", 10)
 		if err != nil || len(results) != 0 {
 			t.Fatalf("search after the switch found %v, %v: a failed document must leave search", results, err)
 		}

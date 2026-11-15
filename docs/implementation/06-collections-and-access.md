@@ -124,12 +124,18 @@ and no inheritance of native source permissions (a later extension).
   never an unfiltered search.
 - amoxtli v0.19.0 binds three parameters for each value of an `In` filter,
   and PostgreSQL accepts at most 65,535 in one query, so a readable set
-  above about 21,800 entries cannot be sent. #43 fixes a bound below that
-  limit and answers a search over a larger set with an explicit error,
-  never a truncated filter; lifting the bound is deferred.
+  above about 21,800 entries cannot be sent. The bound is 20,000 entries
+  (#43): a search over a larger set is an explicit error, never a truncated
+  filter; lifting the bound is deferred.
 - A document indexed without the entry key matches no filter, so it is
-  unreachable until it is indexed again: #43 reindexes the serving profile
-  of every organization for the documents indexed before it.
+  unreachable until it is indexed again: migration 000035 queues the task
+  of every indexed document again, under every profile, at reindex
+  priority, and the worker writes each document with its key. The indexing workers stop
+  before it runs.
+- `reindex.Searcher` is the one read path into the index. A test of
+  `internal/architecture` fails when production code outside it, the
+  access service and the index adapter calls effective access or the index
+  search.
 - Grant, link and suspension changes never reindex. The search reads the
   serving profile, as epic 5 decided.
 
@@ -159,6 +165,8 @@ and no inheritance of native source permissions (a later extension).
 - Removing a team, which requires it to have no members, removes the
   grants that name it, in the same transaction, with one audit fact per
   grant.
+- A purge of a member removes the grants that name it, and the facts of
+  those grants, whose key names the member.
 - A grant never outlives its subject, so recreating an account or a team
   restores no access.
 

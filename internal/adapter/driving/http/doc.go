@@ -99,7 +99,11 @@
 // than collections/domain.MaxSelection entries per change. A change
 // redirects with its count, which the next page announces. Checkboxes are
 // native inputs: the shadcn-templ checkbox hides its input with an inline
-// style the content security policy refuses.
+// style the content security policy refuses. The Collection access screen,
+// under .../collections/{id}/access, lists the members and teams a
+// collection is granted to, with their suspension, grants one more from a
+// select that names its kind and identifier, and revokes one per row. A
+// change redirects with its outcome, which the next page announces.
 //
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from

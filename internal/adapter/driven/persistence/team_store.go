@@ -207,6 +207,10 @@ func deleteTeam(ctx context.Context, tx pgx.Tx, actor teamActor, tenantID, organ
 	if members {
 		return domain.ErrConflict
 	}
+	// A grant never outlives its team: recreating it restores no access.
+	if _, err := removeCollectionGrants(ctx, tx, tenantID, organizationID, grantActor(actor), `team_id = $3`, teamID); err != nil {
+		return err
+	}
 	if err := actor.recordTeam(ctx, tx, item, domain.EventTeamDeleted); err != nil {
 		return err
 	}
