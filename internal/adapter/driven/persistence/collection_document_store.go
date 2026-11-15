@@ -114,7 +114,8 @@ func listDocuments(ctx context.Context, tx pgx.Tx, query domain.DocumentQuery, f
 	}
 	if query.Contains != "" {
 		// strpos matches the text literally: no pattern character to escape.
-		add(` AND (strpos(lower(e.name), lower(%[1]s)) > 0 OR strpos(lower(e.path), lower(%[1]s)) > 0)`, query.Contains)
+		// The path is stored COLLATE "C", under which lower folds ASCII only.
+		add(` AND (strpos(lower(e.name), lower(%[1]s)) > 0 OR strpos(lower(e.path COLLATE "default"), lower(%[1]s)) > 0)`, query.Contains)
 	}
 	add(` ORDER BY e.path, e.id LIMIT %s`, query.Limit+1)
 	rows, err := tx.Query(ctx, statement, args...)
