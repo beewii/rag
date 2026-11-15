@@ -21,15 +21,17 @@ func marked(s Snippet) string {
 
 func TestNewSnippetMarksMatchesWithoutCaseOrAccents(t *testing.T) {
 	for name, tc := range map[string]struct{ text, keywords, want string }{
-		"exact":       {"The annual report is ready.", "report", "The annual [report] is ready."},
-		"case":        {"The ANNUAL Report.", "annual report", "The [ANNUAL] [Report]."},
-		"accents":     {"L'équipe a rendu les Rapports.", "equipe rapport", "L'[équipe] a rendu les [Rapports]."},
-		"inflection":  {"She is running the reports.", "run report", "She is [running] the [reports]."},
-		"ligature":    {"Une œuvre complète.", "oeuvre", "Une [œuvre] complète."},
-		"short terms": {"Le plan de la ville.", "le de plan", "Le [plan] de la ville."},
-		"no match":    {"Nothing to see here.", "invoice", "Nothing to see here."},
-		"html is raw": {"<b>report</b> & more", "report", "<b>[report]</b> & more"},
-		"repeated":    {"report, report and reports", "report", "[report], [report] and [reports]"},
+		"exact":        {"The annual report is ready.", "report", "The annual [report] is ready."},
+		"case":         {"The ANNUAL Report.", "annual report", "The [ANNUAL] [Report]."},
+		"accents":      {"L'équipe a rendu les Rapports.", "equipe rapport", "L'[équipe] a rendu les [Rapports]."},
+		"inflection":   {"She is running the reports.", "run report", "She is [running] the [reports]."},
+		"ligature":     {"Une œuvre complète.", "oeuvre", "Une [œuvre] complète."},
+		"short terms":  {"Le plan de la ville.", "le de plan", "Le [plan] de la ville."},
+		"no match":     {"Nothing to see here.", "invoice", "Nothing to see here."},
+		"html is raw":  {"<b>report</b> & more", "report", "<b>[report]</b> & more"},
+		"repeated":     {"report, report and reports", "report", "[report], [report] and [reports]"},
+		"short prefix": {"Rep. Smith filed the report.", "report", "Rep. Smith filed the [report]."},
+		"long keyword": {"The reporting period.", "reports", "The [reporting] period."},
 	} {
 		if got := marked(NewSnippet(tc.text, tc.keywords)); got != tc.want {
 			t.Errorf("%s = %q, want %q", name, got, tc.want)

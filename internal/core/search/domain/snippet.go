@@ -34,7 +34,8 @@ type Snippet struct {
 // matching words in it. Matching is approximate: the index matches stemmed
 // words under the language it detects, which this does not reproduce, so a
 // word matches a keyword when both, folded to lower case without accents,
-// share a prefix that covers all but two letters of the shorter one. A text
+// share a prefix of at least three letters that covers all but two letters
+// of the keyword. A text
 // without a marked word is cut from its start. A word longer than the
 // snippet is cut.
 func NewSnippet(text, keywords string) Snippet {
@@ -127,7 +128,7 @@ func matchesAny(word string, terms []string) bool {
 		for shared < len(w) && shared < len(t) && w[shared] == t[shared] {
 			shared++
 		}
-		if shared >= minMarkedTerm && shared >= min(len(w), len(t))-2 {
+		if shared >= minMarkedTerm && shared >= len(t)-2 {
 			return true
 		}
 	}
