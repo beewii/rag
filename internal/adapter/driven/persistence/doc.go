@@ -313,4 +313,12 @@
 // exists, and restores the 000033 hook. Migration 000035 queues the task
 // of every indexed document again, so that it is written with its entry key;
 // its rollback changes nothing.
+// SearchStore reads the catalog for the search context in read-only tenant
+// transactions: the readable set of the member is a bound uuid[] parameter of
+// its WHERE clause, beside the filters, before the ordering by path and the
+// limit, and the collection labels of a result are restricted to readable
+// collections. It relies on the primary and unique keys of catalog entries:
+// an index the planner may prefer on freshly written rows, before their
+// statistics, would turn a search over the readable set into a scan per
+// entry.
 package persistence

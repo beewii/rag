@@ -199,6 +199,7 @@ internal/core/tenancy/                        tenants, domains, organizations, m
 internal/core/indexing/                       search index port, scoped by tenant and organization
 internal/core/sources/                        organization sources, their document catalog, its synchronization and extraction, and the connector contract
 internal/core/collections/                    organization collections, their documents and grants, and effective access
+internal/core/search/                         catalog search within effective access
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
@@ -305,12 +306,18 @@ documents a member may read through the indexing access port, which
 searches only among them. The search screens and the retrieval API that
 call it come with epics 7 and 8; `internal/architecture` fails the build of
 any other caller of effective access or of the index search.
-Search in RAG follows [the epic 7 review](docs/implementation/07-search.md),
-decided and not built yet: every member searches the catalog metadata and
-the passage text of the collections they may read, filters combine in the
+Search in RAG follows [the epic 7 review](docs/implementation/07-search.md):
+every member searches the catalog metadata and the passage text of the
+collections they may read, filters combine in the
 database with the readable set, keywords are plain terms matched without
 case or accents, under the language amoxtli detects unioned with `simple`,
 and snippets are cut at query time from the passage text the index keeps.
+`internal/core/search` holds the catalog search: it reads the readable set
+once per request through its access port, which
+`internal/adapter/driven/collectionaccess` serves from the effective access
+service, and `persistence.SearchStore` applies it in one tenant query with
+the filters, ordered by path and paged by a cursor of 50. The keyword search
+(#47) and the Search screen (#48) are not built yet, so nothing calls it.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

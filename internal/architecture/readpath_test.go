@@ -11,15 +11,20 @@ import (
 	"testing"
 )
 
-// readPaths names the methods that read effective access or search the
-// index, and the only production files that may call them. Every read path
-// goes through reindex.Searcher, which asks the effective access service of
-// the collections context through the indexing access port; the index adapter
-// itself calls amoxtli. A new caller of one of these names fails the test,
+// readPaths names the methods that read effective access, search the index
+// or search the catalog, and the only production files that may call them.
+// The index is read through reindex.Searcher, which asks the effective access
+// service of the collections context through the indexing access port; the
+// index adapter itself calls amoxtli. The catalog is searched through the
+// search service, which asks the same service through the search access
+// port and passes the readable set to its store. A new caller of one of these names fails the test,
 // whatever its receiver: widening the list is a reviewed decision.
 var readPaths = map[string][]string{
-	"ReadableCollections": {"internal/core/collections/service/access.go"},
-	"ReadableEntries":     {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/adapter.go"},
+	"ReadableCollections": {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/search.go"},
+	"ReadableEntries":     {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/adapter.go", "internal/adapter/driven/collectionaccess/search.go"},
+	"ReadableSet":         {"internal/core/search/service/service.go"},
+	"SearchEntries":       {"internal/core/search/service/service.go"},
+	"SearchChoices":       {"internal/core/search/service/service.go"},
 	"ReadableDocuments":   {"internal/core/indexing/reindex/search.go"},
 	"Search":              {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go"},
 	"SearchFiltered":      {"internal/adapter/driven/amoxtli/adapter.go"},
