@@ -284,4 +284,18 @@
 // creation, edit and removal, an identical edit recording none. Rollback is
 // refused while a collection exists, and restores the 000031 hook. See
 // docs/implementation/06-collections-and-access.md.
+// Migration 000033 adds collection_documents, the links between catalog
+// entries and collections, keyed by tenant, organization, collection and
+// entry, with composite foreign keys on both sides that prove both belong to
+// the same organization, and no cascade. CollectionStore links a selection
+// all or none after locking the collection, then the sources and the entries
+// of the selection in identifier order, so a removal of any of them waits
+// for the links or refuses them. Every removal of a collection, a source, or
+// catalog entries locks them, then removes their links through
+// removeCollectionLinks in the same transaction, before the purge hook does
+// for a purged owner. A link change records one fact for the member who asked
+// for it; links that leave with the entries synchronization removes record
+// none, as the entries do, since the data plane role may name only a member
+// as an actor. Rollback is refused while a link exists, and restores the
+// 000032 hook.
 package persistence

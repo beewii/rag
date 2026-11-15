@@ -1,5 +1,5 @@
 // Package service holds the use cases of collections: create, list, read,
-// edit and remove a collection.
+// edit and remove a collection, and list, add and remove its documents.
 package service
 
 import (
@@ -112,4 +112,93 @@ func validate(scope domain.Scope, actor domain.Actor) error {
 		return err
 	}
 	return actor.Validate()
+}
+
+// Documents lists the documents linked to a collection.
+func (c *Collections) Documents(ctx context.Context, scope domain.Scope, collectionID string, query domain.DocumentQuery) (domain.DocumentPage, error) {
+	query, err := validateQuery(scope, collectionID, query)
+	if err != nil {
+		return domain.DocumentPage{}, err
+	}
+	// The filters only narrow the candidates.
+	query.SourceID, query.Contains = "", ""
+	page, err := c.store.Documents(ctx, scope, collectionID, query)
+	if err != nil {
+		return domain.DocumentPage{}, fmt.Errorf("list collection documents: %w", err)
+	}
+	return page, nil
+}
+
+// Candidates lists the documents of the catalog a collection can receive.
+func (c *Collections) Candidates(ctx context.Context, scope domain.Scope, collectionID string, query domain.DocumentQuery) (domain.DocumentPage, error) {
+	query, err := validateQuery(scope, collectionID, query)
+	if err != nil {
+		return domain.DocumentPage{}, err
+	}
+	page, err := c.store.Candidates(ctx, scope, collectionID, query)
+	if err != nil {
+		return domain.DocumentPage{}, fmt.Errorf("list collection candidates: %w", err)
+	}
+	return page, nil
+}
+
+// Sources lists the sources the candidates can be filtered by.
+func (c *Collections) Sources(ctx context.Context, scope domain.Scope) ([]domain.Source, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	items, err := c.store.Sources(ctx, scope)
+	if err != nil {
+		return nil, fmt.Errorf("list collection sources: %w", err)
+	}
+	return items, nil
+}
+
+// AddDocuments links the selected catalog entries to a collection, all or
+// none, and returns the number of new links.
+func (c *Collections) AddDocuments(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, entryIDs []string) (int, error) {
+	selection, err := validateSelection(scope, actor, collectionID, entryIDs)
+	if err != nil {
+		return 0, err
+	}
+	added, err := c.store.AddDocuments(ctx, scope, actor, collectionID, selection)
+	if err != nil {
+		return 0, fmt.Errorf("add collection documents: %w", err)
+	}
+	return added, nil
+}
+
+// RemoveDocuments unlinks the selected catalog entries from a collection and
+// returns the number of links removed. The next request no longer reaches
+// them through it: no index changes.
+func (c *Collections) RemoveDocuments(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, entryIDs []string) (int, error) {
+	selection, err := validateSelection(scope, actor, collectionID, entryIDs)
+	if err != nil {
+		return 0, err
+	}
+	removed, err := c.store.RemoveDocuments(ctx, scope, actor, collectionID, selection)
+	if err != nil {
+		return 0, fmt.Errorf("remove collection documents: %w", err)
+	}
+	return removed, nil
+}
+
+func validateQuery(scope domain.Scope, collectionID string, query domain.DocumentQuery) (domain.DocumentQuery, error) {
+	if err := scope.Validate(); err != nil {
+		return domain.DocumentQuery{}, err
+	}
+	if err := domain.ValidateID(collectionID); err != nil {
+		return domain.DocumentQuery{}, err
+	}
+	return query.Validate()
+}
+
+func validateSelection(scope domain.Scope, actor domain.Actor, collectionID string, entryIDs []string) ([]string, error) {
+	if err := validate(scope, actor); err != nil {
+		return nil, err
+	}
+	if err := domain.ValidateID(collectionID); err != nil {
+		return nil, err
+	}
+	return domain.NormalizeSelection(entryIDs)
 }

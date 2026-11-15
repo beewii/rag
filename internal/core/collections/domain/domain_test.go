@@ -84,3 +84,50 @@ func TestNormalizeRefusesBrokenFieldsWithoutQuotingThem(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeSelectionSortsAndDeduplicates(t *testing.T) {
+	first, second := "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+	selection, err := NormalizeSelection([]string{second, first, second})
+	if err != nil || len(selection) != 2 || selection[0] != first || selection[1] != second {
+		t.Fatalf("selection = %v, %v", selection, err)
+	}
+	full := make([]string, MaxSelection)
+	for i := range full {
+		full[i] = first
+	}
+	if _, err := NormalizeSelection(full); err != nil {
+		t.Fatalf("a full selection = %v", err)
+	}
+	for name, ids := range map[string][]string{
+		"empty":     nil,
+		"too many":  append(full, second),
+		"malformed": {first, "document"},
+		"uppercase": {strings.ToUpper(tenant)},
+	} {
+		if _, err := NormalizeSelection(ids); !errors.Is(err, ErrInvalidSelection) {
+			t.Errorf("%s = %v, want ErrInvalidSelection", name, err)
+		}
+	}
+}
+
+func TestDocumentQueryBoundsItsFields(t *testing.T) {
+	query, err := DocumentQuery{SourceID: organization, Contains: "  report ", After: tenant, Limit: MaxPageLength}.Validate()
+	if err != nil || query.Contains != "report" {
+		t.Fatalf("query = %+v, %v", query, err)
+	}
+	if _, err := (DocumentQuery{Contains: strings.Repeat("é", MaxContainsLength), Limit: 1}).Validate(); err != nil {
+		t.Fatalf("a full filter = %v", err)
+	}
+	for name, query := range map[string]DocumentQuery{
+		"no limit":         {},
+		"limit too high":   {Limit: MaxPageLength + 1},
+		"malformed source": {SourceID: "source", Limit: 1},
+		"malformed cursor": {After: strings.ToUpper(tenant), Limit: 1},
+		"filter too long":  {Contains: strings.Repeat("a", MaxContainsLength+1), Limit: 1},
+		"control in text":  {Contains: "a\nb", Limit: 1},
+	} {
+		if _, err := query.Validate(); !errors.Is(err, ErrInvalidSelection) {
+			t.Errorf("%s = %v, want ErrInvalidSelection", name, err)
+		}
+	}
+}

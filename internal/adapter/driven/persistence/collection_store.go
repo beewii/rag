@@ -54,9 +54,11 @@ func collectionError(err error, operation string) error {
 		return domain.ErrOwnerDeleted
 	case isUnique(err):
 		return domain.ErrConflict
-	case isConstraint(err, "collections_organization_fkey"):
+	case isConstraint(err, "collections_organization_fkey"), isConstraint(err, "collection_documents_collection_fkey"):
 		return domain.ErrNotFound
-	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict):
+	case isConstraint(err, "collection_documents_entry_fkey"):
+		return domain.ErrDocumentGone
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrDocumentGone), errors.Is(err, domain.ErrStaleCursor):
 		return err
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
@@ -168,15 +170,25 @@ func (s *CollectionStore) Update(ctx context.Context, scope domain.Scope, actor 
 	return item, nil
 }
 
-// Delete removes a collection in one transaction; its document links (#42)
-// and grants (#43) will leave in the same one.
+// Delete removes a collection and its document links in one transaction;
+// its grants (#43) will leave in the same one. The row is locked first, so a
+// link added meanwhile either lands before the links are removed or finds no
+// collection.
 func (s *CollectionStore) Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
 	return s.writeCollection(ctx, scope, "delete collection", func(tx pgx.Tx) error {
-		deleted, err := scanCollection(tx.QueryRow(ctx, `DELETE FROM collections WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 RETURNING `+collectionColumns,
-			scope.TenantID(), scope.OrganizationID(), id))
+		err := tx.QueryRow(ctx, `SELECT 1 FROM collections WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+			scope.TenantID(), scope.OrganizationID(), id).Scan(new(int))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
+		if err != nil {
+			return err
+		}
+		if _, err := removeCollectionLinks(ctx, tx, scope.TenantID(), scope.OrganizationID(), &actor, `collection_id = $3`, id); err != nil {
+			return err
+		}
+		deleted, err := scanCollection(tx.QueryRow(ctx, `DELETE FROM collections WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 RETURNING `+collectionColumns,
+			scope.TenantID(), scope.OrganizationID(), id))
 		if err != nil {
 			return err
 		}

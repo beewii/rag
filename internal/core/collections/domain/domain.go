@@ -1,11 +1,12 @@
-// Package domain holds the collection, its scope, and the rules of its name
-// and description.
+// Package domain holds the collection, its scope, the rules of its name and
+// description, and the documents linked to it.
 package domain
 
 import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,15 @@ var (
 	// ErrOwnerDeleted reports a write refused because the tenant or the
 	// organization of its scope is deleted.
 	ErrOwnerDeleted = errors.New("collection owner is deleted")
+	// ErrInvalidSelection reports a document selection or a document listing
+	// request that breaks a rule of this package.
+	ErrInvalidSelection = errors.New("invalid document selection")
+	// ErrDocumentGone reports a selected document that is not, or no longer,
+	// in the catalog of the organization, or whose source was removed.
+	ErrDocumentGone = errors.New("document is not in the catalog")
+	// ErrStaleCursor reports a listing that continues after a document no
+	// longer listed.
+	ErrStaleCursor = errors.New("stale document cursor")
 )
 
 var (
@@ -134,6 +144,86 @@ func printable(value string, lines bool) bool {
 	return true
 }
 
+const (
+	// MaxSelection bounds the documents one change adds or removes.
+	MaxSelection = 100
+	// MaxPageLength bounds a page of documents.
+	MaxPageLength = 100
+	// MaxContainsLength bounds the text a listing of candidates filters by.
+	MaxContainsLength = 200
+)
+
+// Document is the catalog metadata of a document, as the Collection
+// documents screen shows it: never its content.
+type Document struct {
+	EntryID    string
+	SourceID   string
+	SourceName string
+	Name       string
+	Path       string
+	// Missed marks a document the last complete discovery of its source
+	// omitted; it stays until a second one omits it.
+	Missed bool
+}
+
+// Source names a source of the organization a listing of candidates can be
+// filtered by.
+type Source struct {
+	ID   string
+	Name string
+}
+
+// DocumentQuery asks for one page of documents, ordered by path and entry
+// identifier. SourceID and Contains filter the candidates only; Contains
+// matches the name or the path without case.
+type DocumentQuery struct {
+	SourceID string
+	Contains string
+	// After is the entry identifier the page continues after.
+	After string
+	Limit int
+}
+
+// Validate checks the bounds of a query; Contains is trimmed.
+func (q DocumentQuery) Validate() (DocumentQuery, error) {
+	q.Contains = strings.TrimSpace(q.Contains)
+	switch {
+	case q.Limit < 1 || q.Limit > MaxPageLength:
+		return DocumentQuery{}, fmt.Errorf("%w: the page length is out of bounds", ErrInvalidSelection)
+	case q.SourceID != "" && !canonicalUUID.MatchString(q.SourceID):
+		return DocumentQuery{}, fmt.Errorf("%w: the source is not a canonical UUID", ErrInvalidSelection)
+	case q.After != "" && !canonicalUUID.MatchString(q.After):
+		return DocumentQuery{}, fmt.Errorf("%w: the cursor is not a canonical UUID", ErrInvalidSelection)
+	case utf8.RuneCountInString(q.Contains) > MaxContainsLength || !printable(q.Contains, false):
+		return DocumentQuery{}, fmt.Errorf("%w: the filter must hold at most %d printable characters", ErrInvalidSelection, MaxContainsLength)
+	}
+	return q, nil
+}
+
+// DocumentPage is one page of documents; Next, when set, is the cursor of the
+// following page.
+type DocumentPage struct {
+	Documents []Document
+	Next      string
+}
+
+// NormalizeSelection checks the entry identifiers of one change: 1 to
+// MaxSelection canonical UUIDs. It returns them sorted without duplicates,
+// the order the store locks them in.
+func NormalizeSelection(entryIDs []string) ([]string, error) {
+	if len(entryIDs) == 0 || len(entryIDs) > MaxSelection {
+		return nil, fmt.Errorf("%w: select 1 to %d documents", ErrInvalidSelection, MaxSelection)
+	}
+	for _, id := range entryIDs {
+		if !canonicalUUID.MatchString(id) {
+			return nil, fmt.Errorf("%w: a document identifier is not a canonical UUID", ErrInvalidSelection)
+		}
+	}
+	selection := slices.Clone(entryIDs)
+	slices.Sort(selection)
+	return slices.Compact(selection), nil
+}
+
 // Audit facts of collections. The subject and the actions follow the product
 // fact rules of the change journal: <subject>.<verb>.
 const (
@@ -141,4 +231,9 @@ const (
 	EventCreated = "collection.created"
 	EventUpdated = "collection.updated"
 	EventDeleted = "collection.deleted"
+
+	// The link of one document to one collection.
+	DocumentSubject      = "collection_document"
+	EventDocumentAdded   = "collection_document.added"
+	EventDocumentRemoved = "collection_document.removed"
 )

@@ -1,5 +1,5 @@
 // Package driven declares the seam the collections context consumes: the
-// store of collections.
+// store of collections and of their documents.
 package driven
 
 import (
@@ -27,6 +27,26 @@ type Store interface {
 	// version, its UpdatedAt, is still version; a collection changed since,
 	// or a name already used, is ErrConflict.
 	Update(ctx context.Context, scope domain.Scope, actor domain.Actor, item domain.Collection, version time.Time) (domain.Collection, error)
-	// Delete removes a collection. Deleting an absent collection succeeds.
+	// Delete removes a collection and its document links, with one fact per
+	// link. Deleting an absent collection succeeds.
 	Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error
+
+	// Documents lists the documents linked to a collection. A cursor that
+	// names a document no longer linked is ErrStaleCursor.
+	Documents(ctx context.Context, scope domain.Scope, collectionID string, query domain.DocumentQuery) (domain.DocumentPage, error)
+	// Candidates lists the documents of the catalog of the organization that
+	// the collection does not hold yet, whose source still exists. A cursor
+	// that names a document no longer in the catalog is ErrStaleCursor.
+	Candidates(ctx context.Context, scope domain.Scope, collectionID string, query domain.DocumentQuery) (domain.DocumentPage, error)
+	// Sources lists the sources of the organization by name, to filter the
+	// candidates by.
+	Sources(ctx context.Context, scope domain.Scope) ([]domain.Source, error)
+	// AddDocuments links catalog entries to a collection, all or none: an
+	// entry that is not in the catalog of the organization, or whose source
+	// was removed, is ErrDocumentGone and links nothing. It returns the
+	// number of new links; a link that exists already is kept as it is.
+	AddDocuments(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, entryIDs []string) (int, error)
+	// RemoveDocuments unlinks catalog entries from a collection and returns
+	// the number of links removed; an absent link is skipped.
+	RemoveDocuments(ctx context.Context, scope domain.Scope, actor domain.Actor, collectionID string, entryIDs []string) (int, error)
 }

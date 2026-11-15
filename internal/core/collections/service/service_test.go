@@ -22,11 +22,13 @@ var (
 )
 
 type fakeStore struct {
-	calls   []string
-	created domain.Collection
-	updated domain.Collection
-	version time.Time
-	err     error
+	calls     []string
+	created   domain.Collection
+	updated   domain.Collection
+	version   time.Time
+	query     domain.DocumentQuery
+	selection []string
+	err       error
 }
 
 func (f *fakeStore) List(context.Context, domain.Scope) ([]domain.Collection, error) {
@@ -55,6 +57,31 @@ func (f *fakeStore) Update(_ context.Context, _ domain.Scope, _ domain.Actor, it
 func (f *fakeStore) Delete(context.Context, domain.Scope, domain.Actor, string) error {
 	f.calls = append(f.calls, "delete")
 	return f.err
+}
+
+func (f *fakeStore) Documents(_ context.Context, _ domain.Scope, _ string, query domain.DocumentQuery) (domain.DocumentPage, error) {
+	f.calls, f.query = append(f.calls, "documents"), query
+	return domain.DocumentPage{}, f.err
+}
+
+func (f *fakeStore) Candidates(_ context.Context, _ domain.Scope, _ string, query domain.DocumentQuery) (domain.DocumentPage, error) {
+	f.calls, f.query = append(f.calls, "candidates"), query
+	return domain.DocumentPage{}, f.err
+}
+
+func (f *fakeStore) Sources(context.Context, domain.Scope) ([]domain.Source, error) {
+	f.calls = append(f.calls, "sources")
+	return nil, f.err
+}
+
+func (f *fakeStore) AddDocuments(_ context.Context, _ domain.Scope, _ domain.Actor, _ string, entryIDs []string) (int, error) {
+	f.calls, f.selection = append(f.calls, "add"), entryIDs
+	return len(entryIDs), f.err
+}
+
+func (f *fakeStore) RemoveDocuments(_ context.Context, _ domain.Scope, _ domain.Actor, _ string, entryIDs []string) (int, error) {
+	f.calls, f.selection = append(f.calls, "remove-documents"), entryIDs
+	return len(entryIDs), f.err
 }
 
 func newService(t *testing.T, store *fakeStore) (*Collections, domain.Scope) {
@@ -151,5 +178,83 @@ func TestStoreErrorsAreWrapped(t *testing.T) {
 		if !errors.Is(err, domain.ErrConflict) || err == domain.ErrConflict {
 			t.Errorf("err = %v, want a wrapped ErrConflict", err)
 		}
+	}
+}
+
+const (
+	entryA = "00000000-0000-4000-8000-00000000000a"
+	entryB = "00000000-0000-4000-8000-00000000000b"
+)
+
+func TestDocumentChangesNormalizeTheSelectionBeforeTheStore(t *testing.T) {
+	store := &fakeStore{}
+	service, scope := newService(t, store)
+	if added, err := service.AddDocuments(t.Context(), scope, actor, collectionID, []string{entryB, entryA, entryB}); err != nil || added != 2 {
+		t.Fatalf("add = %d, %v", added, err)
+	}
+	if len(store.selection) != 2 || store.selection[0] != entryA || store.selection[1] != entryB {
+		t.Fatalf("selection = %v, want it sorted without duplicates", store.selection)
+	}
+	if removed, err := service.RemoveDocuments(t.Context(), scope, actor, collectionID, []string{entryA}); err != nil || removed != 1 {
+		t.Fatalf("remove = %d, %v", removed, err)
+	}
+
+	store.calls = nil
+	for name, call := range map[string]func() error{
+		"no selection": func() error { _, err := service.AddDocuments(t.Context(), scope, actor, collectionID, nil); return err },
+		"bad entry": func() error {
+			_, err := service.RemoveDocuments(t.Context(), scope, actor, collectionID, []string{"entry"})
+			return err
+		},
+		"bad collection": func() error {
+			_, err := service.AddDocuments(t.Context(), scope, actor, "collection", []string{entryA})
+			return err
+		},
+		"no actor": func() error {
+			_, err := service.AddDocuments(t.Context(), scope, domain.Actor{}, collectionID, []string{entryA})
+			return err
+		},
+		"no scope": func() error {
+			_, err := service.RemoveDocuments(t.Context(), domain.Scope{}, actor, collectionID, []string{entryA})
+			return err
+		},
+		"bad query": func() error {
+			_, err := service.Candidates(t.Context(), scope, collectionID, domain.DocumentQuery{})
+			return err
+		},
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if len(store.calls) != 0 {
+		t.Fatalf("invalid requests reached the store: %v", store.calls)
+	}
+}
+
+func TestDocumentListingsKeepTheFiltersForTheCandidatesOnly(t *testing.T) {
+	store := &fakeStore{}
+	service, scope := newService(t, store)
+	query := domain.DocumentQuery{SourceID: organization, Contains: " report ", Limit: 50}
+	if _, err := service.Candidates(t.Context(), scope, collectionID, query); err != nil || store.query.SourceID != organization || store.query.Contains != "report" {
+		t.Fatalf("candidates query = %+v, %v", store.query, err)
+	}
+	if _, err := service.Documents(t.Context(), scope, collectionID, query); err != nil || store.query.SourceID != "" || store.query.Contains != "" || store.query.Limit != 50 {
+		t.Fatalf("documents query = %+v, %v", store.query, err)
+	}
+}
+
+func TestDocumentStoreErrorsAreWrapped(t *testing.T) {
+	store := &fakeStore{err: domain.ErrDocumentGone}
+	service, scope := newService(t, store)
+	if _, err := service.AddDocuments(t.Context(), scope, actor, collectionID, []string{entryA}); !errors.Is(err, domain.ErrDocumentGone) || !strings.Contains(err.Error(), "add collection documents") {
+		t.Fatalf("add = %v", err)
+	}
+	store.err = domain.ErrNotFound
+	if _, err := service.Documents(t.Context(), scope, collectionID, domain.DocumentQuery{Limit: 1}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("documents = %v", err)
+	}
+	if _, err := service.Sources(t.Context(), scope); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("sources = %v", err)
 	}
 }
