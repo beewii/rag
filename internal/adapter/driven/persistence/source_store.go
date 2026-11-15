@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	collections "github.com/beewii/rag/internal/core/collections/domain"
 	"github.com/beewii/rag/internal/core/sources/credential"
 	"github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/port/driven"
@@ -268,9 +269,10 @@ func (s *SourceStore) Update(ctx context.Context, scope domain.Scope, actor doma
 	return item, nil
 }
 
-// Delete removes a source, its credential and its runs, and turns its
-// schedule into the cleanup of the catalog entries it leaves, in one
-// transaction. Taking the lease back fences a worker still synchronizing it.
+// Delete removes a source, its credential, its runs and the collection links
+// of its entries, and turns its schedule into the cleanup of the catalog
+// entries it leaves, in one transaction. Taking the lease back fences a
+// worker still synchronizing it.
 func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
 	return s.writeSource(ctx, scope, "delete source", func(tx pgx.Tx) error {
 		deleted, err := scanSource(tx.QueryRow(ctx, `DELETE FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 RETURNING `+sourceColumns,
@@ -296,6 +298,12 @@ func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor doma
 		// content, waiting for a fenced write in flight.
 		if _, err := tx.Exec(ctx, `DELETE FROM indexing_tasks WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3`,
 			scope.TenantID(), scope.OrganizationID(), id); err != nil {
+			return err
+		}
+		// Its entries leave their collections now, though they wait for the
+		// cleanup: the source row is gone, so no link to them can be added.
+		if _, err := removeCollectionLinks(ctx, tx, scope.TenantID(), scope.OrganizationID(), &collections.Actor{UserID: actor.UserID, RequestID: actor.RequestID},
+			`entry_id IN (SELECT id FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3)`, id); err != nil {
 			return err
 		}
 		return recordSource(ctx, tx, scope, actor, deleted, domain.EventDeleted)

@@ -20,6 +20,11 @@ type collectionManager interface {
 	Create(context.Context, collectiondomain.Scope, collectiondomain.Actor, collectiondomain.Collection) (collectiondomain.Collection, error)
 	Edit(context.Context, collectiondomain.Scope, collectiondomain.Actor, collectiondomain.Collection) (collectiondomain.Collection, error)
 	Remove(context.Context, collectiondomain.Scope, collectiondomain.Actor, string) error
+	Documents(context.Context, collectiondomain.Scope, string, collectiondomain.DocumentQuery) (collectiondomain.DocumentPage, error)
+	Candidates(context.Context, collectiondomain.Scope, string, collectiondomain.DocumentQuery) (collectiondomain.DocumentPage, error)
+	Sources(context.Context, collectiondomain.Scope) ([]collectiondomain.Source, error)
+	AddDocuments(context.Context, collectiondomain.Scope, collectiondomain.Actor, string, []string) (int, error)
+	RemoveDocuments(context.Context, collectiondomain.Scope, collectiondomain.Actor, string, []string) (int, error)
 }
 
 // Collections are local to RAG in every deployment mode, so no route takes the
@@ -35,6 +40,7 @@ func (h *handler) registerCollectionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}", manage(h.editCollection))
 	mux.HandleFunc("GET /o/{organizationSlug}/collections/{collectionID}/delete", manage(h.confirmCollectionRemoval))
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}/delete", manage(h.removeCollection))
+	h.registerCollectionDocumentRoutes(mux, manage)
 }
 
 // collectionScope cannot fail once requireOrganizationPermission has resolved

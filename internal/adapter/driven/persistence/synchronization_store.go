@@ -397,6 +397,12 @@ func (s *SynchronizationStore) Remove(ctx context.Context, claim synchronization
 		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
 			return err
 		}
+		// The entries leave their collections with them, as the entries
+		// themselves leave, without a fact.
+		if _, err := removeCollectionLinks(ctx, tx, claim.Scope.TenantID(), claim.Scope.OrganizationID(), nil,
+			`entry_id IN (SELECT id FROM catalog_entries WHERE `+removableEntries+` AND id = ANY($5::uuid[]))`, claim.SourceID, sweep.RunID, entryIDs); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE `+removableEntries+` AND id = ANY($5::uuid[])`,
 			claim.Scope.TenantID(), claim.Scope.OrganizationID(), claim.SourceID, sweep.RunID, entryIDs)
 		if err != nil {
@@ -553,6 +559,12 @@ func (s *SynchronizationStore) Forget(ctx context.Context, claim synchronization
 			return err
 		}
 		if err := deleteTasks(ctx, tx, claim.Scope, claim.SourceID, entryIDs); err != nil {
+			return err
+		}
+		// The removal of the source took their links already; any left would
+		// hold the entries back.
+		if _, err := removeCollectionLinks(ctx, tx, claim.Scope.TenantID(), claim.Scope.OrganizationID(), nil,
+			`entry_id IN (SELECT id FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = ANY($4::uuid[]))`, claim.SourceID, entryIDs); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3 AND id = ANY($4::uuid[])`,

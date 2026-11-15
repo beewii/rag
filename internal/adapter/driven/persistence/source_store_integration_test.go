@@ -50,10 +50,10 @@ func eachSourceCluster(t *testing.T, test func(t *testing.T, f *sourceFixture)) 
 			}
 			base := newPlatformStoreFixtureAt(t, databaseURL)
 			t.Cleanup(func() {
-				// Sources and catalog entries hold a foreign key on their
-				// organization, which the shared cleanup deletes.
+				// Sources, catalog entries and collections hold a foreign
+				// key on their organization, which the shared cleanup deletes.
 				_, _ = base.owner.Exec(`DELETE FROM indexing_tasks`)
-				for _, table := range []string{"source_runs", "source_schedules", "catalog_entries", "source_credentials", "sources"} {
+				for _, table := range []string{"collection_documents", "collections", "source_runs", "source_schedules", "catalog_entries", "source_credentials", "sources"} {
 					_, _ = base.owner.Exec(`ALTER TABLE ` + table + ` NO FORCE ROW LEVEL SECURITY`)
 					_, _ = base.owner.Exec(`DELETE FROM ` + table)
 					_, _ = base.owner.Exec(`ALTER TABLE ` + table + ` FORCE ROW LEVEL SECURITY`)

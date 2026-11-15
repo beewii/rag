@@ -91,6 +91,15 @@
 // conflict; a refused edit keeps the typed values with that version, and a
 // conflict on the current version is a name already taken. Removal goes
 // through a confirmation page and carries no version.
+// The Collection documents screen, under .../collections/{id}/documents,
+// lists the linked documents and removes a selection; .../documents/add
+// lists the candidates, filtered by source and by a text, and adds a
+// selection. Both show catalog metadata only, page by path with a cursor
+// that starts again from the first page once it is gone, and refuse more
+// than collections/domain.MaxSelection entries per change. A change
+// redirects with its count, which the next page announces. Checkboxes are
+// native inputs: the shadcn-templ checkbox hides its input with an inline
+// style the content security policy refuses.
 //
 // Application-owned components belong in a dedicated subpackage of this
 // adapter. shadcn-templ primitives are imported directly from

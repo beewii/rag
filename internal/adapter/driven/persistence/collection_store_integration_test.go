@@ -26,14 +26,8 @@ type collectionFixture struct {
 }
 
 func eachCollectionCluster(t *testing.T, test func(t *testing.T, f *collectionFixture)) {
+	// The cleanup of the source fixture deletes collections and their links.
 	eachSourceCluster(t, func(t *testing.T, base *sourceFixture) {
-		// Collections hold a foreign key on their organization, which the
-		// shared cleanup deletes; this cleanup runs first.
-		t.Cleanup(func() {
-			_, _ = base.owner.Exec(context.Background(), `ALTER TABLE collections NO FORCE ROW LEVEL SECURITY`)
-			_, _ = base.owner.Exec(context.Background(), `DELETE FROM collections`)
-			_, _ = base.owner.Exec(context.Background(), `ALTER TABLE collections FORCE ROW LEVEL SECURITY`)
-		})
 		f := &collectionFixture{sourceFixture: base, collections: NewCollectionStore(base.app)}
 		f.a1, f.a2, f.b1 = collectionScope(t, sourceTenantA, sourceOrgA1), collectionScope(t, sourceTenantA, sourceOrgA2), collectionScope(t, sourceTenantB, sourceOrgB1)
 		f.actorA = collections.Actor{UserID: base.actorA.UserID, RequestID: base.actorA.RequestID}
@@ -336,6 +330,8 @@ func TestCollectionMigrationExtendsAndRestoresThePurgeHook(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				_, _ = owner.Exec(`UPDATE schema_migrations SET version=32, dirty=false WHERE dirty AND version=31`)
+				_, _ = owner.Exec(`ALTER TABLE collection_documents NO FORCE ROW LEVEL SECURITY`)
+				_, _ = owner.Exec(`DELETE FROM collection_documents`)
 				_, _ = owner.Exec(`ALTER TABLE collections NO FORCE ROW LEVEL SECURITY`)
 				_, _ = owner.Exec(`DELETE FROM collections`)
 				dropIndexSchemas(owner)
