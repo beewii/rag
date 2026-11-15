@@ -182,6 +182,10 @@ RAG processes documents it does not own. See
       personal data, removed with their subject; the index filters by the
       readable entries before ranking. See the
       [epic 6 review](implementation/06-collections-and-access.md#personal-data).
+- [ ] Search leaks nothing outside the readable set: no result, count,
+      filter choice or snippet, and no log line carries a query or a
+      snippet. See the
+      [epic 7 review](implementation/07-search.md#personal-data).
 
 ## Retention and deletion
 

@@ -251,8 +251,9 @@ paragraphs extraction returns. The rules of the first profile:
   check running before the extraction, the embedding and the index write,
   and returns to pending, and the index is kept. A pause that lands during
   one stage takes effect at the next: no lock is held across a call to the
-  source or to the embedding service. Whether its index stays
-  searchable is the epic 7 review's decision.
+  source or to the embedding service. Its index is kept and searched by
+  nobody while the suspension lasts
+  ([epic 7 review](07-search.md#suspension)).
 - Removing a source, or a document after two discoveries omit it, deletes
   its tasks in the transaction that removes it, before its index content is
   deleted.
@@ -386,8 +387,8 @@ and the `RAG_INDEXING_*` ones with #36.
 | --- | --- |
 | Choosing the profile per organization | The review that asks for it, after the MVP |
 | Embedding usage counters per organization | Epic 9 review |
-| Whether the index of a suspended owner stays searchable | Epic 7 review |
-| Use of the vector leg in search and retrieval | Epic 7 and epic 8 reviews |
+| Whether the index of a suspended owner stays searchable | Settled: searched by nobody while it lasts, [epic 7 review](07-search.md#suspension) |
+| Use of the vector leg in search and retrieval | Not in the Search screen, [epic 7 review](07-search.md#content-search); epic 8 review for retrieval |
 | Showing an embedding service outage on the Indexing screen | Epic 9 review |
 
 ## Exit criteria

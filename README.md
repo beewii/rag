@@ -305,6 +305,12 @@ documents a member may read through the indexing access port, which
 searches only among them. The search screens and the retrieval API that
 call it come with epics 7 and 8; `internal/architecture` fails the build of
 any other caller of effective access or of the index search.
+Search in RAG follows [the epic 7 review](docs/implementation/07-search.md),
+decided and not built yet: every member searches the catalog metadata and
+the passage text of the collections they may read, filters combine in the
+database with the readable set, keywords are plain terms matched without
+case or accents, under the language amoxtli detects unioned with `simple`,
+and snippets are cut at query time from the passage text the index keeps.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,

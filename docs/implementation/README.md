@@ -91,6 +91,7 @@ not decisions: each one is reviewed and confirmed in the review of its epic.
 | 4 | Supported formats, maturity of indecis-ocr, transient processing | Settled: [epic 4 review](04-extraction.md) |
 | 5 | Source of embeddings; indexing profiles; work queue | Settled: [epic 5 review](05-indexing.md) |
 | 6 | Access model (collection grants or identity-provider groups) | Settled: [epic 6 review](06-collections-and-access.md) |
+| 7 | Search scope; persisted text for snippets | Settled: [epic 7 review](07-search.md) |
 | 8 | Answer generation in RAG; contract for Chat; authentication of external clients; identity toward Xolo | Cited answer in RAG, OpenAI-compatible API for Chat, scoped API keys, one Xolo application token per organization |
 | 9 | Retention, counters, logging | - |
 
