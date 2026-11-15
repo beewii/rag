@@ -128,9 +128,9 @@ and no inheritance of native source permissions (a later extension).
   (#43): a search over a larger set is an explicit error, never a truncated
   filter; lifting the bound is deferred.
 - A document indexed without the entry key matches no filter, so it is
-  unreachable until it is indexed again: migration 000035 queues every
-  indexing task again, under every profile, at reindex priority, and the
-  worker writes each document with its key. The indexing workers stop
+  unreachable until it is indexed again: migration 000035 queues the task
+  of every indexed document again, under every profile, at reindex
+  priority, and the worker writes each document with its key. The indexing workers stop
   before it runs.
 - `reindex.Searcher` is the one read path into the index. A test of
   `internal/architecture` fails when production code outside it, the

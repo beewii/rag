@@ -97,11 +97,12 @@ func (h *handler) grantCollection(w http.ResponseWriter, r *http.Request) {
 		h.showCollectionAccess(w, r, http.StatusBadRequest, id, collectionAccessState{Error: "collections.error.no_subject"})
 		return
 	}
-	if _, err := h.collectionConsole.Grant(r.Context(), collectionScope(r), collectionActor(r), id, kind, subject); err != nil {
+	given, err := h.collectionConsole.Grant(r.Context(), collectionScope(r), collectionActor(r), id, kind, subject)
+	if err != nil {
 		h.accessFailure(w, r, id, "grant collection", err)
 		return
 	}
-	http.Redirect(w, r, collectionAccessPath(organizationAccessFromRequest(r).Organization, id)+"?changed=granted", http.StatusSeeOther)
+	h.redirectAfterAccessChange(w, r, id, given, "granted")
 }
 
 // revokeCollectionGrant removes a grant. Revoking an absent grant succeeds,
@@ -116,11 +117,22 @@ func (h *handler) revokeCollectionGrant(w http.ResponseWriter, r *http.Request) 
 		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
 		return
 	}
-	if _, err := h.collectionConsole.Revoke(r.Context(), collectionScope(r), collectionActor(r), id, kind, subject); err != nil {
+	revoked, err := h.collectionConsole.Revoke(r.Context(), collectionScope(r), collectionActor(r), id, kind, subject)
+	if err != nil {
 		h.accessFailure(w, r, id, "revoke collection grant", err)
 		return
 	}
-	http.Redirect(w, r, collectionAccessPath(organizationAccessFromRequest(r).Organization, id)+"?changed=revoked", http.StatusSeeOther)
+	h.redirectAfterAccessChange(w, r, id, revoked, "revoked")
+}
+
+// redirectAfterAccessChange returns to the access page, announcing the change
+// only when there was one: a repeated submission changes nothing.
+func (h *handler) redirectAfterAccessChange(w http.ResponseWriter, r *http.Request, id string, changed bool, outcome string) {
+	target := collectionAccessPath(organizationAccessFromRequest(r).Organization, id)
+	if changed {
+		target += "?changed=" + outcome
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func collectionAccessPath(organization tenantdomain.Organization, id string) string {

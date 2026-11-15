@@ -511,7 +511,7 @@ func TestCollectionGrantMigrationExtendsAndRestoresThePurgeHook(t *testing.T) {
 }
 
 // Documents indexed before the entry key match no search filter: 000035
-// queues every task again, so the worker writes them with the key.
+// queues their tasks again, so the worker writes them with the key.
 func TestIndexEntryKeyMigrationQueuesEveryTaskAgain(t *testing.T) {
 	for _, variable := range indexClusterVariables {
 		t.Run(variable, func(t *testing.T) {
@@ -580,8 +580,9 @@ func TestIndexEntryKeyMigrationQueuesEveryTaskAgain(t *testing.T) {
 				}
 				got = append(got, fmt.Sprintf("%s %s %q %d %d %t", provider, state, reason, priority, attempts, cleared))
 			}
-			// A content change keeps its priority; the others are reindexed.
-			want := []string{`changed pending "" 0 0 true`, `failed pending "" 1 0 true`, `indexed pending "" 1 0 true`}
+			// Only the indexed document is written again; a pending one is
+			// written with the key when it runs, a failed one has no passage.
+			want := []string{`changed pending "" 0 3 true`, `failed failed "corrupted" 0 3 true`, `indexed pending "" 1 0 true`}
 			if !slices.Equal(got, want) {
 				t.Fatalf("tasks = %v, want %v", got, want)
 			}

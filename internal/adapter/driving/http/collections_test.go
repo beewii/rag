@@ -45,6 +45,8 @@ type fakeCollections struct {
 	grants   []collectiondomain.Grant
 	grantees []collectiondomain.Grantee
 	subject  string
+	// unchanged makes a grant or a revocation report no change.
+	unchanged bool
 }
 
 func newFakeCollections() *fakeCollections {

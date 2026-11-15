@@ -37,7 +37,7 @@ func (f *fakeCollections) Grant(_ context.Context, scope collectiondomain.Scope,
 		return false, err
 	}
 	f.subject = string(kind) + ":" + subject
-	return true, nil
+	return !f.unchanged, nil
 }
 
 func (f *fakeCollections) Revoke(_ context.Context, scope collectiondomain.Scope, actor collectiondomain.Actor, id string, kind collectiondomain.SubjectKind, subject string) (bool, error) {
@@ -45,7 +45,7 @@ func (f *fakeCollections) Revoke(_ context.Context, scope collectiondomain.Scope
 		return false, err
 	}
 	f.subject = string(kind) + ":" + subject
-	return true, nil
+	return !f.unchanged, nil
 }
 
 func newFakeCollectionAccess() *fakeCollections {
@@ -125,6 +125,13 @@ func TestGrantAndRevokeCollectionAccess(t *testing.T) {
 	}
 	if actor := collections.actors[len(collections.actors)-1]; actor.UserID != httpUserID || len(actor.RequestID) != 32 {
 		t.Fatalf("actor = %+v", actor)
+	}
+	// A repeated grant or revocation changes nothing and announces nothing.
+	collections.unchanged = true
+	for _, path := range []string{item + "/access", item + "/access/revoke"} {
+		if rec := postSource(t, handler, path, url.Values{"subject": {"team:" + httpOtherTeam}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != item+"/access" {
+			t.Errorf("repeated POST %s status=%d location=%q", path, rec.Code, rec.Header().Get("Location"))
+		}
 	}
 }
 

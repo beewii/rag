@@ -310,7 +310,7 @@
 // access in one read-only statement whose every join names the tenant and
 // the organization, over active tenants, organizations, accounts,
 // memberships, teams and team memberships. Rollback is refused while a grant
-// exists, and restores the 000033 hook. Migration 000035 queues every
-// indexing task again, so that each document is written with its entry key;
+// exists, and restores the 000033 hook. Migration 000035 queues the task
+// of every indexed document again, so that it is written with its entry key;
 // its rollback changes nothing.
 package persistence

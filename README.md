@@ -614,9 +614,10 @@ keys and no cascade. Removing a collection, a membership or a team removes
 its grants in the same transaction, and the purge hook deletes them first,
 for a member purge too. Rolling it back is refused while a grant exists.
 
-Migration `000035` queues every indexing task again: searches filter by the
-`_rag_entry` metadata each document now carries, and a document indexed
-before it is unreachable until the worker writes it again. Stop the
+Migration `000035` queues again the task of every indexed document:
+searches filter by the `_rag_entry` metadata each document now carries, and
+a document indexed before it is unreachable until the worker writes it
+again. Stop the
 indexing workers before migrating; access to documents returns as the
 queue drains. Its rollback changes nothing.
 
