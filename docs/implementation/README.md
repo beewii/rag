@@ -29,7 +29,7 @@ The plan builds on these components:
 
 The interface follows the Apps BeeWii v2 design system and the MVP design
 canvas (sources, source catalog, sync runs, collections, collection documents,
-collection access, indexing, connections).
+collection access, indexing; connections after the MVP).
 
 ## Overview
 

@@ -257,18 +257,18 @@ manage.
   response (#51, #52).
 - REST API: tests cover each error code with its status; a token with a bad
   signature, another issuer, a past expiry, another audience, and several
-  audiences including the configured one; an unknown, suspended or
-  non-member account; a member of another tenant on this host; the base
-  origin; a deployment without the generic OpenID Connect provider; the
-  query bounds at 2000 and 2001 code points, a query of more than 16 words,
-  which is accepted, a query with a control character, and a query with no
-  letter or digit; a first request by a provisioned member who never signed
-  in to the interface, which attaches the account, and one by a member whose
-  account declares another identity, which is `forbidden`; a token with and
-  without the platform permissions claim, which leaves the platform role
-  unchanged; a refused request, which writes nothing; limits 1, 8, 0 and 9; `Cache-Control: no-store` on every
-  response. A contract test fixes the
-  request and response shapes, and Chat can run it (#52).
+  audiences including the configured one; an unknown, suspended or non-member
+  account; a member of another tenant on this host; the base origin; a
+  deployment without the generic OpenID Connect provider; the query bounds at
+  2000 and 2001 code points, a query of more than 16 words, which is accepted, a
+  query with a control character, and a query with no letter or digit; a first
+  request by a provisioned member who never signed in to the interface, which
+  attaches the account, and one by a member whose account declares another
+  identity, which is `forbidden`; a token with and without the platform
+  permissions claim, which leaves the platform role unchanged; a refused
+  request, which writes nothing; limits 1, 8, 0 and 9; `Cache-Control: no-store`
+  on every response. A contract test fixes the request and response shapes, and
+  Chat can run it (#52).
 - MCP server: for one member and one query, it returns the same passages as
   the REST API, and refuses what the REST API refuses (#53).
 - Chat end to end: a reply in a conversation linked to a collection cites
