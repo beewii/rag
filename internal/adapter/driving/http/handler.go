@@ -73,6 +73,10 @@ type Options struct {
 	// empty means the source language.
 	Locales       *i18n.Bundle
 	DefaultLocale string
+	// ConsoleURL and ChatURL, when set, add Console and Chat to the
+	// application switcher of the shell, opened in a new tab.
+	ConsoleURL string
+	ChatURL    string
 }
 
 type handler struct {
@@ -102,6 +106,9 @@ type handler struct {
 	authRequestCookieName string
 	authHandoffCookieName string
 	localeCookieName      string
+	themeCookieName       string
+	consoleURL            string
+	chatURL               string
 	locales               *i18n.Bundle
 	defaultLocale         language.Tag
 	globalMux             *http.ServeMux
@@ -152,6 +159,9 @@ func NewHandler(options Options) http.Handler {
 		authRequestCookieName: authRequestCookieName(options.Development),
 		authHandoffCookieName: authHandoffCookieName(options.Development),
 		localeCookieName:      localeCookieName(options.Development),
+		themeCookieName:       themeCookieName(options.Development),
+		consoleURL:            options.ConsoleURL,
+		chatURL:               options.ChatURL,
 		locales:               locales,
 		defaultLocale:         defaultLocale,
 	}
@@ -207,6 +217,7 @@ func NewHandler(options Options) http.Handler {
 	result = maxBody(result, maxRequestBody)
 	result = requestLogging(logger, result)
 	result = localize(locales, defaultLocale, h.localeCookieName, result)
+	result = withTheme(h.themeCookieName, result)
 	result = recoverPanic(logger, result)
 	result = requestID(result)
 	formActionOrigins := make([]string, 0, len(options.FormActionOrigins)+1)
@@ -222,6 +233,7 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /sign-in/{provider}", authLimiter.middleware(h.signIn))
 	mux.HandleFunc("GET /auth/complete", h.sessionHandoff)
 	mux.HandleFunc("POST /locale", h.setLocale)
+	mux.HandleFunc("POST /theme", h.setTheme)
 	mux.HandleFunc("POST /sign-out", h.requireAuth(h.signOut))
 	mux.HandleFunc("GET /organizations", h.requireAuth(h.organizations))
 	mux.HandleFunc("GET /o/{organizationSlug}/{$}", h.requireAuth(h.organization))

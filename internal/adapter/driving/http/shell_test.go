@@ -82,7 +82,8 @@ func TestOrganizationPagesRenderTheShellInDocumentAndFragment(t *testing.T) {
 }
 
 func TestShellNavigationFollowsThePermissionsOfItsRoutes(t *testing.T) {
-	members, teams, console := "/o/main/members", "/o/main/teams", []string{"/admin", "/admin/accounts", "/admin/audit"}
+	home, members, teams := "/o/main/", "/o/main/members", "/o/main/teams"
+	console := []string{home, "/admin", "/admin/accounts", "/admin/audit"}
 	for _, test := range []struct {
 		name       string
 		role       tenantdomain.OrganizationRole
@@ -90,10 +91,10 @@ func TestShellNavigationFollowsThePermissionsOfItsRoutes(t *testing.T) {
 		teams      bool
 		want       []string
 	}{
-		{name: "organization member", role: tenantdomain.OrganizationRoleMember, teams: true},
-		{name: "organization admin", role: tenantdomain.OrganizationRoleAdmin, teams: true, want: []string{members, teams}},
-		{name: "organization owner", role: tenantdomain.OrganizationRoleOwner, teams: true, want: []string{members, teams}},
-		{name: "without the team console", role: tenantdomain.OrganizationRoleAdmin, want: []string{members}},
+		{name: "organization member", role: tenantdomain.OrganizationRoleMember, teams: true, want: []string{home}},
+		{name: "organization admin", role: tenantdomain.OrganizationRoleAdmin, teams: true, want: []string{home, members, teams}},
+		{name: "organization owner", role: tenantdomain.OrganizationRoleOwner, teams: true, want: []string{home, members, teams}},
+		{name: "without the team console", role: tenantdomain.OrganizationRoleAdmin, want: []string{home, members}},
 		{name: "tenant owner", role: tenantdomain.OrganizationRoleMember, tenantRole: "owner", teams: true, want: console},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -149,18 +150,35 @@ func TestShellSurvivesAnOrganizationListFailure(t *testing.T) {
 	}
 }
 
-func TestPagesWithoutAnOrganizationKeepTheCenteredLayout(t *testing.T) {
+func TestTheOrganizationChooserKeepsTheCenteredLayout(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	tenancy.organizations = []tenantdomain.Organization{{Slug: "main", Name: "Main"}, {Slug: "legal", Name: "Halden Legal"}}
+	rec := shellRequest(t, newTestHandler(auth, tenancy, true), "/organizations", false)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || strings.Contains(body, `data-slot="sidebar-wrapper"`) || strings.Count(body, "<main") != 1 || !strings.Contains(body, `href="/o/legal/"`) {
+		t.Fatalf("status=%d renders a shell or misses an organization", rec.Code)
+	}
+}
+
+// The tenant console supervises the tenant without opening an organization:
+// it renders the shell with the tenant navigation alone.
+func TestTenantConsolePagesRenderTheTenantShell(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	auth.identity.TenantRole = "owner"
 	tenancy.organizations = []tenantdomain.Organization{{Slug: "main", Name: "Main"}, {Slug: "legal", Name: "Halden Legal"}}
 	handler := newTestHandler(auth, tenancy, true)
-	for _, path := range []string{"/organizations", "/admin", "/admin/accounts", "/admin/audit", "/admin/organizations/main/members"} {
-		rec := shellRequest(t, handler, path, false)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s status=%d", path, rec.Code)
-		}
-		if body := rec.Body.String(); strings.Contains(body, `data-slot="sidebar-wrapper"`) || strings.Count(body, "<main") != 1 {
-			t.Errorf("GET %s renders the organization shell", path)
+	for path, current := range map[string]string{"/admin": "/admin", "/admin/accounts": "/admin/accounts", "/admin/audit": "/admin/audit", "/admin/organizations/main/members": "/admin"} {
+		for _, htmx := range []bool{false, true} {
+			rec := shellRequest(t, handler, path, htmx)
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || !strings.Contains(body, `data-slot="sidebar-wrapper"`) || strings.Count(body, "<main") != 1 {
+				t.Fatalf("GET %s htmx=%t status=%d renders no tenant shell", path, htmx, rec.Code)
+			}
+			if got := navigationHrefs(body); strings.Join(got, " ") != "/ /admin /admin/accounts /admin/audit" {
+				t.Errorf("GET %s navigation=%v", path, got)
+			}
+			if !regexp.MustCompile(`href="` + regexp.QuoteMeta(current) + `"[^>]*aria-current="page"`).MatchString(body) {
+				t.Errorf("GET %s does not mark %s as the current page", path, current)
+			}
 		}
 	}
 }

@@ -92,7 +92,7 @@ func TestSearchPageRendersDocumentAndFragment(t *testing.T) {
 		if document.Code != http.StatusOK || !strings.HasPrefix(body, "<!doctype html>") {
 			t.Fatalf("%s: document status=%d", name, document.Code)
 		}
-		for _, fragment := range append(tc.want, `aria-current="page"`, `href="/o/main/search"`, "Knowledge") {
+		for _, fragment := range append(tc.want, `aria-current="page"`, `href="/o/main/search"`, `href="/o/main/"`) {
 			if !strings.Contains(body, fragment) {
 				t.Errorf("%s lacks %q", name, fragment)
 			}
@@ -150,7 +150,7 @@ func TestSearchShowsSnippetsEscapedWithTheirMatchesMarked(t *testing.T) {
 		},
 	}}}
 	body := searchRequest(t, newSearchTestHandler(tenantdomain.OrganizationRoleMember, search, nil), url.Values{"q": {"équipe rapport"}}, false).Body.String()
-	for _, want := range []string{"L&#39;<mark class=\"font-bold\">équipe</mark> &lt;b&gt;<mark class=\"font-bold\">rapport</mark>&lt;/b&gt; annuel", "plain text"} {
+	for _, want := range []string{"L&#39;<mark class=\"" + snippetMark + "\">équipe</mark> &lt;b&gt;<mark class=\"" + snippetMark + "\">rapport</mark>&lt;/b&gt; annuel", "plain text"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
 		}
@@ -279,3 +279,6 @@ func TestSearchTreatsBlankKeywordsAsACatalogSearch(t *testing.T) {
 		t.Error("a blank keyword search lost its pager or shows the limited notice")
 	}
 }
+
+// snippetMark is the class of a matched span: the Pollen highlight.
+const snippetMark = "rounded-[3px] bg-highlight px-0.5 font-medium text-highlight-foreground"

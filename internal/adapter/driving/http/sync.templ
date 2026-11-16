@@ -13,8 +13,8 @@ import (
 
 // sourceSyncSection is the synchronization part of the page of a source.
 templ sourceSyncSection(state sourceState) {
-	<section class="mt-8 border border-border bg-card p-4" aria-labelledby="source-sync-heading">
-		<h2 id="source-sync-heading" class="text-lg font-semibold">{ t(ctx, "sync.section.title") }</h2>
+	<section class="bw-panel mt-8 p-4" aria-labelledby="source-sync-heading">
+		<h2 id="source-sync-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sync.section.title") }</h2>
 		if key := state.ErrorFor(sourceSectionSync); key != "" {
 			@sourceAlert(key, sourceFormErrorID)
 		}
@@ -38,7 +38,7 @@ templ sourceSyncSection(state sourceState) {
 templ syncHeader(organizationSourcePath string, item sourcedomain.Source, titleKey string) {
 	<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(organizationSourcePath) }>{ t(ctx, "sync.back", item.Name) }</a></p>
 	<div class="mt-4 flex flex-wrap items-center gap-3">
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, titleKey) }</h1>
+		<h1 class="bw-page-title">{ t(ctx, titleKey) }</h1>
 		@sourceStateBadge(item.State)
 	</div>
 	<p class="mt-2 text-sm leading-6 text-muted-foreground">{ item.Name }</p>
@@ -60,14 +60,14 @@ templ catalogMain(state catalogState) {
 	<title>{ t(ctx, "sync.catalog.title") }</title>
 	@appshell.Shell(state.Shell) {
 		@syncHeader(sourcePath(state.Organization, state.Source.ID), state.Source, "sync.catalog.title")
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "sync.catalog.intro") }</p>
+		<p class="bw-page-desc">{ t(ctx, "sync.catalog.intro") }</p>
 		if state.Restarted {
 			@syncNotice("sync.page_restarted")
 		}
 		<form method="get" action={ templ.SafeURL(state.Path()) } class="mt-6 flex flex-wrap items-end gap-3" role="search" aria-label={ t(ctx, "sync.catalog.filter") }>
 			<label class="text-sm font-medium">
 				{ t(ctx, "sync.catalog.field.state") }
-				<select class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" name="state">
+				<select class="bw-input mt-1.5 w-auto" name="state">
 					<option value="" selected?={ state.Filter.State == "" }>{ t(ctx, "sync.catalog.any_state") }</option>
 					for _, value := range catalog.ContentStates() {
 						<option value={ string(value) } selected?={ state.Filter.State == string(value) }>{ t(ctx, "sync.content."+string(value)) }</option>
@@ -76,7 +76,7 @@ templ catalogMain(state catalogState) {
 			</label>
 			<label class="text-sm font-medium">
 				{ t(ctx, "sync.catalog.field.missed") }
-				<select class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" name="missed">
+				<select class="bw-input mt-1.5 w-auto" name="missed">
 					<option value="" selected?={ state.Filter.Missed == "" }>{ t(ctx, "sync.catalog.missed.any") }</option>
 					<option value="yes" selected?={ state.Filter.Missed == "yes" }>{ t(ctx, "sync.catalog.missed.yes") }</option>
 					<option value="no" selected?={ state.Filter.Missed == "no" }>{ t(ctx, "sync.catalog.missed.no") }</option>
@@ -85,7 +85,7 @@ templ catalogMain(state catalogState) {
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "sync.catalog.apply") } }
 		</form>
 		if len(state.Page.Entries) == 0 {
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
+			<p class="mt-6 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">
 				if state.Filter.State != "" || state.Filter.Missed != "" {
 					{ t(ctx, "sync.catalog.empty_filtered") }
 				} else {
@@ -93,7 +93,7 @@ templ catalogMain(state catalogState) {
 				}
 			</p>
 		} else {
-			<div class="mt-6 border border-border bg-card">
+			<div class="bw-panel mt-6 overflow-hidden">
 				@table.Table() {
 					@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "sync.catalog.caption", state.Source.Name) } }
 					@table.Header() {
@@ -206,7 +206,7 @@ templ runsMain(state runsState) {
 	<title>{ t(ctx, "sync.runs.title") }</title>
 	@appshell.Shell(state.Shell) {
 		@syncHeader(sourcePath(state.Organization, state.Source.ID), state.Source, "sync.runs.title")
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "sync.runs.intro") }</p>
+		<p class="bw-page-desc">{ t(ctx, "sync.runs.intro") }</p>
 		if state.Requested {
 			@syncNotice("sync.requested")
 		}
@@ -221,9 +221,9 @@ templ runsMain(state runsState) {
 			<p class="mt-6 text-sm text-muted-foreground">{ t(ctx, "sync.disabled") }</p>
 		}
 		if len(state.Page.Runs) == 0 {
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "sync.runs.empty") }</p>
+			<p class="mt-6 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "sync.runs.empty") }</p>
 		} else {
-			<div class="mt-6 border border-border bg-card">
+			<div class="bw-panel mt-6 overflow-hidden">
 				@table.Table() {
 					@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "sync.runs.caption", state.Source.Name) } }
 					@table.Header() {
@@ -295,7 +295,7 @@ templ runMain(state runState) {
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(runsPath(state.Organization, state.Source.ID)) }>{ t(ctx, "sync.runs.all") }</a></p>
 		<div class="mt-4 flex flex-wrap items-center gap-3">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "sync.run.title") }</h1>
+			<h1 class="bw-page-title">{ t(ctx, "sync.run.title") }</h1>
 			@runStateBadge(state.Run.State)
 		</div>
 		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ state.Source.Name }</p>
@@ -304,7 +304,7 @@ templ runMain(state runState) {
 				@alert.Description() { { t(ctx, "sync.run.failed", t(ctx, "sync.reason."+string(state.Run.Reason))) } }
 			}
 		}
-		<dl class="mt-6 grid gap-x-6 gap-y-3 border border-border bg-card p-4 text-sm sm:grid-cols-[max-content_1fr]">
+		<dl class="bw-panel mt-6 grid gap-x-6 gap-y-3 p-4 text-sm sm:grid-cols-[max-content_1fr]">
 			<dt class="font-medium">{ t(ctx, "sync.run.trigger") }</dt>
 			<dd>{ t(ctx, "sync.trigger."+string(state.Run.Trigger)) }</dd>
 			<dt class="font-medium">{ t(ctx, "sync.run.started") }</dt>
@@ -324,7 +324,7 @@ templ runMain(state runState) {
 				@runReason(state.Run)
 			</dd>
 		</dl>
-		<h2 class="mt-8 text-lg font-semibold">{ t(ctx, "sync.run.counters") }</h2>
+		<h2 class="mt-8 text-[15px] leading-[22px] font-semibold">{ t(ctx, "sync.run.counters") }</h2>
 		<dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
 			@runCounter("sync.run.seen", state.Run.Counters.Seen)
 			@runCounter("sync.run.new", state.Run.Counters.New)
@@ -337,7 +337,7 @@ templ runMain(state runState) {
 }
 
 templ runCounter(labelKey string, value int64) {
-	<div class="border border-border bg-card p-3">
+	<div class="rounded-lg border border-border bg-card p-3">
 		<dt class="text-muted-foreground">{ t(ctx, labelKey) }</dt>
 		<dd class="mt-1 text-xl font-semibold tabular-nums">{ t(ctx, "sync.count", value) }</dd>
 	</div>

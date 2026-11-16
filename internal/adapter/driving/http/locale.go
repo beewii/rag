@@ -5,13 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 
-	"github.com/beewii/rag/internal/adapter/driving/http/components/localeswitch"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/preferences"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	authservice "github.com/beewii/rag/internal/core/auth/service"
 	"github.com/beewii/rag/internal/i18n"
@@ -98,17 +99,27 @@ func t(ctx context.Context, key string, args ...any) string {
 	return l.printer.Sprintf(key, args...)
 }
 
+// number writes an integer the way the request language groups digits.
+func number(ctx context.Context, n int) string {
+	l := localizationFrom(ctx)
+	if l.printer == nil {
+		return strconv.Itoa(n)
+	}
+	return l.printer.Sprint(n)
+}
+
 // lang is the request language for the html lang attribute.
 func lang(ctx context.Context) string { return localizationFrom(ctx).tag.String() }
 
-func localeSwitch(ctx context.Context) localeswitch.Props {
+// localeSwitch is the language switch, one option per supported language.
+func localeSwitch(ctx context.Context) preferences.Switch {
 	l := localizationFrom(ctx)
-	props := localeswitch.Props{Action: "/locale", ReturnTo: l.returnTo, Label: t(ctx, "locale.label"), Submit: t(ctx, "locale.submit")}
+	props := preferences.Switch{ID: "locale-switch", Action: "/locale", Name: "locale", ReturnTo: l.returnTo, Label: t(ctx, "locale.label")}
 	if l.bundle == nil {
 		return props
 	}
 	for _, tag := range l.bundle.Supported() {
-		props.Options = append(props.Options, localeswitch.Option{Value: tag.String(), Label: l.bundle.Name(tag), Selected: tag == l.tag})
+		props.Options = append(props.Options, preferences.Option{Value: tag.String(), Label: l.bundle.Name(tag), Short: tag.String(), Current: tag == l.tag})
 	}
 	return props
 }

@@ -19,15 +19,15 @@ templ collectionsMain(state collectionsState) {
 	@appshell.Shell(state.Shell) {
 		<div class="flex flex-wrap items-end justify-between gap-4">
 			<div>
-				<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.title") }</h1>
-				<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.intro", state.Organization.Name) }</p>
+				<h1 class="bw-page-title">{ t(ctx, "collections.title") }</h1>
+				<p class="bw-page-desc">{ t(ctx, "collections.intro", state.Organization.Name) }</p>
 			</div>
 			@button.Button(button.Props{Href: collectionsPath(state.Organization) + "/new", Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.add") } }
 		</div>
 		if len(state.Collections) == 0 {
-			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "collections.empty") }</p>
+			<p class="mt-8 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "collections.empty") }</p>
 		} else {
-			<div class="mt-8 border border-border bg-card">
+			<div class="bw-panel mt-8 overflow-hidden">
 				@table.Table() {
 					@table.Header() {
 						@table.Row() {
@@ -67,7 +67,7 @@ templ newCollectionMain(state newCollectionState) {
 	<title>{ t(ctx, "collections.new.title") }</title>
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionsPath(state.Organization)) }>{ t(ctx, "collections.all") }</a></p>
-		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.new.title") }</h1>
+		<h1 class="bw-page-title mt-4">{ t(ctx, "collections.new.title") }</h1>
 		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.new.intro") }</p>
 		<form
 			method="post"
@@ -110,12 +110,12 @@ templ collectionMain(state collectionState) {
 	<title>{ state.Collection.Name }</title>
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionsPath(state.Organization)) }>{ t(ctx, "collections.all") }</a></p>
-		<h1 class="mt-4 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Collection.Name }</h1>
+		<h1 class="bw-page-title mt-4 break-words">{ state.Collection.Name }</h1>
 		if state.Collection.Description != "" {
 			<p class="mt-2 max-w-2xl whitespace-pre-line break-words text-sm leading-6 text-muted-foreground">{ state.Collection.Description }</p>
 		}
 		<section class="mt-8" aria-labelledby="collection-edit-heading">
-			<h2 id="collection-edit-heading" class="text-lg font-semibold">{ t(ctx, "collections.section.edit") }</h2>
+			<h2 id="collection-edit-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.section.edit") }</h2>
 			<form
 				method="post"
 				action={ templ.SafeURL(state.Path()) }
@@ -136,15 +136,15 @@ templ collectionMain(state collectionState) {
 			</form>
 		</section>
 		<section class="mt-8" aria-labelledby="collection-documents-heading">
-			<h2 id="collection-documents-heading" class="text-lg font-semibold">{ t(ctx, "collections.documents.title") }</h2>
-			<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.section.documents") }</p>
+			<h2 id="collection-documents-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.documents.title") }</h2>
+			<p class="bw-page-desc">{ t(ctx, "collections.section.documents") }</p>
 			<div class="mt-4">
 				@button.Button(button.Props{Href: collectionDocumentsPath(state.Organization, state.Collection.ID), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.documents.manage") } }
 			</div>
 		</section>
 		<section class="mt-8" aria-labelledby="collection-access-heading">
-			<h2 id="collection-access-heading" class="text-lg font-semibold">{ t(ctx, "collections.access.title") }</h2>
-			<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.section.access") }</p>
+			<h2 id="collection-access-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.access.title") }</h2>
+			<p class="bw-page-desc">{ t(ctx, "collections.section.access") }</p>
 			<div class="mt-4">
 				@button.Button(button.Props{Href: collectionAccessPath(state.Organization, state.Collection.ID), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.access.manage") } }
 			</div>
@@ -164,7 +164,7 @@ templ collectionRemovalPage(state collectionState) {
 templ collectionRemovalMain(state collectionState) {
 	<title>{ t(ctx, "collections.remove.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.remove.title") }</h1>
+		<h1 class="bw-page-title">{ t(ctx, "collections.remove.title") }</h1>
 		<p class="mt-4 max-w-2xl break-words text-sm leading-6">{ t(ctx, "collections.remove.message", state.Collection.Name) }</p>
 		if state.Error != "" {
 			@sourceAlert(state.Error, collectionFormErrorID)

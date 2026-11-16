@@ -9,6 +9,9 @@
 // distinct, and refuses SMTP credentials without STARTTLS because net/smtp
 // would reject them at send time. TrustedProxies stays empty for direct
 // exposure; TrustedProxyPrefixes parses it for the HTTP adapter.
+// ConsoleURL and ChatURL, empty by default, add Console and Chat to the
+// application switcher; each is an absolute http or https URL of at most 2048
+// characters without credentials, query or fragment, https in production.
 // APIAudience, rag by default, is the one audience of 1 to 255 bytes with no
 // whitespace or comma a retrieval API token must contain; the API allows a
 // member APIRateLimitPerMember requests, 60, per APIRateLimitWindow, 1m,

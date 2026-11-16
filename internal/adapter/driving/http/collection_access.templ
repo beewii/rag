@@ -18,13 +18,13 @@ templ collectionAccessMain(state collectionAccessState) {
 	<title>{ t(ctx, "collections.access.title") }</title>
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionPath(state.Organization, state.Collection.ID)) }>{ state.Collection.Name }</a></p>
-		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.access.title") }</h1>
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.access.intro") }</p>
+		<h1 class="bw-page-title mt-4">{ t(ctx, "collections.access.title") }</h1>
+		<p class="bw-page-desc">{ t(ctx, "collections.access.intro") }</p>
 		if state.Notice != "" {
 			@syncNotice(state.Notice)
 		}
 		<section class="mt-8" aria-labelledby="collection-grant-heading">
-			<h2 id="collection-grant-heading" class="text-lg font-semibold">{ t(ctx, "collections.access.grant.title") }</h2>
+			<h2 id="collection-grant-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.access.grant.title") }</h2>
 			if len(state.Grantees) == 0 {
 				if state.Error != "" {
 					@sourceAlert(state.Error, collectionAccessErrorID)
@@ -58,11 +58,11 @@ templ collectionAccessMain(state collectionAccessState) {
 			}
 		</section>
 		<section class="mt-8" aria-labelledby="collection-grants-heading">
-			<h2 id="collection-grants-heading" class="text-lg font-semibold">{ t(ctx, "collections.access.grants.title") }</h2>
+			<h2 id="collection-grants-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.access.grants.title") }</h2>
 			if len(state.Grants) == 0 {
-				<p class="mt-4 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "collections.access.grants.empty") }</p>
+				<p class="mt-4 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "collections.access.grants.empty") }</p>
 			} else {
-				<div class="mt-4 border border-border bg-card">
+				<div class="bw-panel mt-4 overflow-hidden">
 					@table.Table() {
 						@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "collections.access.grants.caption", state.Collection.Name) } }
 						@table.Header() {

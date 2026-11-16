@@ -7,8 +7,18 @@
 @source "./templui/components.txt";
 @source "../../internal/**/*.templ";
 
-/* Same rule as the dark roles in beewii.css: the operating system setting. */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* Same rule as the dark roles in beewii.css: the system setting unless the
+   viewer chose a theme. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+}
 
 @theme inline {
   --breakpoint-3xl: 1600px;
@@ -91,6 +101,14 @@
   --sidebar-width: var(--sidebar-width-mobile);
 }
 
+/* Apps BeeWii v2 deviation: the current sidebar entry is selected, a brand
+   veil, while hover keeps the neutral sidebar-accent veil. */
+[data-slot="sidebar-menu-button"][data-active] {
+  background-color: var(--selected);
+  color: var(--selected-foreground);
+  font-weight: 500;
+}
+
 /* Application compositions the shadcn-templ primitives do not cover. */
 @layer components {
   .bw-tile {
@@ -107,5 +125,58 @@
   }
   .bw-veil-info {
     @apply border-info-border bg-info-soft text-info-strong;
+  }
+  .bw-veil-neutral {
+    @apply border-border bg-secondary text-foreground;
+  }
+  .bw-page-title {
+    @apply text-2xl leading-8 font-semibold tracking-[-0.02em] text-balance;
+  }
+  .bw-page-desc {
+    @apply mt-1 max-w-2xl text-sm leading-6 text-muted-foreground;
+  }
+  .bw-panel {
+    @apply min-w-0 rounded-xl border border-border bg-card shadow-xs;
+  }
+  .bw-badge {
+    @apply inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap;
+  }
+  .bw-button-soft {
+    @apply inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-soft px-2.5 text-sm font-medium text-brand-strong outline-none hover:bg-selected focus-visible:ring-3 focus-visible:ring-ring-soft [&_svg]:size-4 [&_svg]:shrink-0;
+  }
+  .bw-button-outline {
+    @apply inline-flex h-7 flex-none items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[13px] font-medium outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-ring-soft;
+  }
+  .bw-input {
+    @apply block h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm shadow-xs outline-none hover:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring-soft;
+  }
+  /* A table inside a .bw-panel: the panel draws the frame. */
+  .bw-table {
+    @apply w-full min-w-[560px] border-collapse text-left text-sm;
+  }
+  .bw-table th {
+    @apply h-[38px] border-b border-border px-4 text-[13px] font-medium whitespace-nowrap text-muted-foreground;
+  }
+  .bw-table td {
+    @apply h-[52px] border-b border-border px-4 align-middle;
+  }
+  .bw-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .bw-table tbody tr:hover {
+    @apply bg-hover;
+  }
+  /* The overview progress bar: the indexed share of the served profile. */
+  .bw-progress {
+    @apply h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary;
+  }
+  .bw-progress::-webkit-progress-bar {
+    @apply bg-secondary;
+  }
+  .bw-progress::-webkit-progress-value {
+    @apply rounded-full bg-brand;
+  }
+  .bw-progress::-moz-progress-bar {
+    @apply rounded-full bg-brand;
   }
 }

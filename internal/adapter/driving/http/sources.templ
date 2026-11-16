@@ -2,7 +2,6 @@ package httpadapter
 
 import (
 	"github.com/axadrn/shadcn-templ/v2/components/alert"
-	"github.com/axadrn/shadcn-templ/v2/components/badge"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
 	"github.com/axadrn/shadcn-templ/v2/components/input"
 	"github.com/axadrn/shadcn-templ/v2/components/label"
@@ -22,15 +21,15 @@ templ sourcesMain(state sourcesState) {
 	@appshell.Shell(state.Shell) {
 		<div class="flex flex-wrap items-end justify-between gap-4">
 			<div>
-				<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "sources.title") }</h1>
+				<h1 class="bw-page-title">{ t(ctx, "sources.title") }</h1>
 				<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "sources.intro", state.Organization.Name) }</p>
 			</div>
 			@button.Button(button.Props{Href: sourcesPath(state.Organization) + "/new", Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "sources.add") } }
 		</div>
 		if len(state.Sources) == 0 {
-			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "sources.empty") }</p>
+			<p class="mt-8 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "sources.empty") }</p>
 		} else {
-			<div class="mt-8 border border-border bg-card">
+			<div class="bw-panel mt-8 overflow-hidden">
 				@table.Table() {
 					@table.Header() {
 						@table.Row() {
@@ -46,7 +45,10 @@ templ sourcesMain(state sourcesState) {
 						for _, item := range state.Sources {
 							@table.Row() {
 								@table.Cell() {
-									<a class="font-medium underline-offset-4 hover:underline" href={ templ.SafeURL(sourcePath(state.Organization, item.ID)) }>{ item.Name }</a>
+									<span class="flex items-center gap-2.5">
+										@providerTile(item.Provider)
+										<a class="font-medium underline-offset-4 hover:underline" href={ templ.SafeURL(sourcePath(state.Organization, item.ID)) }>{ item.Name }</a>
+									</span>
 								}
 								@table.Cell() { { t(ctx, "sources.provider."+string(item.Provider)) } }
 								@table.Cell(table.CellProps{Class: "max-w-64 truncate font-mono text-xs"}) { { sourceLocation(item) } }
@@ -73,11 +75,7 @@ templ sourcesMain(state sourcesState) {
 }
 
 templ sourceStateBadge(state sourcedomain.State) {
-	if state == sourcedomain.StateActive {
-		@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { t(ctx, "sources.state."+string(state)) } }
-	} else {
-		@badge.Badge(badge.Props{Variant: badge.VariantOutline}) { { t(ctx, "sources.state."+string(state)) } }
-	}
+	<span class={ "bw-badge", templ.KV("bw-veil-success", state == sourcedomain.StateActive), templ.KV("bw-veil-neutral", state != sourcedomain.StateActive) }><span aria-hidden="true" class="size-1.5 rounded-full bg-current"></span>{ t(ctx, "sources.state."+string(state)) }</span>
 }
 
 // The outcome is always written out, so it never depends on a colour.
@@ -100,17 +98,17 @@ templ newSourceMain(state newSourceState) {
 	<title>{ t(ctx, "sources.new.title") }</title>
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(sourcesPath(state.Organization)) }>{ t(ctx, "sources.all") }</a></p>
-		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "sources.new.title") }</h1>
+		<h1 class="bw-page-title mt-4">{ t(ctx, "sources.new.title") }</h1>
 		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "sources.new.intro") }</p>
 		if !state.CredentialsAvailable && state.Error != "sources.error.credential_unavailable" {
 			@sourceAlert("sources.error.credential_unavailable", "")
 		}
 		if state.Provider == "" {
-			<h2 class="mt-8 text-lg font-semibold">{ t(ctx, "sources.new.choose") }</h2>
+			<h2 class="mt-8 text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.new.choose") }</h2>
 			<ul class="mt-4 grid gap-3 sm:grid-cols-2">
 				for _, provider := range state.Providers {
 					<li>
-						<a class="block h-full border border-border bg-card p-4 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" href={ templ.SafeURL(sourcesPath(state.Organization) + "/new?provider=" + string(provider)) }>
+						<a class="block h-full rounded-xl border border-border-strong bg-card p-4 outline-none hover:border-brand hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-ring" href={ templ.SafeURL(sourcesPath(state.Organization) + "/new?provider=" + string(provider)) }>
 							<span class="block font-medium">{ t(ctx, "sources.provider."+string(provider)) }</span>
 							<span class="mt-1 block text-sm text-muted-foreground">{ t(ctx, "sources.provider_hint."+string(provider)) }</span>
 						</a>
@@ -156,7 +154,7 @@ templ sourceAlert(key, id string) {
 // sourceLocationFields renders the name and the location of a source. The
 // provider never changes, so it is not a field.
 templ sourceLocationFields(form sourceForm, fields map[string]string) {
-	<fieldset class="grid gap-4 border border-border bg-card p-4 sm:grid-cols-2">
+	<fieldset class="bw-panel grid gap-4 p-4 sm:grid-cols-2">
 		<legend class="px-1 text-sm font-semibold">{ t(ctx, "sources.section.location") }</legend>
 		@sourceField(sourceFieldProps{ID: "source-name", Name: "name", Label: t(ctx, "field.name"), Value: form.Name, Required: true, MaxLength: "100"})
 		switch form.Provider {
@@ -177,7 +175,7 @@ templ sourceLocationFields(form sourceForm, fields map[string]string) {
 // sourceCredentialFields renders empty credential fields: a saved credential
 // is never rendered back. prefix keeps the identifiers unique on a page.
 templ sourceCredentialFields(provider sourcedomain.Provider, prefix string) {
-	<fieldset class="grid gap-4 border border-border bg-card p-4 sm:grid-cols-2">
+	<fieldset class="bw-panel grid gap-4 p-4 sm:grid-cols-2">
 		<legend class="px-1 text-sm font-semibold">{ t(ctx, "sources.section.credential") }</legend>
 		switch provider {
 			case sourcedomain.ProviderS3:
@@ -215,15 +213,15 @@ templ sourceMain(state sourceState) {
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(sourcesPath(state.Organization)) }>{ t(ctx, "sources.all") }</a></p>
 		<div class="mt-4 flex flex-wrap items-center gap-3">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Source.Name }</h1>
+			<h1 class="bw-page-title">{ state.Source.Name }</h1>
 			@sourceStateBadge(state.Source.State)
 		</div>
 		<p class="mt-2 break-all text-sm leading-6 text-muted-foreground">{ t(ctx, "sources.provider."+string(state.Source.Provider)) } &middot; <span class="font-mono text-xs">{ sourceLocation(state.Source) }</span></p>
 		if !state.CredentialsAvailable {
 			@sourceAlert("sources.error.credential_unavailable", "")
 		}
-		<section class="mt-8 border border-border bg-card p-4" aria-labelledby="source-test-heading">
-			<h2 id="source-test-heading" class="text-lg font-semibold">{ t(ctx, "sources.section.test") }</h2>
+		<section class="bw-panel mt-8 p-4" aria-labelledby="source-test-heading">
+			<h2 id="source-test-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.test") }</h2>
 			if key := state.ErrorFor(sourceSectionTest); key != "" {
 				@sourceAlert(key, sourceFormErrorID)
 			}
@@ -242,7 +240,7 @@ templ sourceMain(state sourceState) {
 			@sourceSyncSection(state)
 		}
 		<section class="mt-8" aria-labelledby="source-edit-heading">
-			<h2 id="source-edit-heading" class="text-lg font-semibold">{ t(ctx, "sources.section.configuration") }</h2>
+			<h2 id="source-edit-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.configuration") }</h2>
 			<form
 				method="post"
 				action={ templ.SafeURL(state.Path()) }
@@ -263,7 +261,7 @@ templ sourceMain(state sourceState) {
 			</form>
 		</section>
 		<section class="mt-8" aria-labelledby="source-credential-heading">
-			<h2 id="source-credential-heading" class="text-lg font-semibold">{ t(ctx, "sources.section.credential") }</h2>
+			<h2 id="source-credential-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.credential") }</h2>
 			<p class="mt-2 text-sm text-muted-foreground">
 				if state.Source.CredentialSetAt == nil {
 					{ t(ctx, "sources.credential.missing_detail") }
@@ -296,8 +294,8 @@ templ sourceMain(state sourceState) {
 				</div>
 			</form>
 		</section>
-		<section class="mt-8 border border-border bg-card p-4" aria-labelledby="source-status-heading">
-			<h2 id="source-status-heading" class="text-lg font-semibold">{ t(ctx, "sources.section.status") }</h2>
+		<section class="bw-panel mt-8 p-4" aria-labelledby="source-status-heading">
+			<h2 id="source-status-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.status") }</h2>
 			if key := state.ErrorFor(sourceSectionStatus); key != "" {
 				@sourceAlert(key, sourceFormErrorID)
 			}
@@ -327,7 +325,7 @@ templ sourceRemovalPage(state sourceState) {
 templ sourceRemovalMain(state sourceState) {
 	<title>{ t(ctx, "sources.remove.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "sources.remove.title") }</h1>
+		<h1 class="bw-page-title">{ t(ctx, "sources.remove.title") }</h1>
 		<p class="mt-4 max-w-2xl text-sm leading-6">{ t(ctx, "sources.remove.message", state.Source.Name) }</p>
 		if state.Error != "" {
 			@sourceAlert(state.Error, sourceFormErrorID)

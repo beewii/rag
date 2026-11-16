@@ -14,24 +14,36 @@ templ teamsPage(state teamsState) {
 templ teamsMain(state teamsState) {
 	<title>{ t(ctx, "teams.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Organization.Name }</h1>
-		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ t(ctx, "teams.intro", state.Organization.Slug) }</p>
+		@pageHeader(t(ctx, "teams.title"), t(ctx, "teams.intro", state.Organization.Name))
 		if !state.Writable {
-			@readOnlyNotice()
+			@managedNotice(t(ctx, "managed.teams"), state.ConsoleURL)
 		}
-		<ul class="mt-8 divide-y divide-border border-y border-border bg-card">
-			for _, team := range state.Teams {
-				<li class="px-4 py-4">
-					<a class="font-medium underline-offset-4 hover:underline" href={ teamPath(state.Organization, team.Slug) }>{ team.Name }</a>
-					<span class="mt-1 block text-sm text-muted-foreground">{ team.Slug } &middot; { t(ctx, "status."+string(team.Status)) }</span>
-				</li>
-			}
-		</ul>
+		if len(state.Teams) == 0 {
+			<div class="rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
+				<p class="font-semibold">{ t(ctx, "teams.empty.title") }</p>
+				<p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{ t(ctx, "teams.empty.detail") }</p>
+			</div>
+		} else {
+			<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				for _, team := range state.Teams {
+					<li>
+						<a href={ teamPath(state.Organization, team.Slug) } class="bw-panel flex items-center gap-3 px-4 py-3.5 outline-none hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring">
+							@nameTile(team.Name, "size-8 rounded-lg")
+							<span class="grid min-w-0 flex-1">
+								<span class="truncate font-semibold">{ team.Name }</span>
+								<span class="truncate font-mono text-xs text-muted-foreground">{ team.Slug }</span>
+							</span>
+							@statusBadge(string(team.Status))
+						</a>
+					</li>
+				}
+			</ul>
+		}
 		if state.Writable {
-			<form method="post" action={ "/o/" + state.Organization.Slug + "/teams" } hx-boost="false" class="mt-8 grid gap-3 border border-border bg-card p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-				<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="text" name="slug" required maxlength="63"/></label>
-				<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="text" name="name" required maxlength="200"/></label>
-				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "teams.create") } }
+			<form method="post" action={ "/o/" + state.Organization.Slug + "/teams" } hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+				<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="bw-input mt-1.5" type="text" name="slug" required maxlength="63"/></label>
+				<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="bw-input mt-1.5" type="text" name="name" required maxlength="200"/></label>
+				@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "teams.create") } }
 			</form>
 		}
 	}
@@ -45,17 +57,26 @@ templ teamPage(state teamState) {
 templ teamMain(state teamState) {
 	<title>{ state.Team.Name }</title>
 	@appshell.Shell(state.Shell) {
-		<p class="text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Organization.Slug + "/teams" }>{ t(ctx, "team.all") }</a></p>
-		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Team.Name }</h1>
-		<p class="mt-2 text-sm leading-6 text-muted-foreground">{ state.Team.Slug } &middot; { t(ctx, "status."+string(state.Team.Status)) } &middot; { t(ctx, "team.of", state.Organization.Name) }</p>
+		@backLink("/o/"+state.Organization.Slug+"/teams", t(ctx, "team.all"))
+		<div class="mb-6 flex items-center gap-3.5">
+			@nameTile(state.Team.Name, "size-11 rounded-xl text-[15px]")
+			<div class="min-w-0">
+				<h1 class="bw-page-title">{ state.Team.Name }</h1>
+				<p class="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+					<span class="font-mono">{ state.Team.Slug }</span>
+					@statusBadge(string(state.Team.Status))
+					<span>{ t(ctx, "team.of", state.Organization.Name) }</span>
+				</p>
+			</div>
+		</div>
 		if !state.TeamWritable || !state.MembersWritable {
-			@readOnlyNotice()
+			@managedNotice(t(ctx, "managed.team"), state.ConsoleURL)
 		}
 		if state.TeamWritable {
-			<div class="mt-8 flex flex-wrap items-end gap-3 border border-border bg-card p-4">
+			<div class="bw-panel mb-8 flex flex-wrap items-end gap-3 p-4">
 				<form method="post" action={ templ.SafeURL(state.Path()) } hx-boost="false" class="grid flex-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="text" name="slug" value={ state.Team.Slug } required maxlength="63"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" type="text" name="name" value={ state.Team.Name } required maxlength="200"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="bw-input mt-1.5" type="text" name="slug" value={ state.Team.Slug } required maxlength="63"/></label>
+					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="bw-input mt-1.5" type="text" name="name" value={ state.Team.Name } required maxlength="200"/></label>
 					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "team.rename") } }
 				</form>
 				<form method="post" action={ templ.SafeURL(state.Path() + "/status") } hx-boost="false">
@@ -74,14 +95,17 @@ templ teamMain(state teamState) {
 				}
 			</div>
 		}
-		<h2 class="mt-10 text-lg font-semibold">{ t(ctx, "members.title") }</h2>
-		<ul class="mt-4 divide-y divide-border border-y border-border bg-card">
+		<h2 class="mb-3 text-[15px] leading-[22px] font-semibold">{ t(ctx, "members.title") }</h2>
+		<ul class="bw-panel divide-y divide-border overflow-hidden">
+			if len(state.Members) == 0 {
+				<li class="px-4 py-4 text-sm text-muted-foreground">{ t(ctx, "team.no_members") }</li>
+			}
 			for _, member := range state.Members {
-				<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-					<div>
-						<span class="block font-medium">{ member.Email }</span>
-						<span class="mt-1 block text-sm text-muted-foreground">{ t(ctx, "status."+string(member.Status)) }</span>
-					</div>
+				<li class="flex flex-wrap items-center gap-3 px-4 py-3">
+					<span class="min-w-0 flex-1">
+						@personCell(member.DisplayName, member.Email)
+					</span>
+					@statusBadge(string(member.Status))
 					if state.MembersWritable && member.Status != tenantdomain.StatusDeleted {
 						<div class="flex flex-wrap items-center gap-2">
 							<form method="post" action={ templ.SafeURL(state.Path() + "/members") } hx-boost="false">
@@ -104,19 +128,19 @@ templ teamMain(state teamState) {
 		</ul>
 		if state.MembersWritable {
 			if len(state.Candidates) == 0 {
-				<p class="mt-8 text-sm text-muted-foreground">{ t(ctx, "team.all_members_in", state.Organization.Name) }</p>
+				<p class="mt-4 text-sm text-muted-foreground">{ t(ctx, "team.all_members_in", state.Organization.Name) }</p>
 			} else {
-				<form method="post" action={ templ.SafeURL(state.Path() + "/members") } hx-boost="false" class="mt-8 grid gap-3 border border-border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-end">
+				<form method="post" action={ templ.SafeURL(state.Path() + "/members") } hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-end">
 					<label class="text-sm font-medium">
 						{ t(ctx, "team.organization_member") }
-						<select class="mt-1 block w-full rounded-md border border-input px-3 py-2 text-sm" name="user_id" required>
+						<select class="bw-input mt-1.5" name="user_id" required>
 							for _, candidate := range state.Candidates {
 								<option value={ candidate.UserID }>{ candidateLabel(ctx, candidate) }</option>
 							}
 						</select>
 					</label>
 					<input type="hidden" name="status" value="active"/>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "team.add_member") } }
+					@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "team.add_member") } }
 				</form>
 			}
 		}

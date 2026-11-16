@@ -41,7 +41,7 @@ func (h *handler) teams(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list teams", err)
 		return
 	}
-	state := teamsState{Organization: access.Organization, Teams: teams, Writable: h.localResource("team")}
+	state := teamsState{Organization: access.Organization, Teams: teams, Writable: h.localResource("team"), ConsoleURL: h.consoleURL}
 	state.Shell = h.organizationShell(r, access, sectionTeams, appshell.Crumb{Label: t(r.Context(), "teams.title")})
 	h.renderPageOrFragment(w, r, http.StatusOK, teamsPage(state), teamsMain(state))
 }
@@ -53,7 +53,7 @@ func (h *handler) team(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "read team", err)
 		return
 	}
-	state := teamState{Organization: access.Organization, Team: team, Members: members, TeamWritable: h.localResource("team"), MembersWritable: h.localResource("team_membership")}
+	state := teamState{Organization: access.Organization, Team: team, Members: members, TeamWritable: h.localResource("team"), MembersWritable: h.localResource("team_membership"), ConsoleURL: h.consoleURL}
 	state.Shell = h.organizationShell(r, access, sectionTeams, appshell.Crumb{Label: t(r.Context(), "teams.title"), Href: "/o/" + access.Organization.Slug + "/teams"}, appshell.Crumb{Label: team.Name})
 	if state.MembersWritable {
 		if state.Candidates, err = h.teamConsole.TeamCandidates(r.Context(), actorFromRequest(r), access, team.Slug); err != nil {

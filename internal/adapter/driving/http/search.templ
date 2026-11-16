@@ -15,8 +15,8 @@ templ searchPage(state searchState) {
 templ searchMain(state searchState) {
 	<title>{ t(ctx, "search.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "search.title") }</h1>
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "search.intro") }</p>
+		<h1 class="bw-page-title">{ t(ctx, "search.title") }</h1>
+		<p class="bw-page-desc">{ t(ctx, "search.intro") }</p>
 		<form
 			method="get"
 			action={ templ.SafeURL(state.Path()) }
@@ -30,22 +30,22 @@ templ searchMain(state searchState) {
 		>
 			<label class="grid gap-1 text-sm font-medium">
 				{ t(ctx, "search.field.keywords") }
-				<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="search" name="q" value={ state.Form.Keywords } maxlength="200" autocomplete="off"/>
+				<input class="bw-input" type="search" name="q" value={ state.Form.Keywords } maxlength="200" autocomplete="off"/>
 				<span class="text-xs font-normal text-muted-foreground">{ t(ctx, "search.hint.keywords") }</span>
 			</label>
 			<fieldset class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				<legend class="mb-2 text-sm font-medium">{ t(ctx, "search.filters") }</legend>
 				<label class="grid gap-1 text-sm">
 					{ t(ctx, "search.field.contains") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="text" name="contains" value={ state.Form.Contains } maxlength="200" autocomplete="off"/>
+					<input class="bw-input" type="text" name="contains" value={ state.Form.Contains } maxlength="200" autocomplete="off"/>
 				</label>
 				<label class="grid gap-1 text-sm">
 					{ t(ctx, "search.field.type") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="text" name="type" value={ state.Form.ContentType } maxlength="255" autocomplete="off" placeholder={ t(ctx, "search.placeholder.type") }/>
+					<input class="bw-input" type="text" name="type" value={ state.Form.ContentType } maxlength="255" autocomplete="off" placeholder={ t(ctx, "search.placeholder.type") }/>
 				</label>
 				<label class="grid gap-1 text-sm">
 					{ t(ctx, "search.field.source") }
-					<select class="rounded-md border border-input bg-background px-3 py-2 text-sm" name="source">
+					<select class="bw-input" name="source">
 						<option value="" selected?={ state.Form.Source == "" }>{ t(ctx, "search.any_source") }</option>
 						for _, source := range state.Choices.Sources {
 							<option value={ source.ID } selected?={ state.Form.Source == source.ID }>{ source.Name }</option>
@@ -54,7 +54,7 @@ templ searchMain(state searchState) {
 				</label>
 				<label class="grid gap-1 text-sm">
 					{ t(ctx, "search.field.collection") }
-					<select class="rounded-md border border-input bg-background px-3 py-2 text-sm" name="collection">
+					<select class="bw-input" name="collection">
 						<option value="" selected?={ state.Form.Collection == "" }>{ t(ctx, "search.any_collection") }</option>
 						for _, collection := range state.Choices.Collections {
 							<option value={ collection.ID } selected?={ state.Form.Collection == collection.ID }>{ collection.Name }</option>
@@ -63,11 +63,11 @@ templ searchMain(state searchState) {
 				</label>
 				<label class="grid gap-1 text-sm">
 					{ t(ctx, "search.field.from") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="date" name="from" value={ state.Form.From }/>
+					<input class="bw-input" type="date" name="from" value={ state.Form.From }/>
 				</label>
 				<label class="grid gap-1 text-sm">
 					{ t(ctx, "search.field.to") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="date" name="to" value={ state.Form.To }/>
+					<input class="bw-input" type="date" name="to" value={ state.Form.To }/>
 				</label>
 			</fieldset>
 			<div>
@@ -77,12 +77,12 @@ templ searchMain(state searchState) {
 		if state.Error != "" {
 			@sourceAlert(state.Error, searchErrorID)
 		} else if !state.Searched {
-			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "search.empty") }</p>
+			<p class="mt-8 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "search.empty") }</p>
 		} else if len(state.Page.Results) == 0 {
-			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground" role="status">{ t(ctx, "search.no_result") }</p>
+			<p class="mt-8 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground" role="status">{ t(ctx, "search.no_result") }</p>
 		} else {
 			<section class="mt-8" aria-labelledby="search-results-heading">
-				<h2 id="search-results-heading" class="text-lg font-semibold">{ t(ctx, "search.results") }</h2>
+				<h2 id="search-results-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "search.results") }</h2>
 				if state.Limited {
 					@syncNotice("search.limited")
 				}
@@ -102,7 +102,7 @@ templ searchMain(state searchState) {
 // searchResult shows the metadata of a document and its snippets. It links
 // nowhere: RAG serves no document, and no source has an address to open.
 templ searchResult(result searchdomain.Result) {
-	<li class="border border-border bg-card px-4 py-3">
+	<li class="bw-panel px-4 py-3">
 		<p class="break-words font-medium">{ result.Name }</p>
 		<p class="mt-1 break-all font-mono text-xs text-muted-foreground">{ result.Path }</p>
 		<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
@@ -130,7 +130,7 @@ templ searchResult(result searchdomain.Result) {
 					<li class="whitespace-pre-line break-words text-sm leading-6">
 						for _, part := range snippetParts(snippet) {
 							if part.Match {
-								<mark class="font-bold">{ part.Text }</mark>
+								<mark class="rounded-[3px] bg-highlight px-0.5 font-medium text-highlight-foreground">{ part.Text }</mark>
 							} else {
 								{ part.Text }
 							}

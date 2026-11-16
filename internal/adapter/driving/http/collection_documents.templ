@@ -21,8 +21,8 @@ templ collectionDocumentsMain(state collectionDocumentsState) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionPath(state.Organization, state.Collection.ID)) }>{ state.Collection.Name }</a></p>
 		<div class="mt-4 flex flex-wrap items-end justify-between gap-4">
 			<div>
-				<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.documents.title") }</h1>
-				<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.documents.intro") }</p>
+				<h1 class="bw-page-title">{ t(ctx, "collections.documents.title") }</h1>
+				<p class="bw-page-desc">{ t(ctx, "collections.documents.intro") }</p>
 			</div>
 			@button.Button(button.Props{Href: collectionCandidatesPath(state.Organization, state.Collection.ID), Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.documents.add") } }
 		</div>
@@ -36,7 +36,7 @@ templ collectionDocumentsMain(state collectionDocumentsState) {
 			if state.Error != "" {
 				@sourceAlert(state.Error, collectionDocumentsErrorID)
 			}
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "collections.documents.empty") }</p>
+			<p class="mt-6 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "collections.documents.empty") }</p>
 		} else {
 			<form
 				method="post"
@@ -70,7 +70,7 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 	<title>{ t(ctx, "collections.candidates.title") }</title>
 	@appshell.Shell(state.Shell) {
 		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionDocumentsPath(state.Organization, state.Collection.ID)) }>{ t(ctx, "collections.candidates.back") }</a></p>
-		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.candidates.title") }</h1>
+		<h1 class="bw-page-title mt-4">{ t(ctx, "collections.candidates.title") }</h1>
 		<p class="mt-2 max-w-2xl break-words text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.candidates.intro", state.Collection.Name) }</p>
 		if state.Added > 0 {
 			@documentNotice(t(ctx, "collections.candidates.added", state.Added))
@@ -81,7 +81,7 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 		<form method="get" action={ templ.SafeURL(state.Path()) } class="mt-6 flex flex-wrap items-end gap-3" role="search" aria-label={ t(ctx, "collections.candidates.filter") }>
 			<label class="text-sm font-medium">
 				{ t(ctx, "collections.candidates.field.source") }
-				<select class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" name="source">
+				<select class="bw-input mt-1.5 w-auto" name="source">
 					<option value="" selected?={ state.Filter.Source == "" }>{ t(ctx, "collections.candidates.any_source") }</option>
 					for _, source := range state.Sources {
 						<option value={ source.ID } selected?={ state.Filter.Source == source.ID }>{ source.Name }</option>
@@ -90,7 +90,7 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 			</label>
 			<label class="text-sm font-medium">
 				{ t(ctx, "collections.candidates.field.contains") }
-				<input class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" type="search" name="q" value={ state.Filter.Contains } maxlength="200" autocomplete="off"/>
+				<input class="bw-input mt-1.5 w-auto" type="search" name="q" value={ state.Filter.Contains } maxlength="200" autocomplete="off"/>
 			</label>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "collections.candidates.apply") } }
 		</form>
@@ -98,7 +98,7 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 			if state.Error != "" {
 				@sourceAlert(state.Error, collectionDocumentsErrorID)
 			}
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
+			<p class="mt-6 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">
 				if state.Filter.active() {
 					{ t(ctx, "collections.candidates.empty_filtered") }
 				} else {
@@ -141,7 +141,7 @@ templ documentNotice(message string) {
 // checkbox is native: the shadcn-templ one hides its input with an inline
 // style, which the content security policy refuses.
 templ documentTable(documents []collectiondomain.Document, caption string) {
-	<div class="border border-border bg-card">
+	<div class="bw-panel overflow-hidden">
 		@table.Table() {
 			@table.Caption(table.CaptionProps{Class: "sr-only"}) { { caption } }
 			@table.Header() {

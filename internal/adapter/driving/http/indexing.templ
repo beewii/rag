@@ -21,8 +21,8 @@ templ indexingPage(state indexingState) {
 templ indexingMain(state indexingState) {
 	<title>{ t(ctx, "indexing.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "indexing.title") }</h1>
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "indexing.intro") }</p>
+		<h1 class="bw-page-title">{ t(ctx, "indexing.title") }</h1>
+		<p class="bw-page-desc">{ t(ctx, "indexing.intro") }</p>
 		if state.Requested != "" {
 			@syncNotice("indexing." + state.Requested + ".requested")
 		}
@@ -30,10 +30,10 @@ templ indexingMain(state indexingState) {
 			@syncNotice("sync.page_restarted")
 		}
 		if state.Snapshot.Empty() {
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "indexing.empty") }</p>
+			<p class="mt-6 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "indexing.empty") }</p>
 		} else {
 			<section class="mt-6" aria-labelledby="indexing-progress-heading">
-				<h2 id="indexing-progress-heading" class="text-lg font-semibold">{ t(ctx, "indexing.progress.title") }</h2>
+				<h2 id="indexing-progress-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "indexing.progress.title") }</h2>
 				if state.Snapshot.Busy() {
 					<div id="indexing-progress" class="mt-3" role="status" aria-live="polite" aria-atomic="false" hx-get={ state.ProgressPath() } hx-trigger="every 5s" hx-swap="innerHTML">
 						@indexingProgressRegion(state)
@@ -79,11 +79,11 @@ templ indexingFailures(state indexingState, oob bool) {
 			hx-swap-oob="true"
 		}
 	>
-		<h2 id="indexing-failures-heading" class="text-lg font-semibold">{ t(ctx, "indexing.failures.title") }</h2>
+		<h2 id="indexing-failures-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "indexing.failures.title") }</h2>
 		if len(state.Page.Failures) == 0 {
-			<p class="mt-3 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "indexing.failures.empty") }</p>
+			<p class="mt-3 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "indexing.failures.empty") }</p>
 		} else {
-			<div class="mt-3 border border-border bg-card">
+			<div class="bw-panel mt-3 overflow-hidden">
 				@table.Table() {
 					@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "indexing.failures.caption") } }
 					@table.Header() {
@@ -173,7 +173,7 @@ templ indexingConfirmationPage(state indexingConfirmationState) {
 templ indexingConfirmationMain(state indexingConfirmationState) {
 	<title>{ t(ctx, "indexing."+state.Action+".title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "indexing."+state.Action+".title") }</h1>
+		<h1 class="bw-page-title">{ t(ctx, "indexing."+state.Action+".title") }</h1>
 		<p class="mt-4 max-w-2xl text-sm leading-6">{ t(ctx, "indexing."+state.Action+".message") }</p>
 		if state.Error != "" {
 			@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Class: "mt-6"}) {
