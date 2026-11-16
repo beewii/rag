@@ -5,10 +5,11 @@ Organizations connect external document sources, keep a document catalog in
 sync, index content, and group documents into collections that carry access.
 People find documents with a catalog and keyword search. Chat performs
 retrieval-augmented generation: when a prompt is linked to a collection, it
-asks RAG, through its API or MCP server and with the member's delegated
-token, for the passages that member may read. Embeddings come from
-indecis-serve, and Console provisions tenants, members, and teams. Source
-files stay where they are: RAG keeps only metadata and derived indexes. See
+asks RAG, through its retrieval API and with the member's delegated token,
+for the passages that member may read. An MCP server exposes the same
+capabilities. Embeddings come from indecis-serve, and Console provisions
+tenants, members, and teams. Source files stay where they are: RAG keeps
+only metadata and derived indexes. See
 [Product vision](docs/product-vision.md) for the goal, invariants, and MVP
 boundaries.
 

@@ -82,8 +82,12 @@ exists yet; #51 to #53 build them.
   today: #51 adds the query embedding and the hybrid search behind it.
 - A query is the text the client sends: 1 to 2000 Unicode code points after
   trimming surrounding whitespace, with no word bound. Quotes and operators
-  are not syntax, as in epic 7. The keyword search of the interface keeps
-  its own bounds ([epic 7](07-search.md#content-search)).
+  are not syntax, as in epic 7.
+- Retrieval validates its query with bounds of its own. The keyword search
+  of the interface keeps `domain.ValidateSearch` and its bounds of 200 code
+  points and 16 words ([epic 7](07-search.md#content-search)), which
+  `reindex.Searcher.Search` applies today: #51 gives the retrieval path its
+  own validation beside it.
 - `limit` counts passages: 6 by default, at most 8. Several passages of one
   document may be returned. Passages come best first by fused score, and a
   score ranks passages within one response only.
@@ -172,9 +176,15 @@ name, a path or a token.
 
 The API works the same in both deployment modes, with the identity provider
 RAG is configured with. In managed mode, accounts and memberships come from
-Console; in standalone mode they are local. A client obtains a token for the
-`rag` audience from that provider, for instance as a trusted peer of the
-RAG client.
+Console; in standalone mode they are local. The member signs in to the
+client application, which asks that provider for a token whose audience
+also holds the `rag` audience, for instance as a trusted peer of the RAG
+client, as Chat does. The token stays the member's: a token issued to a
+client identity resolves to no account and is refused.
+
+The API needs the generic OpenID Connect provider (`RAG_AUTH_OIDC_ISSUER_URL`).
+Without it, as with the development-only GitHub and Google providers alone,
+every API request is `unauthorized`.
 
 ### MCP server
 
@@ -239,8 +249,10 @@ manage.
   signature, another issuer, a past expiry, another audience, and several
   audiences including the configured one; an unknown, suspended or
   non-member account; a member of another tenant on this host; the base
-  origin; the query bounds at 2000 and 2001 code points; limits 1, 8, 0 and
-  9; `Cache-Control: no-store` on every response. A contract test fixes the
+  origin; a deployment without the generic OpenID Connect provider; the
+  query bounds at 2000 and 2001 code points, and a query of more than 16
+  words; limits 1, 8, 0 and 9; `Cache-Control: no-store` on every
+  response. A contract test fixes the
   request and response shapes, and Chat can run it (#52).
 - MCP server: for one member and one query, it returns the same passages as
   the REST API, and refuses what the REST API refuses (#53).

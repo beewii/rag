@@ -43,8 +43,8 @@ External sources         RAG                                        Consumers
                    |      -> Indexing (amoxtli)              |
    indecis-serve <-|           embeddings                    |----> REST API  --> Chat
                    |                                         |
-                   | Collections and access -> Search        |----> MCP server --> Chat; Xolo and
-                   +-----------------------------------------+       agents after the MVP
+                   | Collections and access -> Search        |----> MCP server --> Xolo, agents
+                   +-----------------------------------------+                     (after the MVP)
 ```
 
 - The existing modular monolith is kept: one core package per context, with
