@@ -28,9 +28,11 @@
 // it returns with their fused scores, best first, cut to the limit: amoxtli
 // scores a document by its best passage, so the best passages always lie
 // among the documents it returns. The index never calls a model. A tenant
-// pool sets hnsw.iterative_scan to strict_order: through the HNSW index,
-// pgvector would otherwise filter only its first candidates, which the
-// nearer chunks of other documents of the tenant schema can fill.
+// pool turns plain index scans off: the HNSW index of amoxtli serves only
+// those, and filters the candidates its scan collected, which the nearer
+// chunks of other documents of the tenant schema can fill. The vector
+// ranking therefore orders exactly the rows that pass the filter, read
+// through bitmap scans like every other query of the pool.
 //
 // A pool holds two connections at most, whatever the size of the
 // application pool, and none once its index has been idle for a minute, so a

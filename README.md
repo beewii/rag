@@ -554,10 +554,8 @@ credentials by another means.
 Extensions are a deployment prerequisite as well. Migration `000020` aborts
 unless `vector` (pgvector) and `unaccent` are installed in schema `public`. It
 does not create them: pgvector is not a trusted extension, and the migration
-owner is not a superuser. Install pgvector 0.8 or later on the PostgreSQL 18
-server, whose iterative index scans keep the vector ranking of retrieval
-filtered by the readable documents, then run as a superuser in the
-application database:
+owner is not a superuser. Install pgvector on the PostgreSQL 18 server, then
+run as a superuser in the application database:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;

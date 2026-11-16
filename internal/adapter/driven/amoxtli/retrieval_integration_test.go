@@ -100,11 +100,12 @@ func TestHybridSearchFiltersBothRankingsBeforeTheLimit(t *testing.T) {
 	})
 }
 
-// Fails if the vector ranking filtered after the HNSW scan: the nearest
-// chunks of the tenant schema are all unreadable, so a scan that keeps its
-// first candidates and filters them afterwards would return nothing. The
-// planner is kept off sequential scans, as on a schema large enough for the
-// index to win; the query matches no word, so the vector ranking is alone.
+// Fails if the vector ranking went through the HNSW index: the nearest
+// chunks of the tenant schema are all unreadable, so a scan that collects its
+// candidates and filters them afterwards returns too few or none. Sequential
+// scans and sorts are made unattractive, which leads the planner to the HNSW
+// index unless plain index scans are off; the query matches no word, so the
+// vector ranking is alone.
 func TestHybridSearchFindsAReadablePassageBehindManyNearerOnes(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		ctx := context.Background()

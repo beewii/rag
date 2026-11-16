@@ -535,11 +535,13 @@ func tenantPoolConfig(base *pgxpool.Config, schema string) *pgxpool.Config {
 	// tenant schema for its whole life.
 	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
 	// The vector ranking filters by organization and readable documents in
-	// its WHERE clause. Through the HNSW index, pgvector would apply that
-	// filter to its first ef_search candidates only, which the nearer chunks
-	// of other documents can fill; an iterative scan, of pgvector 0.8 or
-	// later, goes on until enough rows pass it, in distance order.
-	config.ConnConfig.RuntimeParams["hnsw.iterative_scan"] = "strict_order"
+	// its WHERE clause, and must rank every row that passes. pgvector's HNSW
+	// index serves plain index scans only, and filters the candidates its
+	// scan collected, which the nearer chunks of other documents can fill.
+	// Plain index scans are therefore off: the vector ranking reads the rows
+	// that pass the filter through bitmap scans and orders them exactly, and
+	// the full-text ranking and every lookup use bitmap scans as well.
+	config.ConnConfig.RuntimeParams["enable_indexscan"] = "off"
 	config.MaxConns = tenantPoolMaxConns
 	config.MinConns = 0
 	config.MinIdleConns = 0
