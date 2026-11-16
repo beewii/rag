@@ -209,6 +209,7 @@
   "collections.empty": "No collection yet. Add one to group documents.",
   "collections.all": "All collections",
   "collections.tabs": "Pages of the collection",
+  "collections.tab.overview": "Overview",
   "collections.field.description": "Description",
   "collections.hint.description": "Optional, up to 500 characters.",
   "collections.description.none": "No description",

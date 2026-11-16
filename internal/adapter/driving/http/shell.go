@@ -47,7 +47,8 @@ const (
 // organizationShell gathers the chrome of a page of one organization.
 func (h *handler) organizationShell(r *http.Request, access tenantdomain.OrganizationAccess, section string, crumbs ...appshell.Crumb) appshell.Props {
 	organization := access.Organization
-	shell := h.shell(r, organization.Name, &organization, append([]appshell.Crumb{{Label: organization.Name, Href: "/o/" + organization.Slug + "/"}}, crumbs...))
+	organizations := h.accessibleOrganizations(r, &organization)
+	shell := h.shell(r, organization.Name, &organization, organizations, append([]appshell.Crumb{{Label: organization.Name, Href: "/o/" + organization.Slug + "/"}}, crumbs...))
 	shell.Groups, shell.SearchHref = h.organizationNavigation(r, access, section)
 	return shell
 }
@@ -61,13 +62,17 @@ func (h *handler) tenantShell(r *http.Request, section string, crumbs ...appshel
 	ctx := r.Context()
 	tenant := tenantFromRequest(r)
 	crumbs = append([]appshell.Crumb{{Label: tenant.Name, Href: "/admin"}}, crumbs...)
-	if access, ok := h.workingOrganization(r); ok {
+	organizations := h.accessibleOrganizations(r, nil)
+	if access, ok := h.workingOrganization(r, organizations); ok {
 		organization := access.Organization
-		shell := h.shell(r, organization.Name, &organization, crumbs)
+		if organizations == nil {
+			organizations = []tenantdomain.Organization{organization}
+		}
+		shell := h.shell(r, organization.Name, &organization, organizations, crumbs)
 		shell.Groups, shell.SearchHref = h.organizationNavigation(r, access, section)
 		return shell
 	}
-	shell := h.shell(r, tenant.Name, nil, crumbs)
+	shell := h.shell(r, tenant.Name, nil, organizations, crumbs)
 	start := appshell.Group{Items: []appshell.Item{{Href: "/", Label: t(ctx, "home.title"), Icon: icon.House}}}
 	shell.Groups = []appshell.Group{start, h.tenantGroup(r, section)}
 	return shell
@@ -111,9 +116,10 @@ func (h *handler) organizationNavigation(r *http.Request, access tenantdomain.Or
 
 // workingOrganization is the organization the viewer works in: the one the
 // organization cookie names when it is still accessible, else the first
-// accessible one. Each is resolved through the membership-scoped lookup, so
-// the cookie opens nothing by itself.
-func (h *handler) workingOrganization(r *http.Request) (tenantdomain.OrganizationAccess, bool) {
+// accessible one, from organizations as accessibleOrganizations listed them.
+// Each is resolved through the membership-scoped lookup, so the cookie opens
+// nothing by itself.
+func (h *handler) workingOrganization(r *http.Request, organizations []tenantdomain.Organization) (tenantdomain.OrganizationAccess, bool) {
 	ctx := r.Context()
 	tenant, identity := tenantFromRequest(r), identityFromRequest(r)
 	resolve := func(slug string) (tenantdomain.OrganizationAccess, bool) {
@@ -130,11 +136,6 @@ func (h *handler) workingOrganization(r *http.Request) (tenantdomain.Organizatio
 		if access, ok := resolve(cookie.Value); ok {
 			return access, true
 		}
-	}
-	organizations, err := h.tenancy.ListAccessibleOrganizations(ctx, tenant.ID, identity.ID)
-	if err != nil {
-		h.logger.ErrorContext(ctx, "list organizations for the tenant shell", "error", err)
-		return tenantdomain.OrganizationAccess{}, false
 	}
 	if len(organizations) == 0 {
 		return tenantdomain.OrganizationAccess{}, false
@@ -154,10 +155,11 @@ func (h *handler) rememberOrganization(w http.ResponseWriter, r *http.Request, s
 
 // shell fills what every page of the shell shares: the switcher with the
 // applications and the organizations, the account menu, and the labels.
-// current is the organization the page belongs to, if any.
-func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Organization, crumbs []appshell.Crumb) appshell.Props {
+// current is the organization the page belongs to, if any; organizations
+// are the ones the switcher lists.
+func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Organization, organizations []tenantdomain.Organization, crumbs []appshell.Crumb) appshell.Props {
 	ctx := r.Context()
-	tenant, identity := tenantFromRequest(r), identityFromRequest(r)
+	identity := identityFromRequest(r)
 	shell := appshell.Props{
 		SidebarID: "app-sidebar",
 		Collapsed: sidebarCollapsed(r),
@@ -195,18 +197,27 @@ func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Org
 	if h.consoleURL != "" {
 		shell.Switcher.Apps = append(shell.Switcher.Apps, appshell.App{Kind: appshell.AppConsole, Name: "Console", Href: h.consoleURL})
 	}
-	organizations, err := h.tenancy.ListAccessibleOrganizations(ctx, tenant.ID, identity.ID)
-	if err != nil {
-		h.logger.ErrorContext(ctx, "list organizations for shell", "error", err)
-		organizations = nil
-		if current != nil {
-			organizations = []tenantdomain.Organization{*current}
-		}
-	}
 	for _, accessible := range organizations {
 		shell.Switcher.Organizations = append(shell.Switcher.Organizations, appshell.Organization{Name: accessible.Name, Href: "/o/" + accessible.Slug + "/", Current: current != nil && accessible.Slug == current.Slug})
 	}
 	return shell
+}
+
+// accessibleOrganizations lists the organizations the viewer can open, once
+// per page. A failed read leaves the switcher with the current organization,
+// or nothing outside one, rather than failing the page.
+func (h *handler) accessibleOrganizations(r *http.Request, current *tenantdomain.Organization) []tenantdomain.Organization {
+	ctx := r.Context()
+	tenant, identity := tenantFromRequest(r), identityFromRequest(r)
+	organizations, err := h.tenancy.ListAccessibleOrganizations(ctx, tenant.ID, identity.ID)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "list organizations for shell", "error", err)
+		if current != nil {
+			return []tenantdomain.Organization{*current}
+		}
+		return nil
+	}
+	return organizations
 }
 
 // tenantGroup is the tenant console navigation, for the tenant roles that

@@ -209,6 +209,7 @@
   "collections.empty": "Todavía no hay ninguna colección. Añada una para agrupar documentos.",
   "collections.all": "Todas las colecciones",
   "collections.tabs": "Páginas de la colección",
+  "collections.tab.overview": "Resumen",
   "collections.field.description": "Descripción",
   "collections.hint.description": "Opcional, hasta 500 caracteres.",
   "collections.description.none": "Sin descripción",

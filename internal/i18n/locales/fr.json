@@ -209,6 +209,7 @@
   "collections.empty": "Aucune collection pour l'instant. Ajoutez-en une pour regrouper des documents.",
   "collections.all": "Toutes les collections",
   "collections.tabs": "Pages de la collection",
+  "collections.tab.overview": "Vue d'ensemble",
   "collections.field.description": "Description",
   "collections.hint.description": "Facultative, 500 caractères au plus.",
   "collections.description.none": "Aucune description",

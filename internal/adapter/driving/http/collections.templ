@@ -182,7 +182,7 @@ templ collectionHeader(organization tenantdomain.Organization, item collectiondo
 		{ children... }
 	}
 	@tabNav(t(ctx, "collections.tabs"), []tab{
-		{Href: collectionPath(organization, item.ID), Label: t(ctx, "sources.tab.overview"), Current: current == collectionTabOverview},
+		{Href: collectionPath(organization, item.ID), Label: t(ctx, "collections.tab.overview"), Current: current == collectionTabOverview},
 		{Href: collectionDocumentsPath(organization, item.ID), Label: t(ctx, "collections.documents.title"), Current: current == collectionTabDocuments},
 		{Href: collectionAccessPath(organization, item.ID), Label: t(ctx, "collections.access.title"), Current: current == collectionTabAccess},
 	})
