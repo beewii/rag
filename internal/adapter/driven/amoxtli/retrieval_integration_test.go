@@ -100,6 +100,84 @@ func TestHybridSearchFiltersBothRankingsBeforeTheLimit(t *testing.T) {
 	})
 }
 
+// Fails if the vector ranking filtered after the HNSW scan: the nearest
+// chunks of the tenant schema are all unreadable, so a scan that keeps its
+// first candidates and filters them afterwards would return nothing. The
+// planner is kept off sequential scans, as on a schema large enough for the
+// index to win; the query matches no word, so the vector ranking is alone.
+func TestHybridSearchFindsAReadablePassageBehindManyNearerOnes(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
+		dimension := testProfile.Model.Dimension
+		query := textVector("the query", dimension)
+		for i := range 200 {
+			vector := slices.Clone(query)
+			vector[i%dimension] += 0.001 * float32(i+1)
+			document := domain.Document{ID: fmt.Sprintf("near-%03d", i), Passages: []domain.Passage{{ID: "p1", Text: fmt.Sprintf("Unreadable passage %d.", i), Vector: vector}}}
+			if err := fixture.adapter.Replace(ctx, scope, testProfile, document); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(domain.Document{ID: "far", Passages: []domain.Passage{{ID: "p1", Text: "The readable passage."}}})); err != nil {
+			t.Fatal(err)
+		}
+		base := fixture.adapter.base.Copy()
+		base.ConnConfig.RuntimeParams["enable_seqscan"] = "off"
+		base.ConnConfig.RuntimeParams["enable_sort"] = "off"
+		indexed, err := New(base, fixture.app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(indexed.Close)
+		found, err := indexed.HybridSearch(ctx, scope, testProfile, "zzyzx", query, 1, []string{"far"})
+		if err != nil || len(found) != 1 || found[0].DocumentID != "far" {
+			t.Fatalf("found %v, %v, want the readable passage", passageIDs(found), err)
+		}
+	})
+}
+
+// Fails if each ranking only went as deep as the limit: the passage second
+// in both rankings fuses best, yet a depth of one would only see the first
+// of each.
+func TestHybridSearchFusesCandidatesBeyondTheLimit(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
+		dimension := testProfile.Model.Dimension
+		query := textVector("the query", dimension)
+		near := func(distance float32) []float32 {
+			vector := slices.Clone(query)
+			vector[0] += distance
+			return vector
+		}
+		documents := []domain.Document{
+			// First in the full-text ranking, far in the vector one.
+			{ID: "words", Passages: []domain.Passage{{ID: "p1", Text: "Quasar quasar quasar: the quasar survey of the quasar field.", Vector: textVector("elsewhere", dimension)}}},
+			// First in the vector ranking, absent from the full-text one.
+			{ID: "vector", Passages: []domain.Passage{{ID: "p1", Text: "A passage without the word.", Vector: query}}},
+			// Second in both.
+			{ID: "both", Passages: []domain.Passage{{ID: "p1", Text: "A note that mentions a quasar once, among many other words.", Vector: near(0.01)}}},
+		}
+		for i := range 6 {
+			documents = append(documents, domain.Document{ID: fmt.Sprintf("filler-%d", i), Passages: []domain.Passage{{ID: "p1", Text: fmt.Sprintf("Filler passage number %d.", i), Vector: near(0.5 + float32(i))}}})
+		}
+		ids := make([]string, len(documents))
+		for i, document := range documents {
+			if err := fixture.adapter.Replace(ctx, scope, testProfile, document); err != nil {
+				t.Fatal(err)
+			}
+			ids[i] = document.ID
+		}
+		found, err := fixture.adapter.HybridSearch(ctx, scope, testProfile, "quasar", query, 1, ids)
+		if err != nil || len(found) != 1 || found[0].DocumentID != "both" {
+			t.Fatalf("found %v, %v, want the passage second in both rankings", passageIDs(found), err)
+		}
+	})
+}
+
 // queryEmbedder stands for indecis-serve: it answers a query with the vector
 // bound to it, else a vector derived from its text, and records each call.
 type queryEmbedder struct {

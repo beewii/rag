@@ -290,6 +290,11 @@ func TestTenantPoolIsSmallWhateverTheApplicationPool(t *testing.T) {
 	if config.MaxConns != tenantPoolMaxConns || config.MinConns != 0 || config.MinIdleConns != 0 || config.MaxConnIdleTime != tenantPoolIdleTime {
 		t.Fatalf("tenant pool: max=%d min=%d min idle=%d idle time=%s", config.MaxConns, config.MinConns, config.MinIdleConns, config.MaxConnIdleTime)
 	}
+	// The vector ranking scans the HNSW index on until enough readable rows
+	// pass its filter.
+	if config.ConnConfig.RuntimeParams["hnsw.iterative_scan"] != "strict_order" {
+		t.Fatalf("tenant pool runtime parameters = %v", config.ConnConfig.RuntimeParams)
+	}
 	if got, want := config.ConnConfig.RuntimeParams["search_path"], "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10,public"; got != want {
 		t.Fatalf("search_path = %q, want %q", got, want)
 	}

@@ -14,13 +14,19 @@ import (
 	"github.com/beewii/rag/internal/core/indexing/domain"
 )
 
+// hybridCandidates is the depth of each ranking of a hybrid search: amoxtli
+// fuses the candidates both rankings return, so a passage second in both,
+// which fuses best, must be among them whatever the limit.
+const hybridCandidates = 40
+
 // HybridSearch runs the full-text and the vector rankings of amoxtli on the
 // hybrid index, both filtered by the organization collection and the entry
 // key inside their query, and fused by amoxtli by reciprocal rank. The
 // vector is the one the caller computed for the query: the index serves it
-// from the context and calls no model. amoxtli returns at most limit
-// documents, each scored by its best passage, so the best limit passages
-// always lie among them.
+// from the context and calls no model. Each ranking returns its best
+// hybridCandidates chunks, or limit when it is larger, and amoxtli as many
+// documents, each scored by its best passage; the best limit passages of
+// those candidates always lie among them.
 func (a *Adapter) HybridSearch(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, embedding []float32, limit int, documentIDs []string) ([]domain.ScoredPassage, error) {
 	if err := validate(scope, profile); err != nil {
 		return nil, err
@@ -47,7 +53,7 @@ func (a *Adapter) HybridSearch(ctx context.Context, scope domain.Scope, profile 
 		return nil, err
 	}
 	found, err := tenant.hybrid.SearchFiltered(withQueryVector(ctx, query, embedding), query, index.Filter{index.In(entryKey, values...)}, index.SearchOptions{
-		MaxResults:  limit,
+		MaxResults:  max(limit, hybridCandidates),
 		Collections: []model.CollectionID{model.CollectionID(scope.OrganizationID())},
 	})
 	tenant.use.RUnlock()

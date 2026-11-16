@@ -534,6 +534,12 @@ func tenantPoolConfig(base *pgxpool.Config, schema string) *pgxpool.Config {
 	// A connection of this pool resolves amoxtli's unqualified names in the
 	// tenant schema for its whole life.
 	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	// The vector ranking filters by organization and readable documents in
+	// its WHERE clause. Through the HNSW index, pgvector would apply that
+	// filter to its first ef_search candidates only, which the nearer chunks
+	// of other documents can fill; an iterative scan, of pgvector 0.8 or
+	// later, goes on until enough rows pass it, in distance order.
+	config.ConnConfig.RuntimeParams["hnsw.iterative_scan"] = "strict_order"
 	config.MaxConns = tenantPoolMaxConns
 	config.MinConns = 0
 	config.MinIdleConns = 0

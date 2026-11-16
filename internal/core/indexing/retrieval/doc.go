@@ -21,7 +21,10 @@
 // best first by fused score, several of one document included, and a score
 // ranks passages within one response only. The hybrid search has no
 // relevance threshold: a collection with indexed passages always returns
-// some.
+// some. The full-text ranking reads the whole query, while the embedding
+// service reads at most the token budget it is run with, 512 tokens in the
+// development stack, so the vector of a longer query stands for its
+// beginning.
 //
 // Errors keep their class for errors.Is (the indexing sentinels, such as
 // ErrInvalidSearch, ErrUnknownCollection, ErrTooManyDocuments,
