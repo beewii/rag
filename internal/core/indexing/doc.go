@@ -27,8 +27,9 @@
 // by a migration under a storage number. Every index operation names its
 // profile, each profile has its own storage, and a passage carries its
 // vector, refused before any write when its dimension is not the profile's,
-// so a search never mixes vectors of two profiles. Search stays lexical
-// until the vector leg of epics 7 and 8.
+// so a search never mixes vectors of two profiles. The keyword search stays
+// lexical; retrieval is hybrid, its query embedded here with the model of the
+// profile it searches, so the index calls no model.
 //
 // The pipeline subpackage indexes the catalog: it claims the tasks of the
 // queue, extracts, chunks, embeds and writes each document, fenced by its
@@ -41,7 +42,14 @@
 // reads nothing gets nothing without the index being asked. The keyword
 // search of the search context asks it through SearchAmong with the readable
 // documents it already holds, and reads back passage text through the
-// Passages method of the port. See
-// docs/implementation/05-indexing.md and
-// docs/implementation/06-collections-and-access.md.
+// Passages method of the port.
+//
+// The retrieval subpackage serves the retrieval API and the MCP server: the
+// Searcher validates a retrieval query with bounds of its own, reads the
+// readable documents of one collection, embeds the query through the
+// Embedder port and runs Index.HybridSearch among them, and the service names
+// the documents, sources and collection of the passages. See
+// docs/implementation/05-indexing.md,
+// docs/implementation/06-collections-and-access.md and
+// docs/implementation/08-exposure.md.
 package indexing

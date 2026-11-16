@@ -324,4 +324,9 @@
 // an index the planner may prefer on freshly written rows, before their
 // statistics, would turn a search over the readable set into a scan per
 // entry.
+//
+// RetrievalStore names, for the retrieval service, the collection of a
+// retrieval and the documents of its passages with their sources, in one
+// read-only tenant transaction whose every join names the tenant and the
+// organization; a document no longer in the collection is not named.
 package persistence

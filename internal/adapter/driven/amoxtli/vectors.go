@@ -70,6 +70,59 @@ func (vectorClient) Transcription(context.Context, []byte, ...llm.TranscriptionO
 	return nil, errNoModel
 }
 
+var (
+	errNoQueryVector = errors.New("index search carries no query vector")
+	errUnboundQuery  = errors.New("index search asked for the vector of a text other than its query")
+)
+
+type queryVectorKey struct{}
+
+type queryVector struct {
+	text   string
+	vector []float64
+}
+
+// withQueryVector binds the vector of a query to the hybrid search that
+// carries ctx. amoxtli asks for the vector of the query exactly as the search
+// received it, so the caller passes the same text to both.
+func withQueryVector(ctx context.Context, query string, vector []float32) context.Context {
+	bound := queryVector{text: query, vector: make([]float64, len(vector))}
+	for i, value := range vector {
+		bound.vector[i] = float64(value)
+	}
+	return context.WithValue(ctx, queryVectorKey{}, bound)
+}
+
+// queryVectorClient is the model client of the hybrid index. It serves the
+// vector bound to the search for its query only, and refuses any other text,
+// so the index calls no model. Its errors never quote a text.
+type queryVectorClient struct{}
+
+var _ llm.Client = queryVectorClient{}
+
+func (queryVectorClient) Embeddings(ctx context.Context, inputs []string, _ ...llm.EmbeddingsOptionFunc) (llm.EmbeddingsResponse, error) {
+	bound, ok := ctx.Value(queryVectorKey{}).(queryVector)
+	if !ok {
+		return nil, errNoQueryVector
+	}
+	if len(inputs) != 1 || inputs[0] != bound.text {
+		return nil, errUnboundQuery
+	}
+	return embeddings{bound.vector}, nil
+}
+
+func (queryVectorClient) ChatCompletion(context.Context, ...llm.ChatCompletionOptionFunc) (llm.ChatCompletionResponse, error) {
+	return nil, errNoModel
+}
+
+func (queryVectorClient) ChatCompletionStream(context.Context, ...llm.ChatCompletionOptionFunc) (<-chan llm.StreamChunk, error) {
+	return nil, errNoModel
+}
+
+func (queryVectorClient) Transcription(context.Context, []byte, ...llm.TranscriptionOptionFunc) (llm.TranscriptionResponse, error) {
+	return nil, errNoModel
+}
+
 type embeddings [][]float64
 
 func (e embeddings) Embeddings() [][]float64  { return e }

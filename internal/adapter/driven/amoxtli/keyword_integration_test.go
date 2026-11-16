@@ -50,7 +50,7 @@ func eachKeywordCluster(t *testing.T, test func(t *testing.T, f *keywordFixture)
 		if err != nil {
 			t.Fatal(err)
 		}
-		searcher, err := reindex.NewSearcher(persistence.NewReindexStore(base.app), base.adapter, indexAccess, []domain.Profile{testProfile})
+		searcher, err := reindex.NewSearcher(persistence.NewReindexStore(base.app), base.adapter, indexAccess, nil, []domain.Profile{testProfile})
 		if err != nil {
 			t.Fatal(err)
 		}

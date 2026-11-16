@@ -20,10 +20,13 @@ import (
 // search service, which asks the same service through the search access
 // port and passes the readable set to its store, and the Search screen calls
 // that service alone, its Search method sharing the name; for keywords, it
-// passes the
-// readable set, narrowed by the catalog filters, to the Searcher through the
-// keyword port, and the Searcher alone reads passages back. A new caller of one of these names fails the test,
-// whatever its receiver: widening the list is a reviewed decision.
+// passes the readable set, narrowed by the catalog filters, to the Searcher
+// through the keyword port, and the Searcher alone reads passages back.
+// Retrieval goes through the retrieval service, which asks the Searcher for
+// passages; the Searcher reads the readable documents of the collection and
+// runs the hybrid search of the index adapter, which calls amoxtli. A new
+// caller of one of these names fails the test, whatever its receiver:
+// widening the list is a reviewed decision.
 var readPaths = map[string][]string{
 	"ReadableCollections":   {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/search.go"},
 	"ReadableEntries":       {"internal/core/collections/service/access.go", "internal/adapter/driven/collectionaccess/adapter.go", "internal/adapter/driven/collectionaccess/search.go"},
@@ -38,7 +41,9 @@ var readPaths = map[string][]string{
 	"Passages":              {"internal/core/indexing/reindex/search.go"},
 	"ReadableDocuments":     {"internal/core/indexing/reindex/search.go"},
 	"Search":                {"internal/core/indexing/reindex/search.go", "internal/adapter/driven/amoxtli/adapter.go", "internal/adapter/driving/http/search.go:h.searchConsole"},
-	"SearchFiltered":        {"internal/adapter/driven/amoxtli/adapter.go"},
+	"SearchFiltered":        {"internal/adapter/driven/amoxtli/adapter.go", "internal/adapter/driven/amoxtli/hybrid.go"},
+	"HybridSearch":          {"internal/core/indexing/reindex/search.go"},
+	"RetrievePassages":      {"internal/core/indexing/retrieval/service.go"},
 }
 
 // bypasses lists the calls of a guarded method outside its allowed files,
@@ -115,7 +120,13 @@ func TestEveryReadPathGoesThroughTheAccessService(t *testing.T) {
 // itself.
 func TestTheReadPathGuardCatchesABypass(t *testing.T) {
 	found := bypasses(t, filepath.Join("testdata", "bypass"))
-	want := []string{"internal/adapter/driving/http/leak.go: ReadableEntries", "internal/adapter/driving/http/leak.go: Search", "internal/adapter/driving/http/search.go: Search"}
+	want := []string{
+		"internal/adapter/driving/http/leak.go: HybridSearch",
+		"internal/adapter/driving/http/leak.go: ReadableEntries",
+		"internal/adapter/driving/http/leak.go: RetrievePassages",
+		"internal/adapter/driving/http/leak.go: Search",
+		"internal/adapter/driving/http/search.go: Search",
+	}
 	if !slices.Equal(found, want) {
 		t.Fatalf("bypasses = %v, want %v", found, want)
 	}

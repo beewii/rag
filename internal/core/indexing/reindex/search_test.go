@@ -27,7 +27,7 @@ func (a *fakeAccess) ReadableDocuments(_ context.Context, _ domain.Scope, accoun
 
 func newSearcher(t *testing.T, store *fakeStore, index *searchIndex, access *fakeAccess) *Searcher {
 	t.Helper()
-	searcher, err := NewSearcher(store, index, access, []domain.Profile{profile(1), profile(2)})
+	searcher, err := NewSearcher(store, index, access, nil, []domain.Profile{profile(1), profile(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSearchOfNothingReadableNeverAsksTheIndex(t *testing.T) {
 }
 
 func TestNewSearcherNeedsItsSeams(t *testing.T) {
-	if _, err := NewSearcher(&fakeStore{}, &searchIndex{}, nil, nil); err == nil {
+	if _, err := NewSearcher(&fakeStore{}, &searchIndex{}, nil, nil, nil); err == nil {
 		t.Fatal("a searcher without access was built")
 	}
 }

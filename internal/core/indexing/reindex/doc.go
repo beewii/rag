@@ -21,6 +21,16 @@
 // Matches.Truncated reports a search that found more documents or filled
 // its passage limit, so that more may match.
 //
+// RetrievePassages serves the retrieval service: it validates the query with
+// the retrieval bounds, requires a collection, and reads its readable
+// documents on every call, so a collection the member may not read is not
+// found and an empty one returns nothing without asking the embedding
+// service or the index. It resolves the served profile once, embeds the
+// trimmed query with the model of that profile through the Embedder port,
+// runs the hybrid search of that profile and reads the passage texts under
+// it too. The embedder is optional: a Searcher without one serves the
+// keyword search and refuses a retrieval with ErrEmbeddingMisconfigured.
+//
 // A reindex under the served profile queues every document of an
 // organization, or of one source, again. Retiring a profile is a separate,
 // deliberate operator step.

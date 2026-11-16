@@ -17,9 +17,16 @@
 // another dimension, or a passage longer than amoxtli stores uncut, is
 // refused, so amoxtli never truncates a vector nor cuts a passage. amoxtli
 // asks its model client for the vectors inside its write transaction, so
-// each pool has two amoxtli indexes: the write index has a client that
+// each pool has three amoxtli indexes: the write index has a client that
 // serves only the vectors bound to the write in flight and fails on any
-// other text, and the search index has none, so a search embeds no query.
+// other text; the search index has none, so a keyword search embeds no query
+// and runs the full-text ranking alone; and the hybrid index has a client
+// that serves only the vector the caller bound to its query. HybridSearch
+// runs both rankings on it, filtered alike and fused by amoxtli by
+// reciprocal rank, and flattens the passages of the documents it returns
+// with their fused scores, best first, cut to the limit: amoxtli scores a
+// document by its best passage, so the best passages always lie among the
+// documents it returns. The index never calls a model.
 //
 // A pool holds two connections at most, whatever the size of the
 // application pool, and none once its index has been idle for a minute, so a
@@ -70,7 +77,9 @@
 //
 // amoxtli creates its tables on the first call of an index value and
 // remembers a failure for good, so an index is published only after the
-// first calls of its write and search values succeeded. They hold an
+// first calls of its write, search and hybrid values succeeded; the first
+// call of the hybrid value is a delete that matches no row, since a search
+// would ask for the vector of its query. They hold an
 // advisory lock on the schema, because two of them can collide on CREATE
 // TABLE IF NOT EXISTS.
 //

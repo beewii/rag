@@ -21,14 +21,17 @@ type Searcher struct {
 	store    ServingStore
 	index    driven.Index
 	access   driven.Access
+	embedder driven.Embedder
 	profiles map[int]domain.Profile
 }
 
-func NewSearcher(store ServingStore, index driven.Index, access driven.Access, profiles []domain.Profile) (*Searcher, error) {
+// NewSearcher builds the read path. The embedder serves retrieval only, and
+// may be nil where nothing retrieves: the keyword search embeds nothing.
+func NewSearcher(store ServingStore, index driven.Index, access driven.Access, embedder driven.Embedder, profiles []domain.Profile) (*Searcher, error) {
 	if store == nil || index == nil || access == nil {
 		return nil, errors.New("searching needs a store, an index and an access service")
 	}
-	s := &Searcher{store: store, index: index, access: access, profiles: map[int]domain.Profile{}}
+	s := &Searcher{store: store, index: index, access: access, embedder: embedder, profiles: map[int]domain.Profile{}}
 	for _, profile := range profiles {
 		s.profiles[profile.Storage] = profile
 	}
@@ -63,6 +66,85 @@ func (s *Searcher) Search(ctx context.Context, scope domain.Scope, accountID, co
 		return nil, fmt.Errorf("%w: storage %d", ErrUnknownProfile, storage)
 	}
 	return s.index.Search(ctx, scope, profile, query, limit, documents)
+}
+
+// RetrievePassages returns the best passages of one collection the account
+// may read for a retrieval query, best first by fused score, each with its
+// text. It validates the query with the retrieval bounds and reads the
+// readable documents of the collection on every call: a collection the
+// account may not read is ErrUnknownCollection, never the rest of its
+// readable set, and a collection with no readable document returns nothing
+// without asking the embedding service or the index. It resolves the profile
+// the organization serves once, embeds the trimmed query with the model of
+// that profile, searches its index by both rankings among the readable
+// documents, and reads the passage texts under the same profile. A passage
+// no longer indexed between the search and the read is left out.
+func (s *Searcher) RetrievePassages(ctx context.Context, scope domain.Scope, accountID, collectionID, query string, limit int) ([]domain.RetrievedPassage, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	query, err := domain.ValidateRetrieval(query, limit)
+	if err != nil {
+		return nil, err
+	}
+	// The access port reads an empty collection as every readable one.
+	if collectionID == "" {
+		return nil, fmt.Errorf("%w: a retrieval names a collection", domain.ErrInvalidSearch)
+	}
+	documents, err := s.access.ReadableDocuments(ctx, scope, accountID, collectionID)
+	if err != nil {
+		return nil, err
+	}
+	if len(documents) == 0 {
+		return nil, nil
+	}
+	if err := domain.ValidateSearchDocuments(documents); err != nil {
+		return nil, err
+	}
+	if s.embedder == nil {
+		return nil, fmt.Errorf("%w: retrieval has no embedding service", domain.ErrEmbeddingMisconfigured)
+	}
+	storage, err := s.store.Serving(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	profile, ok := s.profiles[storage]
+	if !ok {
+		return nil, fmt.Errorf("%w: storage %d", ErrUnknownProfile, storage)
+	}
+	embedded, err := s.embedder.Embed(ctx, profile.Model, []string{query})
+	if err != nil {
+		return nil, err
+	}
+	if len(embedded.Vectors) != 1 || len(embedded.Vectors[0]) != profile.Model.Dimension {
+		return nil, fmt.Errorf("%w: the query vector does not match the model of the profile", domain.ErrEmbeddingMisconfigured)
+	}
+	found, err := s.index.HybridSearch(ctx, scope, profile, query, embedded.Vectors[0], limit, documents)
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	refs := make([]domain.PassageRef, len(found))
+	for i, passage := range found {
+		refs[i] = passage.PassageRef
+	}
+	texts, err := s.index.Passages(ctx, scope, profile, refs)
+	if err != nil {
+		return nil, err
+	}
+	byRef := make(map[domain.PassageRef]string, len(texts))
+	for _, text := range texts {
+		byRef[text.PassageRef] = text.Text
+	}
+	passages := make([]domain.RetrievedPassage, 0, len(found))
+	for _, passage := range found {
+		if text, ok := byRef[passage.PassageRef]; ok {
+			passages = append(passages, domain.RetrievedPassage{PassageText: domain.PassageText{PassageRef: passage.PassageRef, Text: text}, Score: passage.Score})
+		}
+	}
+	return passages, nil
 }
 
 // SearchAmong searches the profile the organization serves among documents

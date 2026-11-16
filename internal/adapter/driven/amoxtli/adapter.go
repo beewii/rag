@@ -59,9 +59,11 @@ type indexKey struct {
 type tenantIndex struct {
 	pool *pgxpool.Pool
 	// write embeds through the vectors bound to each write; search has no
-	// model client, so a search embeds no query.
+	// model client, so a keyword search embeds no query; hybrid serves the
+	// vector bound to its query, so a hybrid search calls no model either.
 	write  *postgres.Index
 	search *postgres.Index
+	hybrid *postgres.Index
 	// use is held shared by every operation and exclusively to retire, so a
 	// pool is closed only once nothing uses it.
 	use     sync.RWMutex
@@ -472,7 +474,7 @@ func (a *Adapter) publish(key indexKey, opening chan struct{}, opened *tenantInd
 // amoxtli create its tables, their vector column of the dimension of the
 // profile. amoxtli does that on the first call of each index value and
 // remembers a failure for the life of the value, so an index is published
-// only once both first calls succeeded. Two first calls on one schema can
+// only once the first call of each succeeded. Two first calls on one schema can
 // collide on CREATE TABLE IF NOT EXISTS, so they hold a lock on the schema,
 // shared by every process.
 func (a *Adapter) open(ctx context.Context, schema string, profile domain.Profile) (*tenantIndex, error) {
@@ -496,18 +498,24 @@ func (a *Adapter) open(ctx context.Context, schema string, profile domain.Profil
 		pool:   pool,
 		write:  postgres.NewIndex(pool, vectorClient{}, options...),
 		search: postgres.NewIndex(pool, nil, options...),
+		hybrid: postgres.NewIndex(pool, queryVectorClient{}, options...),
 		writes: make(chan struct{}, tenantPoolMaxConns),
 	}
 	err = a.withTransaction(ctx, func(tx pgx.Tx) error {
 		if err := lock(ctx, tx, schema); err != nil {
 			return err
 		}
-		// No organization is named "-", so neither call reads or deletes a
-		// passage, and neither embeds anything.
+		// No organization is named "-", so no call reads or deletes a
+		// passage, and none embeds anything: a search of the hybrid index
+		// would ask for the vector of its query.
 		if _, err := tenant.search.Search(ctx, "-", index.SearchOptions{MaxResults: 1, Collections: []model.CollectionID{"-"}}); err != nil {
 			return err
 		}
-		return tenant.write.DeleteBySource(ctx, &url.URL{Scheme: sourceScheme, Host: "-", Path: "/-"})
+		dummy := &url.URL{Scheme: sourceScheme, Host: "-", Path: "/-"}
+		if err := tenant.write.DeleteBySource(ctx, dummy); err != nil {
+			return err
+		}
+		return tenant.hybrid.DeleteBySource(ctx, dummy)
 	})
 	if err != nil {
 		// The schema can be dropped between the check above and the call.

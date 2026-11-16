@@ -43,7 +43,7 @@ func newSearch(cfg config.Config, pool *pgxpool.Pool) (*searchservice.Catalog, f
 	if err != nil {
 		return nil, nil, err
 	}
-	searcher, err := reindex.NewSearcher(persistence.NewReindexStore(pool), index, indexAccess, indexingdomain.Profiles())
+	searcher, err := reindex.NewSearcher(persistence.NewReindexStore(pool), index, indexAccess, nil, indexingdomain.Profiles())
 	if err != nil {
 		index.Close()
 		return nil, nil, err
