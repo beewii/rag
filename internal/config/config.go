@@ -68,6 +68,10 @@ type Config struct {
 	SessionTTL     time.Duration `env:"SESSION_TTL" envDefault:"336h"`
 	TenantCacheTTL time.Duration `env:"TENANT_CACHE_TTL" envDefault:"5s"`
 	DefaultLocale  string        `env:"DEFAULT_LOCALE" envDefault:"en"`
+	// ConsoleURL and ChatURL, when set, add Console and Chat to the
+	// application switcher of the shell.
+	ConsoleURL string `env:"CONSOLE_URL" envDefault:""`
+	ChatURL    string `env:"CHAT_URL" envDefault:""`
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -386,6 +390,8 @@ func (c Config) Validate() error {
 	} else if _, ok := locales.Lookup(c.DefaultLocale); !ok {
 		errs = append(errs, fmt.Errorf("default locale must be one of %v", locales.Supported()))
 	}
+	errs = append(errs, validateApplicationURL("console URL", c.ConsoleURL, c.Environment)...)
+	errs = append(errs, validateApplicationURL("chat URL", c.ChatURL, c.Environment)...)
 	// Zero disables the cache. The upper bound keeps a suspended tenant or a
 	// removed hostname from staying reachable for long after provisioning.
 	if c.TenantCacheTTL < 0 || c.TenantCacheTTL > time.Minute {
@@ -722,4 +728,28 @@ func validateCredentialPair(name, clientID, clientSecret string) []error {
 		return nil
 	}
 	return []error{fmt.Errorf("%s client ID and client secret must be configured together", name)}
+}
+
+// maxApplicationURLLength bounds an application link the shell renders.
+const maxApplicationURLLength = 2048
+
+// validateApplicationURL checks the link to another application of the
+// deployment: empty, or an absolute http or https URL without credentials,
+// query or fragment, and https in production.
+func validateApplicationURL(name, value string, environment Environment) []error {
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	switch {
+	case len(value) > maxApplicationURLLength:
+		return []error{fmt.Errorf("%s must be at most %d characters", name, maxApplicationURLLength)}
+	case err != nil || !parsed.IsAbs() || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https"):
+		return []error{fmt.Errorf("%s must be an absolute http or https URL", name)}
+	case parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(value, "#"):
+		return []error{fmt.Errorf("%s must not contain credentials, a query or a fragment", name)}
+	case environment == Production && parsed.Scheme != "https":
+		return []error{fmt.Errorf("production %s must use https", name)}
+	}
+	return nil
 }

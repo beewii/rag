@@ -132,12 +132,36 @@
 // bundle make assets builds into assets/js. Theme changes belong in
 // assets/css/globals.css and assets/css/beewii.css.
 //
-// Pages of one organization render inside components/appshell, from the
-// *Main component, so a full document and an HTMX fragment carry the same
-// shell. organizationShell fills it per request: the navigation lists only the
-// routes the viewer may open, with the permissions their wrappers check, and
-// the switcher lists the organizations the viewer can access. The organization
-// chooser, the tenant console, and the notices keep a centered layout.
+// Pages of one organization and the pages of the tenant console render inside
+// components/appshell, from the *Main component, so a full document and an
+// HTMX fragment carry the same shell. organizationShell fills it per request:
+// the navigation lists only the routes the viewer may open, with the
+// permissions their wrappers check, and marks those the control plane owns;
+// tenantShell keeps on the tenant console the navigation of the
+// organization the viewer works in, the last one opened (the organization
+// cookie, resolved again through the membership lookup) or the first one
+// accessible, so moving to the console changes no link; without a
+// membership it is the tenant group alone. The switcher lists RAG, Chat
+// and Console when Options.ChatURL and Options.ConsoleURL name them, the
+// others opening in a new tab, then the organizations the viewer can access;
+// the account menu holds the theme and language switches, the organizations,
+// the tenant console when ConsoleURL is set, and the sign-out. Sign-in and the
+// tenant and organization choosers keep a centered layout, with the same
+// switches under it; the notices keep theirs.
+//
+// The home of an organization (organizationMain) reads the screens the viewer
+// may open, each with the permission of its own route: sources, indexing
+// progress and collections for a manager, with the points that need an
+// action, or the search and the readable collections for a reader. A part
+// that fails to read is logged and left out, so the page never fails as a
+// whole. A page whose writes the control plane owns shows a managed notice
+// that links to Console instead of its forms.
+//
+// The color theme follows the operating system unless the browser chose one:
+// POST /theme, open on every host without a session, stores light or dark in
+// the theme cookie (__Host-theme outside development), clears it for system,
+// and returns to a local path from return_to; withTheme passes the choice to
+// the layout, which renders data-theme on the html element.
 //
 // The localize middleware sits in the common chain and resolves each request
 // language once: the locale cookie written by POST /locale, then

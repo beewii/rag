@@ -446,8 +446,9 @@ Tenant routes:
 | `POST /sign-in/{provider}` | create a hostname-bound sign-in start |
 | `GET /auth/complete` | consume a one-minute browser-bound handoff |
 | `POST /sign-out` | delete the tenant session and optionally end the provider session |
+| `POST /theme` | store the light or dark theme of the browser, or clear it for the system setting |
 | `GET /organizations` | choose from active accessible organizations |
-| `GET /o/{organizationSlug}/` | authenticated organization landing page |
+| `GET /o/{organizationSlug}/` | organization home: overview for a manager, search and readable collections for a reader |
 | `GET` and `POST /o/{organizationSlug}/members` | organization member list and changes, for `org:owner` and `org:admin` |
 | `GET` and `POST /o/{organizationSlug}/teams`, `/teams/{teamSlug}`, plus `POST .../status`, `.../delete`, `.../members` and `.../members/{userID}/delete` | flat teams of organization members, for `org:owner` and `org:admin` |
 | `GET` and `POST /o/{organizationSlug}/sources`, `GET .../sources/new`, `GET` and `POST .../sources/{sourceID}`, plus `POST .../credential`, `.../test`, `.../status`, and `GET` and `POST .../delete` | sources of the organization: declare, test, edit, replace the credential, disable, remove, for `org:owner` and `org:admin` |
@@ -531,14 +532,21 @@ configuration, never raw `Host`.
 The interface follows the Apps BeeWii v2 design system: the theme in
 `assets/css/beewii.css` comes from the same lineage as the one of beewii/console,
 with self-hosted fonts and their SIL Open Font License texts in
-`assets/fonts/`, and its light or dark roles follow
-the operating system setting. Organization pages render inside the application
-shell of the MVP design canvas (`components/appshell`): a side navigation with
-the organization switcher, the navigation groups the viewer may open, and the
-account menu, and a top bar with the breadcrumb and the language selector. The
-organization chooser, the tenant console, and the notices keep a centered
-layout. Without JavaScript, a fallback navigation keeps every navigation
-destination, the organization chooser, and the sign-out reachable. The content security policy refuses inline style
+`assets/fonts/`, and its light or dark roles follow the operating system
+setting unless the viewer chooses a theme (`POST /theme`, kept in a cookie and
+rendered as `data-theme`). Organization pages and the tenant console render
+inside the application shell shared with Console and Chat
+(`components/appshell`): the application switcher at the top of the side
+navigation (RAG, then Chat and Console when `RAG_CHAT_URL` and
+`RAG_CONSOLE_URL` name them, then the organizations), the navigation groups
+the viewer may open with a lock on what the control plane owns, the account
+menu at the bottom (appearance, language, organizations, tenant console,
+sign-out), and a top bar with the breadcrumb and the search. The organization
+home shows a manager the figures of its sources, indexing and collections with
+what needs an action, and a reader the search and the readable collections.
+Sign-in and the tenant and organization choosers keep a centered layout.
+Without JavaScript, a fallback navigation keeps every navigation destination,
+the organization chooser, the switches, and the sign-out reachable. The content security policy refuses inline style
 attributes, so the theme supplies the widths the sidebar primitive would set
 in one.
 
@@ -725,6 +733,8 @@ Important variables:
 | `RAG_SESSION_TTL` | `336h` |
 | `RAG_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
 | `RAG_DEFAULT_LOCALE` | `en`; must name a catalog in `internal/i18n/locales` |
+| `RAG_CONSOLE_URL` | empty (Console absent from the application switcher); absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
+| `RAG_CHAT_URL` | empty (Chat absent from the application switcher); same rules as `RAG_CONSOLE_URL` |
 | `RAG_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `RAG_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
 | `RAG_AUTH_REQUEST_TTL` | `10m` |

@@ -33,6 +33,8 @@ var authEnvironmentKeys = []string{
 	"API_RATE_LIMIT_PER_MEMBER",
 	"API_RATE_LIMIT_WINDOW",
 	"API_MAX_BODY_BYTES",
+	"CONSOLE_URL",
+	"CHAT_URL",
 }
 
 func TestWebhookConfigurationBounds(t *testing.T) {
@@ -294,6 +296,12 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "provisioning rate invalid window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "oops"}},
 		{name: "trusted proxy hostname", values: map[string]string{"TRUSTED_PROXIES": "proxy.internal"}},
 		{name: "trusted proxy prefix", values: map[string]string{"TRUSTED_PROXIES": "10.0.0.0/33"}},
+		{name: "console URL relative", values: map[string]string{"CONSOLE_URL": "/console"}},
+		{name: "console URL scheme", values: map[string]string{"CONSOLE_URL": "ftp://console.example.com"}},
+		{name: "console URL credentials", values: map[string]string{"CONSOLE_URL": "https://user:pass@console.example.com"}},
+		{name: "console URL query", values: map[string]string{"CONSOLE_URL": "https://console.example.com/?tenant=a"}},
+		{name: "chat URL fragment", values: map[string]string{"CHAT_URL": "https://chat.example.com/#top"}},
+		{name: "chat URL too long", values: map[string]string{"CHAT_URL": "https://chat.example.com/" + strings.Repeat("a", 2048)}},
 	}
 
 	for _, tt := range tests {
@@ -324,6 +332,8 @@ func TestLoadRejectsInsecureProductionTransport(t *testing.T) {
 		{name: "SMTP authentication without STARTTLS", values: map[string]string{
 			"SMTP_USERNAME": "mailer", "SMTP_PASSWORD": "secret", "SMTP_STARTTLS": "false",
 		}},
+		{name: "HTTP console URL", values: map[string]string{"CONSOLE_URL": "http://console.example.com"}},
+		{name: "HTTP chat URL", values: map[string]string{"CHAT_URL": "http://chat.example.com"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -953,5 +963,25 @@ func TestAPISettings(t *testing.T) {
 				t.Fatalf("Load() error = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestApplicationURLs(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.ConsoleURL != "" || cfg.ChatURL != "" {
+		t.Fatalf("application URLs = %q, %q, want empty by default", cfg.ConsoleURL, cfg.ChatURL)
+	}
+	t.Setenv(Prefix+"CONSOLE_URL", "https://console.example.com/workspace")
+	t.Setenv(Prefix+"CHAT_URL", "http://chat.localhost:8081")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.ConsoleURL != "https://console.example.com/workspace" || cfg.ChatURL != "http://chat.localhost:8081" {
+		t.Fatalf("application URLs = %q, %q", cfg.ConsoleURL, cfg.ChatURL)
 	}
 }

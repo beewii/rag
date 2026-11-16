@@ -1,0 +1,47 @@
+package preferences
+
+import "github.com/axadrn/shadcn-templ/v2/components/icon"
+
+// Theme renders the light, dark and system options, each with its glyph.
+templ Theme(s Switch) {
+	@segmented(s) {
+		for _, option := range s.Options {
+			<button type="submit" name={ s.Name } value={ option.Value } aria-pressed={ pressed(option.Current) } title={ option.Label } class={ optionClass, "px-2", templ.KV("bg-raised text-foreground shadow-sm", option.Current) }>
+				switch option.Value {
+					case "light":
+						@icon.Sun(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+					case "dark":
+						@icon.Moon(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+					default:
+						@icon.Monitor(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				}
+				<span>{ option.Label }</span>
+			</button>
+		}
+	}
+}
+
+// Locale renders one option per supported language, labeled with its tag
+// and named in its own language.
+templ Locale(s Switch) {
+	@segmented(s) {
+		for _, option := range s.Options {
+			<button type="submit" name={ s.Name } value={ option.Value } lang={ option.Value } aria-pressed={ pressed(option.Current) } title={ option.Label } class={ optionClass, "uppercase", templ.KV("bg-raised text-foreground shadow-sm", option.Current) }>
+				<span aria-hidden="true">{ option.Short }</span>
+				<span class="sr-only">{ option.Label }</span>
+			</button>
+		}
+	}
+}
+
+const optionClass = "inline-flex h-[26px] flex-1 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+
+templ segmented(s Switch) {
+	<form method="post" action={ templ.SafeURL(s.Action) } hx-boost="false" class="grid gap-1.5">
+		<span id={ s.ID + "-label" } class="px-0.5 text-xs text-muted-foreground">{ s.Label }</span>
+		<input type="hidden" name="return_to" value={ s.ReturnTo }/>
+		<span role="group" aria-labelledby={ s.ID + "-label" } class="flex gap-0.5 rounded-lg bg-secondary p-[3px]">
+			{ children... }
+		</span>
+	</form>
+}

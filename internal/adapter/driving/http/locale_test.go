@@ -49,12 +49,12 @@ func TestPagesRenderInTheNegotiatedLanguage(t *testing.T) {
 		cookie               *http.Cookie
 		lang, heading        string
 	}{
-		{name: "default", lang: "en", heading: "Set up your application"},
-		{name: "french header", acceptLanguage: "fr-CA,fr;q=0.9", lang: "fr", heading: "Configurer votre application"},
-		{name: "spanish header", acceptLanguage: "es-419", lang: "es", heading: "Configurar su aplicación"},
-		{name: "unsupported header", acceptLanguage: "de", lang: "en", heading: "Set up your application"},
-		{name: "cookie wins", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "es"}, lang: "es", heading: "Configurar su aplicación"},
-		{name: "invalid cookie ignored", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "de"}, lang: "fr", heading: "Configurer votre application"},
+		{name: "default", lang: "en", heading: "You are working in Main"},
+		{name: "french header", acceptLanguage: "fr-CA,fr;q=0.9", lang: "fr", heading: "Vous travaillez dans Main"},
+		{name: "spanish header", acceptLanguage: "es-419", lang: "es", heading: "Está trabajando en Main"},
+		{name: "unsupported header", acceptLanguage: "de", lang: "en", heading: "You are working in Main"},
+		{name: "cookie wins", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "es"}, lang: "es", heading: "Está trabajando en Main"},
+		{name: "invalid cookie ignored", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "de"}, lang: "fr", heading: "Vous travaillez dans Main"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cookies := []*http.Cookie{session}
@@ -98,7 +98,7 @@ func TestSignInAndErrorPagesAreLocalized(t *testing.T) {
 	handler := newTestHandler(auth, tenancy, true)
 	signIn := localizedRequest(t, handler, "http://demo.localhost/sign-in", "es", false)
 	body := signIn.Body.String()
-	for _, want := range []string{"Iniciar sesión", "Continuar con Example", `name="locale"`, `value="fr" lang="fr">Français`, `value="/sign-in"`} {
+	for _, want := range []string{"Iniciar sesión", "Continuar con Example", `name="locale"`, `value="fr" lang="fr"`, `<span class="sr-only">Français</span>`, `value="/sign-in"`, `action="/theme"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("sign-in missing %q: %s", want, body)
 		}
@@ -225,10 +225,11 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 			}
 		}
 	}
-	// locale. keys belong to the selector and email. keys to the SMTP adapter.
+	// locale. keys belong to the selector, theme. keys to the theme switch,
+	// and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason.", "indexing.reason.", "indexing.retry.", "indexing.reindex."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "theme.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason.", "indexing.reason.", "indexing.retry.", "indexing.reindex."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {

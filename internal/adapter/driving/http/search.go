@@ -44,6 +44,13 @@ func searchFormFrom(query url.Values) searchForm {
 // introduction rather than every readable document.
 func (f searchForm) empty() bool { return f == searchForm{} }
 
+// filtered reports a form that narrows the search by a filter, which keeps
+// the filters open.
+func (f searchForm) filtered() bool {
+	f.Keywords = ""
+	return !f.empty()
+}
+
 // request builds the search the form asks for. Dates are whole days in UTC:
 // the start of the first, the last instant of the last. A date that does not
 // parse makes the request invalid; the core validates every other field.

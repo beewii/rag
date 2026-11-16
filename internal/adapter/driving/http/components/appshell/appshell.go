@@ -12,7 +12,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/axadrn/shadcn-templ/v2/components/icon"
-	"github.com/beewii/rag/internal/adapter/driving/http/components/localeswitch"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/preferences"
 )
 
 // Props is everything one page of the shell renders. Every string is already
@@ -27,25 +27,51 @@ type Props struct {
 	Switcher  Switcher
 	Groups    []Group
 	Crumbs    []Crumb
-	Account   Account
-	Locale    localeswitch.Props
-	Labels    Labels
+	// SearchHref, when set, adds the search button to the top bar.
+	SearchHref string
+	Account    Account
+	Theme      preferences.Switch
+	Locale     preferences.Switch
+	Labels     Labels
 }
 
-// Switcher lists the organizations the viewer can open.
+// Switcher is the head of the sidebar: the other applications of the
+// deployment, then the organizations the viewer can open. Current is the
+// scope under the product name, an organization or the tenant.
 type Switcher struct {
 	Current       string
+	Apps          []App
 	Organizations []Organization
 	AllHref       string
 }
 
-type Organization struct {
+// App is one application of the deployment. Only the current one has no
+// link: the others open in a new tab.
+type App struct {
+	Kind    AppKind
 	Name    string
 	Href    string
 	Current bool
 }
 
-// Group is one navigation group. A group without items is not rendered.
+// AppKind picks the tile of an application.
+type AppKind string
+
+const (
+	AppRAG     AppKind = "rag"
+	AppChat    AppKind = "chat"
+	AppConsole AppKind = "console"
+)
+
+type Organization struct {
+	Name    string
+	Role    string
+	Href    string
+	Current bool
+}
+
+// Group is one navigation group. A group without items is not rendered, and
+// a group without a label renders none.
 type Group struct {
 	Label string
 	Items []Item
@@ -56,6 +82,8 @@ type Item struct {
 	Label   string
 	Icon    func(...icon.Props) templ.Component
 	Current bool
+	// Managed marks a destination the control plane owns, read-only here.
+	Managed bool
 }
 
 // Crumb is one breadcrumb step. The last one is the current page.
@@ -64,20 +92,30 @@ type Crumb struct {
 	Href  string
 }
 
+// Account is the person signed in, with the destinations of the account
+// menu. An empty ConsoleHref leaves the tenant console out.
 type Account struct {
-	Name  string
-	Email string
+	Name              string
+	Email             string
+	OrganizationsHref string
+	ConsoleHref       string
 }
 
 // Labels are the accessible names and fixed copy of the shell.
 type Labels struct {
 	Navigation          string
 	Switcher            string
+	Applications        string
+	NewTab              string
 	SwitcherHeading     string
 	AllOrganizations    string
 	CurrentOrganization string
 	Account             string
+	Organizations       string
+	TenantConsole       string
 	SignOut             string
+	Managed             string
+	Search              string
 	ToggleSidebar       string
 	Breadcrumb          string
 	Fallback            string
@@ -109,6 +147,24 @@ func Tint(name string) string {
 	sum := fnv.New32a()
 	_, _ = sum.Write([]byte(name))
 	return tints[sum.Sum32()%uint32(len(tints))]
+}
+
+// otherApps reports whether the switcher lists an application besides the
+// current one: without one, it shows the organizations only.
+func otherApps(apps []App) bool {
+	for _, app := range apps {
+		if !app.Current {
+			return true
+		}
+	}
+	return false
+}
+
+// fallbackSwitch gives the switch of the fallback navigation its own ID, so
+// its label stays unique beside the one of the account menu.
+func fallbackSwitch(s preferences.Switch) preferences.Switch {
+	s.ID += "-fallback"
+	return s
 }
 
 // The sidebar primitive gives its mobile sheet an English title and

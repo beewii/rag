@@ -82,7 +82,8 @@ func TestOrganizationPagesRenderTheShellInDocumentAndFragment(t *testing.T) {
 }
 
 func TestShellNavigationFollowsThePermissionsOfItsRoutes(t *testing.T) {
-	members, teams, console := "/o/main/members", "/o/main/teams", []string{"/admin", "/admin/accounts", "/admin/audit"}
+	home, members, teams := "/o/main/", "/o/main/members", "/o/main/teams"
+	console := []string{home, "/admin", "/admin/accounts", "/admin/audit"}
 	for _, test := range []struct {
 		name       string
 		role       tenantdomain.OrganizationRole
@@ -90,10 +91,10 @@ func TestShellNavigationFollowsThePermissionsOfItsRoutes(t *testing.T) {
 		teams      bool
 		want       []string
 	}{
-		{name: "organization member", role: tenantdomain.OrganizationRoleMember, teams: true},
-		{name: "organization admin", role: tenantdomain.OrganizationRoleAdmin, teams: true, want: []string{members, teams}},
-		{name: "organization owner", role: tenantdomain.OrganizationRoleOwner, teams: true, want: []string{members, teams}},
-		{name: "without the team console", role: tenantdomain.OrganizationRoleAdmin, want: []string{members}},
+		{name: "organization member", role: tenantdomain.OrganizationRoleMember, teams: true, want: []string{home}},
+		{name: "organization admin", role: tenantdomain.OrganizationRoleAdmin, teams: true, want: []string{home, members, teams}},
+		{name: "organization owner", role: tenantdomain.OrganizationRoleOwner, teams: true, want: []string{home, members, teams}},
+		{name: "without the team console", role: tenantdomain.OrganizationRoleAdmin, want: []string{home, members}},
 		{name: "tenant owner", role: tenantdomain.OrganizationRoleMember, tenantRole: "owner", teams: true, want: console},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -149,19 +150,84 @@ func TestShellSurvivesAnOrganizationListFailure(t *testing.T) {
 	}
 }
 
-func TestPagesWithoutAnOrganizationKeepTheCenteredLayout(t *testing.T) {
+func TestTheOrganizationChooserKeepsTheCenteredLayout(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	tenancy.organizations = []tenantdomain.Organization{{Slug: "main", Name: "Main"}, {Slug: "legal", Name: "Halden Legal"}}
+	rec := shellRequest(t, newTestHandler(auth, tenancy, true), "/organizations", false)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || strings.Contains(body, `data-slot="sidebar-wrapper"`) || strings.Count(body, "<main") != 1 || !strings.Contains(body, `href="/o/legal/"`) {
+		t.Fatalf("status=%d renders a shell or misses an organization", rec.Code)
+	}
+}
+
+// The tenant console supervises the tenant without opening an organization,
+// yet keeps the navigation of the organization the viewer works in, so the
+// sidebar is the same as on its pages.
+func TestTenantConsolePagesKeepTheNavigationOfTheWorkingOrganization(t *testing.T) {
+	auth, tenancy, teams := teamFixtures(tenantdomain.OrganizationRoleAdmin)
+	auth.identity.TenantRole = "owner"
+	tenancy.organizations = []tenantdomain.Organization{tenancy.resolveOrganization}
+	handler := newTeamTestHandler(auth, tenancy, teams, nil)
+	want := strings.Join(navigationHrefs(shellRequest(t, handler, "/o/main/members", false).Body.String()), " ")
+	if !strings.Contains(want, "/o/main/members") || !strings.Contains(want, "/admin/audit") {
+		t.Fatalf("organization navigation=%s", want)
+	}
+	for path, current := range map[string]string{"/admin": "/admin", "/admin/accounts": "/admin/accounts", "/admin/audit": "/admin/audit", "/admin/organizations/main/members": "/admin"} {
+		for _, htmx := range []bool{false, true} {
+			rec := shellRequest(t, handler, path, htmx)
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || !strings.Contains(body, `data-slot="sidebar-wrapper"`) || strings.Count(body, "<main") != 1 {
+				t.Fatalf("GET %s htmx=%t status=%d renders no shell", path, htmx, rec.Code)
+			}
+			if got := strings.Join(navigationHrefs(body), " "); got != want {
+				t.Errorf("GET %s navigation=%s, want %s", path, got, want)
+			}
+			if !regexp.MustCompile(`href="` + regexp.QuoteMeta(current) + `"[^>]*aria-current="page"`).MatchString(body) {
+				t.Errorf("GET %s does not mark %s as the current page", path, current)
+			}
+		}
+	}
+}
+
+func TestTheWorkingOrganizationIsTheLastOneOpened(t *testing.T) {
+	auth, tenancy, teams := teamFixtures(tenantdomain.OrganizationRoleAdmin)
+	auth.identity.TenantRole = "owner"
+	tenancy.organizations = []tenantdomain.Organization{{Slug: "legal", Name: "Halden Legal"}, tenancy.resolveOrganization}
+	handler := newTeamTestHandler(auth, tenancy, teams, nil)
+	rec := shellRequest(t, handler, "/o/main/teams", false)
+	var remembered *http.Cookie
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == developmentOrganizationCookieName {
+			remembered = cookie
+		}
+	}
+	if remembered == nil || remembered.Value != "main" || !remembered.HttpOnly {
+		t.Fatalf("organization not remembered: %v", rec.Result().Cookies())
+	}
+	again := shellRequest(t, handler, "/o/main/teams", false, remembered)
+	for _, cookie := range again.Result().Cookies() {
+		if cookie.Name == developmentOrganizationCookieName {
+			t.Fatal("an unchanged organization is written again")
+		}
+	}
+	if body := shellRequest(t, handler, "/admin", false, remembered).Body.String(); !strings.Contains(body, `href="/o/main/teams"`) {
+		t.Fatal("the tenant console lost the navigation of the last organization")
+	}
+	// A name the viewer cannot open falls back to the first accessible
+	// organization, here one the fake does not resolve either.
+	stale := &http.Cookie{Name: developmentOrganizationCookieName, Value: "elsewhere"}
+	if body := shellRequest(t, handler, "/admin", false, stale).Body.String(); strings.Contains(body, `href="/o/main/teams"`) || !strings.Contains(body, `href="/admin/audit"`) {
+		t.Fatal("an inaccessible organization opened its navigation")
+	}
+}
+
+func TestTenantConsoleWithoutAMembershipKeepsTheTenantNavigation(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	auth.identity.TenantRole = "owner"
-	tenancy.organizations = []tenantdomain.Organization{{Slug: "main", Name: "Main"}, {Slug: "legal", Name: "Halden Legal"}}
-	handler := newTestHandler(auth, tenancy, true)
-	for _, path := range []string{"/organizations", "/admin", "/admin/accounts", "/admin/audit", "/admin/organizations/main/members"} {
-		rec := shellRequest(t, handler, path, false)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET %s status=%d", path, rec.Code)
-		}
-		if body := rec.Body.String(); strings.Contains(body, `data-slot="sidebar-wrapper"`) || strings.Count(body, "<main") != 1 {
-			t.Errorf("GET %s renders the organization shell", path)
-		}
+	tenancy.organizations = nil
+	tenancy.resolveOrganization = tenantdomain.Organization{}
+	body := shellRequest(t, newTestHandler(auth, tenancy, true), "/admin", false).Body.String()
+	if got := strings.Join(navigationHrefs(body), " "); got != "/ /admin /admin/accounts /admin/audit" {
+		t.Fatalf("navigation=%s", got)
 	}
 }
 

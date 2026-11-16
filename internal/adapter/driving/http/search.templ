@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	searchdomain "github.com/beewii/rag/internal/core/search/domain"
 )
@@ -15,122 +16,117 @@ templ searchPage(state searchState) {
 templ searchMain(state searchState) {
 	<title>{ t(ctx, "search.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "search.title") }</h1>
-		<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "search.intro") }</p>
+		@pageHeader(t(ctx, "search.title"), t(ctx, "search.intro"))
 		<form
 			method="get"
 			action={ templ.SafeURL(state.Path()) }
 			hx-boost="false"
 			role="search"
 			aria-label={ t(ctx, "search.form") }
-			class="mt-6 grid max-w-4xl gap-4"
+			class="grid max-w-4xl gap-3"
 			if state.Error != "" {
 				aria-describedby={ searchErrorID }
 			}
 		>
-			<label class="grid gap-1 text-sm font-medium">
-				{ t(ctx, "search.field.keywords") }
-				<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="search" name="q" value={ state.Form.Keywords } maxlength="200" autocomplete="off"/>
-				<span class="text-xs font-normal text-muted-foreground">{ t(ctx, "search.hint.keywords") }</span>
-			</label>
-			<fieldset class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-				<legend class="mb-2 text-sm font-medium">{ t(ctx, "search.filters") }</legend>
-				<label class="grid gap-1 text-sm">
-					{ t(ctx, "search.field.contains") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="text" name="contains" value={ state.Form.Contains } maxlength="200" autocomplete="off"/>
-				</label>
-				<label class="grid gap-1 text-sm">
-					{ t(ctx, "search.field.type") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="text" name="type" value={ state.Form.ContentType } maxlength="255" autocomplete="off" placeholder={ t(ctx, "search.placeholder.type") }/>
-				</label>
-				<label class="grid gap-1 text-sm">
-					{ t(ctx, "search.field.source") }
-					<select class="rounded-md border border-input bg-background px-3 py-2 text-sm" name="source">
-						<option value="" selected?={ state.Form.Source == "" }>{ t(ctx, "search.any_source") }</option>
-						for _, source := range state.Choices.Sources {
-							<option value={ source.ID } selected?={ state.Form.Source == source.ID }>{ source.Name }</option>
-						}
-					</select>
-				</label>
-				<label class="grid gap-1 text-sm">
-					{ t(ctx, "search.field.collection") }
-					<select class="rounded-md border border-input bg-background px-3 py-2 text-sm" name="collection">
-						<option value="" selected?={ state.Form.Collection == "" }>{ t(ctx, "search.any_collection") }</option>
-						for _, collection := range state.Choices.Collections {
-							<option value={ collection.ID } selected?={ state.Form.Collection == collection.ID }>{ collection.Name }</option>
-						}
-					</select>
-				</label>
-				<label class="grid gap-1 text-sm">
-					{ t(ctx, "search.field.from") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="date" name="from" value={ state.Form.From }/>
-				</label>
-				<label class="grid gap-1 text-sm">
-					{ t(ctx, "search.field.to") }
-					<input class="rounded-md border border-input bg-background px-3 py-2 text-sm" type="date" name="to" value={ state.Form.To }/>
-				</label>
-			</fieldset>
-			<div>
-				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "search.submit") } }
-			</div>
-		</form>
-		if state.Error != "" {
-			@sourceAlert(state.Error, searchErrorID)
-		} else if !state.Searched {
-			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "search.empty") }</p>
-		} else if len(state.Page.Results) == 0 {
-			<p class="mt-8 border border-border bg-card px-4 py-6 text-sm text-muted-foreground" role="status">{ t(ctx, "search.no_result") }</p>
-		} else {
-			<section class="mt-8" aria-labelledby="search-results-heading">
-				<h2 id="search-results-heading" class="text-lg font-semibold">{ t(ctx, "search.results") }</h2>
-				if state.Limited {
-					@syncNotice("search.limited")
+			<label for="search-keywords" class="sr-only">{ t(ctx, "search.field.keywords") }</label>
+			<div class="flex h-12 items-center gap-2 rounded-2xl border border-input bg-background pr-1.5 pl-4 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring-soft">
+				@icon.Search(icon.Props{Size: 18, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<input id="search-keywords" class="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground" type="search" name="q" value={ state.Form.Keywords } maxlength="200" autocomplete="off" aria-describedby="search-keywords-hint" placeholder={ t(ctx, "home.search.placeholder") }/>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+					{ t(ctx, "search.submit") }
 				}
-				<ol class="mt-4 grid gap-3">
-					for _, result := range state.Page.Results {
-						@searchResult(result)
+			</div>
+			<p id="search-keywords-hint" class="text-xs text-muted-foreground">{ t(ctx, "search.hint.keywords") }</p>
+			<details class="bw-panel group" open?={ state.Form.filtered() }>
+				<summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+					@icon.ListFilter(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ t(ctx, "search.filters") }
+					@icon.ChevronDown(icon.Props{Size: 16, Class: "ml-auto text-muted-foreground transition-transform group-open:rotate-180", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				</summary>
+				<fieldset class="grid gap-3 border-t border-border px-4 pt-3 pb-4 sm:grid-cols-2 lg:grid-cols-3">
+					<legend class="sr-only">{ t(ctx, "search.filters") }</legend>
+					<label class="grid gap-1.5 text-sm font-medium">
+						{ t(ctx, "search.field.contains") }
+						<input class="bw-input" type="text" name="contains" value={ state.Form.Contains } maxlength="200" autocomplete="off"/>
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						{ t(ctx, "search.field.type") }
+						<input class="bw-input" type="text" name="type" value={ state.Form.ContentType } maxlength="255" autocomplete="off" placeholder={ t(ctx, "search.placeholder.type") }/>
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						{ t(ctx, "search.field.source") }
+						<select class="bw-input" name="source">
+							<option value="" selected?={ state.Form.Source == "" }>{ t(ctx, "search.any_source") }</option>
+							for _, source := range state.Choices.Sources {
+								<option value={ source.ID } selected?={ state.Form.Source == source.ID }>{ source.Name }</option>
+							}
+						</select>
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						{ t(ctx, "search.field.collection") }
+						<select class="bw-input" name="collection">
+							<option value="" selected?={ state.Form.Collection == "" }>{ t(ctx, "search.any_collection") }</option>
+							for _, collection := range state.Choices.Collections {
+								<option value={ collection.ID } selected?={ state.Form.Collection == collection.ID }>{ collection.Name }</option>
+							}
+						</select>
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						{ t(ctx, "search.field.from") }
+						<input class="bw-input" type="date" name="from" value={ state.Form.From }/>
+					</label>
+					<label class="grid gap-1.5 text-sm font-medium">
+						{ t(ctx, "search.field.to") }
+						<input class="bw-input" type="date" name="to" value={ state.Form.To }/>
+					</label>
+				</fieldset>
+			</details>
+		</form>
+		<div class="mt-6 max-w-4xl">
+			if state.Error != "" {
+				@sourceAlert(state.Error, searchErrorID)
+			} else if !state.Searched {
+				@emptyState(icon.Search, t(ctx, "search.empty"))
+			} else if len(state.Page.Results) == 0 {
+				<p class="rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground" role="status">{ t(ctx, "search.no_result") }</p>
+			} else {
+				<section aria-labelledby="search-results-heading">
+					<h2 id="search-results-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "search.results") }</h2>
+					if state.Limited {
+						@syncNotice("search.limited")
 					}
-				</ol>
-			</section>
-		}
-		if !state.Keyword && state.Error == "" {
-			@syncPager(state.Paged, state.Path()+state.Form.query(""), state.Path()+state.Form.query(state.Page.Next), state.Page.Next != "")
-		}
+					<ol class="mt-3 grid gap-3">
+						for _, result := range state.Page.Results {
+							@searchResult(result)
+						}
+					</ol>
+				</section>
+			}
+			if !state.Keyword && state.Error == "" {
+				@syncPager(state.Paged, state.Path()+state.Form.query(""), state.Path()+state.Form.query(state.Page.Next), state.Page.Next != "")
+			}
+		</div>
 	}
 }
 
 // searchResult shows the metadata of a document and its snippets. It links
 // nowhere: RAG serves no document, and no source has an address to open.
 templ searchResult(result searchdomain.Result) {
-	<li class="border border-border bg-card px-4 py-3">
-		<p class="break-words font-medium">{ result.Name }</p>
-		<p class="mt-1 break-all font-mono text-xs text-muted-foreground">{ result.Path }</p>
-		<dl class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-			<div class="flex gap-1">
-				<dt>{ t(ctx, "search.result.source") }</dt>
-				<dd class="break-words">{ result.SourceName }</dd>
+	<li class="bw-panel grid gap-3 px-4 py-3.5">
+		<div class="flex items-start gap-3">
+			@iconTile("bg-tint-slate-soft text-tint-slate-strong", "size-8 rounded-lg", 16, icon.FileText)
+			<div class="grid min-w-0 gap-0.5">
+				<p class="text-[15px] leading-[22px] font-semibold break-words">{ result.Name }</p>
+				<p class="font-mono text-xs break-all text-muted-foreground">{ result.Path }</p>
 			</div>
-			if len(result.Collections) > 0 {
-				<div class="flex gap-1">
-					<dt>{ t(ctx, "search.result.collections") }</dt>
-					<dd class="break-words">
-						for i, collection := range result.Collections {
-							if i > 0 {
-								{ ", " }
-							}
-							{ collection.Name }
-						}
-					</dd>
-				</div>
-			}
-		</dl>
+		</div>
 		if len(result.Snippets) > 0 {
-			<ul class="mt-3 grid gap-2" aria-label={ t(ctx, "search.result.snippets") }>
+			<ul class="grid gap-2" aria-label={ t(ctx, "search.result.snippets") }>
 				for _, snippet := range result.Snippets {
-					<li class="whitespace-pre-line break-words text-sm leading-6">
+					<li class="border-l-2 border-border-strong pl-3 text-sm leading-[22px] whitespace-pre-line break-words">
 						for _, part := range snippetParts(snippet) {
 							if part.Match {
-								<mark class="font-bold">{ part.Text }</mark>
+								<mark class="rounded-[3px] bg-highlight px-0.5 font-medium text-highlight-foreground">{ part.Text }</mark>
 							} else {
 								{ part.Text }
 							}
@@ -139,5 +135,20 @@ templ searchResult(result searchdomain.Result) {
 				}
 			</ul>
 		}
+		<dl class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted-foreground">
+			<div class="flex items-center gap-1.5">
+				<dt class="sr-only">{ t(ctx, "search.result.source") }</dt>
+				@icon.Database(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<dd class="break-words">{ result.SourceName }</dd>
+			</div>
+			if len(result.Collections) > 0 {
+				<div class="flex flex-wrap items-center gap-1.5">
+					<dt class="sr-only">{ t(ctx, "search.result.collections") }</dt>
+					for _, collection := range result.Collections {
+						<dd class="bw-badge bw-veil-neutral">{ collection.Name }</dd>
+					}
+				</div>
+			}
+		</dl>
 	</li>
 }

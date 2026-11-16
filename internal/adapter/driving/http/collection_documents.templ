@@ -4,6 +4,7 @@ import (
 	"github.com/axadrn/shadcn-templ/v2/components/alert"
 	"github.com/axadrn/shadcn-templ/v2/components/badge"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
 	"github.com/axadrn/shadcn-templ/v2/components/table"
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	collectiondomain "github.com/beewii/rag/internal/core/collections/domain"
@@ -18,14 +19,13 @@ templ collectionDocumentsPage(state collectionDocumentsState) {
 templ collectionDocumentsMain(state collectionDocumentsState) {
 	<title>{ t(ctx, "collections.documents.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionPath(state.Organization, state.Collection.ID)) }>{ state.Collection.Name }</a></p>
-		<div class="mt-4 flex flex-wrap items-end justify-between gap-4">
-			<div>
-				<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.documents.title") }</h1>
-				<p class="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.documents.intro") }</p>
-			</div>
-			@button.Button(button.Props{Href: collectionCandidatesPath(state.Organization, state.Collection.ID), Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) { { t(ctx, "collections.documents.add") } }
-		</div>
+		@collectionHeader(state.Organization, state.Collection, collectionTabDocuments) {
+			@button.Button(button.Props{Href: collectionCandidatesPath(state.Organization, state.Collection.ID), Attributes: templ.Attributes{"role": "link"}}) {
+				@icon.Plus(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				{ t(ctx, "collections.documents.add") }
+			}
+		}
+		<p class="mb-4 text-sm text-muted-foreground">{ t(ctx, "collections.documents.intro") }</p>
 		if state.Removed > 0 {
 			@documentNotice(t(ctx, "collections.documents.removed", state.Removed))
 		}
@@ -36,13 +36,13 @@ templ collectionDocumentsMain(state collectionDocumentsState) {
 			if state.Error != "" {
 				@sourceAlert(state.Error, collectionDocumentsErrorID)
 			}
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{ t(ctx, "collections.documents.empty") }</p>
+			@emptyState(icon.FileText, t(ctx, "collections.documents.empty"))
 		} else {
 			<form
 				method="post"
 				action={ templ.SafeURL(state.Path() + "/remove") }
 				hx-boost="false"
-				class="mt-6 grid gap-4"
+				class="grid gap-4"
 				if state.Error != "" {
 					aria-describedby={ collectionDocumentsErrorID }
 				}
@@ -51,8 +51,11 @@ templ collectionDocumentsMain(state collectionDocumentsState) {
 					@sourceAlert(state.Error, collectionDocumentsErrorID)
 				}
 				@documentTable(state.Page.Documents, t(ctx, "collections.documents.caption", state.Collection.Name))
-				<div>
-					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Size: button.SizeSm}) { { t(ctx, "collections.documents.remove") } }
+				<div class="flex justify-end">
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive}) {
+						@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ t(ctx, "collections.documents.remove") }
+					}
 				</div>
 			</form>
 		}
@@ -69,19 +72,20 @@ templ collectionCandidatesPage(state collectionCandidatesState) {
 templ collectionCandidatesMain(state collectionCandidatesState) {
 	<title>{ t(ctx, "collections.candidates.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionDocumentsPath(state.Organization, state.Collection.ID)) }>{ t(ctx, "collections.candidates.back") }</a></p>
-		<h1 class="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "collections.candidates.title") }</h1>
-		<p class="mt-2 max-w-2xl break-words text-sm leading-6 text-muted-foreground">{ t(ctx, "collections.candidates.intro", state.Collection.Name) }</p>
+		@collectionHeader(state.Organization, state.Collection, collectionTabDocuments)
+		@backLink(collectionDocumentsPath(state.Organization, state.Collection.ID), t(ctx, "collections.candidates.back"))
+		<h2 class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.candidates.title") }</h2>
+		<p class="mt-1 mb-4 max-w-2xl break-words text-sm text-muted-foreground">{ t(ctx, "collections.candidates.intro", state.Collection.Name) }</p>
 		if state.Added > 0 {
 			@documentNotice(t(ctx, "collections.candidates.added", state.Added))
 		}
 		if state.Restarted {
 			@syncNotice("collections.documents.page_restarted")
 		}
-		<form method="get" action={ templ.SafeURL(state.Path()) } class="mt-6 flex flex-wrap items-end gap-3" role="search" aria-label={ t(ctx, "collections.candidates.filter") }>
+		<form method="get" action={ templ.SafeURL(state.Path()) } class="bw-panel mb-5 flex flex-wrap items-end gap-3 p-3" role="search" aria-label={ t(ctx, "collections.candidates.filter") }>
 			<label class="text-sm font-medium">
 				{ t(ctx, "collections.candidates.field.source") }
-				<select class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" name="source">
+				<select class="bw-input mt-1.5 w-auto" name="source">
 					<option value="" selected?={ state.Filter.Source == "" }>{ t(ctx, "collections.candidates.any_source") }</option>
 					for _, source := range state.Sources {
 						<option value={ source.ID } selected?={ state.Filter.Source == source.ID }>{ source.Name }</option>
@@ -90,15 +94,17 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 			</label>
 			<label class="text-sm font-medium">
 				{ t(ctx, "collections.candidates.field.contains") }
-				<input class="mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm" type="search" name="q" value={ state.Filter.Contains } maxlength="200" autocomplete="off"/>
+				<input class="bw-input mt-1.5 w-auto" type="search" name="q" value={ state.Filter.Contains } maxlength="200" autocomplete="off"/>
 			</label>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "collections.candidates.apply") } }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				{ t(ctx, "collections.candidates.apply") }
+			}
 		</form>
 		if len(state.Page.Documents) == 0 {
 			if state.Error != "" {
 				@sourceAlert(state.Error, collectionDocumentsErrorID)
 			}
-			<p class="mt-6 border border-border bg-card px-4 py-6 text-sm text-muted-foreground">
+			<p class="rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">
 				if state.Filter.active() {
 					{ t(ctx, "collections.candidates.empty_filtered") }
 				} else {
@@ -110,7 +116,7 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 				method="post"
 				action={ templ.SafeURL(collectionDocumentsPath(state.Organization, state.Collection.ID)) }
 				hx-boost="false"
-				class="mt-6 grid gap-4"
+				class="grid gap-4"
 				if state.Error != "" {
 					aria-describedby={ collectionDocumentsErrorID }
 				}
@@ -121,8 +127,11 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 				<input type="hidden" name="source" value={ state.Filter.Source }/>
 				<input type="hidden" name="q" value={ state.Filter.Contains }/>
 				@documentTable(state.Page.Documents, t(ctx, "collections.candidates.caption", state.Collection.Name))
-				<div>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "collections.candidates.save") } }
+				<div class="flex justify-end">
+					@button.Button(button.Props{Type: button.TypeSubmit}) {
+						@icon.Plus(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ t(ctx, "collections.candidates.save") }
+					}
 				</div>
 			</form>
 		}
@@ -133,7 +142,9 @@ templ collectionCandidatesMain(state collectionCandidatesState) {
 // documentNotice shows the outcome of a change, already translated.
 templ documentNotice(message string) {
 	@alert.Alert(alert.Props{Class: "mt-6"}) {
-		@alert.Description() { { message } }
+		@alert.Description() {
+			{ message }
+		}
 	}
 }
 
@@ -141,32 +152,44 @@ templ documentNotice(message string) {
 // checkbox is native: the shadcn-templ one hides its input with an inline
 // style, which the content security policy refuses.
 templ documentTable(documents []collectiondomain.Document, caption string) {
-	<div class="border border-border bg-card">
+	<div class="bw-panel overflow-hidden">
 		@table.Table() {
-			@table.Caption(table.CaptionProps{Class: "sr-only"}) { { caption } }
+			@table.Caption(table.CaptionProps{Class: "sr-only"}) {
+				{ caption }
+			}
 			@table.Header() {
 				@table.Row() {
-					@table.Head(table.HeadProps{Class: "w-10"}) { <span class="sr-only">{ t(ctx, "collections.documents.field.select") }</span> }
-					@table.Head() { { t(ctx, "collections.documents.field.document") } }
-					@table.Head() { { t(ctx, "collections.documents.field.source") } }
+					@table.Head(table.HeadProps{Class: "w-10"}) {
+						<span class="sr-only">{ t(ctx, "collections.documents.field.select") }</span>
+					}
+					@table.Head() {
+						{ t(ctx, "collections.documents.field.document") }
+					}
+					@table.Head() {
+						{ t(ctx, "collections.documents.field.source") }
+					}
 				}
 			}
 			@table.Body() {
 				for _, document := range documents {
 					@table.Row() {
 						@table.Cell() {
-							<input class="size-4 accent-primary" type="checkbox" name="entry_id" value={ document.EntryID } aria-label={ t(ctx, "collections.documents.select", document.Name) }/>
+							<input class="size-4 accent-brand" type="checkbox" name="entry_id" value={ document.EntryID } aria-label={ t(ctx, "collections.documents.select", document.Name) }/>
 						}
 						@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
 							<span class="block font-medium">{ document.Name }</span>
 							<span class="block font-mono text-xs text-muted-foreground">{ document.Path }</span>
 							if document.Missed {
 								<span class="mt-1 block">
-									@badge.Badge(badge.Props{Variant: badge.VariantOutline}) { { t(ctx, "collections.documents.missed") } }
+									@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+										{ t(ctx, "collections.documents.missed") }
+									}
 								</span>
 							}
 						}
-						@table.Cell(table.CellProps{Class: "min-w-32 max-w-64 whitespace-normal break-words"}) { { document.SourceName } }
+						@table.Cell(table.CellProps{Class: "min-w-32 max-w-64 whitespace-normal break-words"}) {
+							{ document.SourceName }
+						}
 					}
 				}
 			}
