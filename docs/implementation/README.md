@@ -65,7 +65,7 @@ External sources         RAG                                        Consumers
 | 5 | Indexing | Split, embed, and index content; track the state of each document | Indexing |
 | 6 | Collections and access | Group documents and grant access to members and teams | Collections, Collection documents, Collection access |
 | 7 | Search in RAG | Search the catalog and the content from the interface | Search |
-| 8 | Exposure | Retrieval REST API and MCP server for Chat, and the Chat integration | - (Connections after the MVP) |
+| 8 | Exposure | Retrieval REST API for Chat, the Chat integration, and an MCP server on the same services | - (Connections after the MVP) |
 | 9 | Operations | Audit, purge, observability, backup, non-leak tests | - |
 | 10 | Quality | Measured retrieval quality gains (per-tenant tuning, local judge) | Later |
 

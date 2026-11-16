@@ -80,9 +80,10 @@ exists yet; #51 to #53 build them.
 - Reads go through `reindex.Searcher`, which the architecture test keeps the
   one read path into the index. Its `Index` port searches by keyword only
   today: #51 adds the query embedding and the hybrid search behind it.
-- A query is the text the client sends: 1 to 2000 Unicode code points after
-  trimming surrounding whitespace, with no word bound. Quotes and operators
-  are not syntax, as in epic 7.
+- A query is the text the client sends: 1 to 2000 Unicode code points of
+  valid UTF-8 after trimming surrounding whitespace, with no word bound. As
+  in epic 7, it holds no control character but white space and at least one
+  letter or digit, and quotes and operators are not syntax.
 - Retrieval validates its query with bounds of its own. The keyword search
   of the interface keeps `domain.ValidateSearch` and its bounds of 200 code
   points and 16 words ([epic 7](07-search.md#content-search)), which
@@ -140,7 +141,7 @@ name, a path or a token.
 | `unauthorized` | 401 | No bearer token, or a token whose signature, issuer, expiry or audience fails; the response carries `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | No account for the token in the tenant of the host, an inactive account or membership, or an organization the member does not belong to |
 | `collection_not_found` | 404 | A collection unknown or not readable by the member |
-| `invalid_query` | 400 | A malformed body or identifier, an empty query or one above 2000 code points, a limit outside 1 to 8 |
+| `invalid_query` | 400 | A malformed body or identifier, an empty query or one above 2000 code points, a query with a control character or no letter or digit, a limit outside 1 to 8 |
 | `too_many_documents` | 422 | A collection above the bound of 20,000 readable entries |
 | `rate_limited` | 429 | The member exceeded the rate limit; the response carries `Retry-After` |
 | `unavailable` | 503 | The embedding service or the index cannot be reached; never an empty result |
@@ -165,7 +166,13 @@ name, a path or a token.
   verified email claim, under the rules of
   [Principals, accounts, and tenant selection](../authentication.md#principals-accounts-and-tenant-selection)
   and [Explicit provisioned identities](../authentication.md#explicit-provisioned-identities).
-  No session is created.
+- Resolution may therefore write what a first browser sign-in writes, in one
+  transaction: the principal of an unknown identity with a verified email,
+  its external identity, the principal's verified email, and the attachment
+  of matching accounts that carry no declared identity. The browser path
+  records no audit fact for these writes, and neither does the API. The API
+  never changes the platform role, records no sign-in time, and creates no
+  session.
 - An active tenant, organization, account and membership are required.
 - The token is verified on every request and never stored, logged or put in
   an error.
@@ -250,8 +257,11 @@ manage.
   audiences including the configured one; an unknown, suspended or
   non-member account; a member of another tenant on this host; the base
   origin; a deployment without the generic OpenID Connect provider; the
-  query bounds at 2000 and 2001 code points, and a query of more than 16
-  words; limits 1, 8, 0 and 9; `Cache-Control: no-store` on every
+  query bounds at 2000 and 2001 code points, a query of more than 16 words,
+  a query with a control character, and a query with no letter or digit;
+  a first request by a provisioned member who never signed in to the
+  interface, which attaches the account, and one by a member whose account
+  declares another identity, which is `forbidden`; limits 1, 8, 0 and 9; `Cache-Control: no-store` on every
   response. A contract test fixes the
   request and response shapes, and Chat can run it (#52).
 - MCP server: for one member and one query, it returns the same passages as
