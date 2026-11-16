@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/caarlos0/env/v11"
 
@@ -85,10 +86,17 @@ type Config struct {
 	AuthProviderTimeout              time.Duration `env:"AUTH_PROVIDER_TIMEOUT" envDefault:"15s"`
 	AuthRateLimitPerClient           int           `env:"AUTH_RATE_LIMIT_PER_CLIENT" envDefault:"30"`
 	AuthRateLimitGlobal              int           `env:"AUTH_RATE_LIMIT_GLOBAL" envDefault:"6000"`
-	TrustedProxies                   []string      `env:"TRUSTED_PROXIES" envDefault:""`
-	SourceAllowedNetworks            []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
-	SourceTestTimeout                time.Duration `env:"SOURCE_TEST_TIMEOUT" envDefault:"10s"`
-	SourceDialTimeout                time.Duration `env:"SOURCE_DIAL_TIMEOUT" envDefault:"5s"`
+	// APIAudience is the audience a delegated access token must contain for
+	// the retrieval API. The API limits each member to APIRateLimitPerMember
+	// requests per APIRateLimitWindow, and a request body to APIMaxBodyBytes.
+	APIAudience           string        `env:"API_AUDIENCE" envDefault:"rag"`
+	APIRateLimitPerMember int           `env:"API_RATE_LIMIT_PER_MEMBER" envDefault:"60"`
+	APIRateLimitWindow    time.Duration `env:"API_RATE_LIMIT_WINDOW" envDefault:"1m"`
+	APIMaxBodyBytes       ByteSize      `env:"API_MAX_BODY_BYTES" envDefault:"64KiB"`
+	TrustedProxies        []string      `env:"TRUSTED_PROXIES" envDefault:""`
+	SourceAllowedNetworks []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
+	SourceTestTimeout     time.Duration `env:"SOURCE_TEST_TIMEOUT" envDefault:"10s"`
+	SourceDialTimeout     time.Duration `env:"SOURCE_DIAL_TIMEOUT" envDefault:"5s"`
 	// The source credential keys are plain strings, so that no parse error
 	// of the environment library can echo their value.
 	SourceCredentialKey         string `env:"SOURCE_CREDENTIAL_KEY" envDefault:""`
@@ -447,6 +455,18 @@ func (c Config) Validate() error {
 	}
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
 		errs = append(errs, err)
+	}
+	if len(c.APIAudience) == 0 || len(c.APIAudience) > 255 || strings.ContainsFunc(c.APIAudience, func(r rune) bool { return unicode.IsSpace(r) || r == ',' }) {
+		errs = append(errs, errors.New("API audience must hold 1 to 255 bytes with no whitespace or comma"))
+	}
+	if c.APIRateLimitPerMember <= 0 {
+		errs = append(errs, errors.New("API per-member rate limit must be positive"))
+	}
+	if c.APIRateLimitWindow < time.Second || c.APIRateLimitWindow > time.Minute {
+		errs = append(errs, errors.New("API rate limit window must be between 1s and 1m"))
+	}
+	if c.APIMaxBodyBytes < KiB || c.APIMaxBodyBytes > MiB {
+		errs = append(errs, errors.New("API max body bytes must be between 1 KiB and 1 MiB"))
 	}
 	if _, err := c.SourceAllowedPrefixes(); err != nil {
 		errs = append(errs, err)

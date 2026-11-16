@@ -105,6 +105,13 @@
 // select that names its kind and identifier, and revokes one per row. A
 // change redirects with its outcome, which the next page announces.
 //
+// When Options.API is set, every /api/ path goes to the retrieval API, a
+// separate driving adapter, inside the common middleware: dispatch passes it
+// the tenant of an active tenant host, or none on the base origin and a host
+// that names no tenant, and no session, CSRF token or web route applies.
+// apiNoStore marks every /api/ response, a refusal of the cross-origin
+// protection included, Cache-Control: no-store.
+//
 // When Options.Search is set, GET /o/{organizationSlug}/search serves the
 // Search screen to every member of the organization: requireOrganizationMember
 // resolves the organization as the permission wrappers do, with no

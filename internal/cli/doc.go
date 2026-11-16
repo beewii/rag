@@ -46,11 +46,15 @@
 // network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
 // a key is configured, and the source store, before any listener starts. It
 // composes the console of the Indexing screen from the task store alone, and
-// the search of the Search screen: effective access, the catalog store, and
-// an index adapter it uses for searches and passage reads only, since a
-// keyword search embeds no query; opening a tenant index still runs the
-// first-use setup of amoxtli. It closes the index before the
-// application pool.
+// the search of the Search screen and the retrieval of the retrieval API on
+// one effective access service, one catalog store and one index adapter,
+// used for searches and passage reads only: a keyword search embeds no
+// query, and retrieval embeds its query through indecis-serve when
+// RAG_EMBEDDING_URL is set; opening a tenant index still runs the first-use
+// setup of amoxtli. The retrieval API verifies its tokens with the generic
+// OpenID Connect provider only, and bounds a request to 25 seconds, below
+// the write timeout. serve closes the embedding client and the index before
+// the application pool.
 // source-credentials rotate builds the credential keyring from the RAG_*
 // keys and re-encrypts every source credential under the current one through
 // the owner connection, one credential per transaction. It prints counts

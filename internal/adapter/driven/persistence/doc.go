@@ -329,4 +329,10 @@
 // retrieval and the documents of its passages with their sources, in one
 // read-only tenant transaction whose every join names the tenant and the
 // organization; a document no longer in the collection is not named.
+//
+// UserStore.ResolveAPIMember resolves the member of a retrieval API token in
+// one transaction: the identity rules of ResolvePrincipal without the
+// platform role, then resolve_active_principal_account outside a tenant
+// context, then the membership of an active organization under the tenant
+// context; a refusal at any step rolls the whole transaction back.
 package persistence
