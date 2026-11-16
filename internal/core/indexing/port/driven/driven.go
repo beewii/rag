@@ -40,6 +40,16 @@ type Index interface {
 	// passages of one document count separately. Only reindex.Searcher calls
 	// it, with the documents the effective access of the member allows.
 	Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int, documentIDs []string) ([]domain.SearchResult, error)
+	// HybridSearch returns the best passages of the profile among the
+	// documents named, at most limit of them, best first by the score that
+	// fuses a full-text ranking of query and a vector ranking of embedding,
+	// the vector of query under the model of the profile, of exactly its
+	// dimension. The filter applies inside both rankings, before their
+	// fusion and the limit; an empty or oversized filter is refused. The
+	// limit counts passages, several of one document included. The index
+	// calls no model: the caller embedded the query. Only reindex.Searcher
+	// calls it, with the documents the effective access of the member allows.
+	HybridSearch(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, embedding []float32, limit int, documentIDs []string) ([]domain.ScoredPassage, error)
 	// Passages reads back the text the index keeps for the passages named,
 	// under the profile and within the organization of the scope: a passage
 	// of another organization, or no longer indexed, is omitted. Only

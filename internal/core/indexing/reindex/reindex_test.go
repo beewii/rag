@@ -65,6 +65,21 @@ type searchIndex struct {
 	// read records the profile and the passages of each passage read.
 	read    []int
 	readRef []domain.PassageRef
+	// hybrid records the profile of each hybrid search, and the query,
+	// vector, limit and documents of the last one.
+	hybrid          []int
+	hybridQuery     string
+	hybridEmbedding []float32
+	hybridLimit     int
+	hybridDocuments []string
+	passages        []domain.ScoredPassage
+	hybridErr       error
+}
+
+func (i *searchIndex) HybridSearch(_ context.Context, _ domain.Scope, profile domain.Profile, query string, embedding []float32, limit int, documents []string) ([]domain.ScoredPassage, error) {
+	i.hybrid = append(i.hybrid, profile.Storage)
+	i.hybridQuery, i.hybridEmbedding, i.hybridLimit, i.hybridDocuments = query, embedding, limit, documents
+	return i.passages, i.hybridErr
 }
 
 func (i *searchIndex) Passages(_ context.Context, _ domain.Scope, profile domain.Profile, refs []domain.PassageRef) ([]domain.PassageText, error) {

@@ -241,7 +241,8 @@ manage.
 | Opaque access tokens and token introspection | The review that asks for it |
 | MCP tool names, schemas and transport | #53 |
 | Rate-limit values and the request body bound | #52 |
-| Caching effective access, and lifting the 20,000 bound | Epic 9 review |
+| Caching effective access, and lifting the 20,000 bound | Epic 9 review (#57) |
+| An approximate vector ranking for large tenants: the MVP ranks exactly every chunk that passes the access filter | Epic 9 review (#57) |
 | Relevance tuning and reranking | Epic 10 review |
 
 ## Exit criteria

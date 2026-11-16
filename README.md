@@ -19,8 +19,9 @@ OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS, HTTP
 safety middleware, and one explicit CI pipeline. On top of it, the code
 implements S3 and SMB sources with their synchronized catalog, transient
 extraction with OCR, indexing through versioned profiles, collections with
-member and team grants, and catalog and keyword search with snippets. The
-retrieval API, the MCP server, and the Chat integration are decided in the
+member and team grants, catalog and keyword search with snippets, and the
+hybrid retrieval service. The retrieval API, the MCP server, and the Chat
+integration that call it are decided in the
 [epic 8 review](docs/implementation/08-exposure.md) and not built yet.
 
 A tenant is the customer, configuration, and isolation boundary. An
@@ -201,7 +202,7 @@ internal/core/auth/                           tenant accounts, provider flows, h
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
-internal/core/indexing/                       search index port, scoped by tenant and organization
+internal/core/indexing/                       search index port, scoped by tenant and organization, and hybrid retrieval
 internal/core/sources/                        organization sources, their document catalog, its synchronization and extraction, and the connector contract
 internal/core/collections/                    organization collections, their documents and grants, and effective access
 internal/core/search/                         catalog search within effective access
@@ -308,9 +309,24 @@ the Collections, Collection documents and Collection access screens.
 `reindex.Searcher` is the one read path into the index: it reads the
 documents a member may read through the indexing access port, which
 `internal/adapter/driven/collectionaccess` wires to that service, and
-searches only among them. The search screens and the retrieval API that
-call it come with epics 7 and 8; `internal/architecture` fails the build of
-any other caller of effective access or of the index search.
+searches only among them. `internal/architecture` fails the build of any
+other caller of effective access, of the index search or of retrieval.
+
+Retrieval follows [the epic 8 review](docs/implementation/08-exposure.md):
+`internal/core/indexing/retrieval` returns, for a member, a query and one
+collection, the best passages of that collection the member may read, each
+with its text, fused score, document, source and collection.
+`reindex.Searcher.RetrievePassages` validates the query (1 to 2000 code
+points, no word bound), reads the readable documents of the collection on
+every call, embeds the query with the model of the served profile through
+indecis-serve, and runs `HybridSearch` of the amoxtli adapter: the
+full-text and the vector rankings, both filtered by the readable documents
+before their fusion by reciprocal rank and the limit of 6 passages, 8 at
+most. `persistence.RetrievalStore` names the documents, sources and
+collection. A collection the member may not read is not found, and one with
+no readable document returns nothing without calling indecis-serve or the
+index. The retrieval API (#52) and the MCP server (#53) will call it; `serve`
+does not wire it yet.
 Search in RAG follows [the epic 7 review](docs/implementation/07-search.md):
 every member searches the catalog metadata and the passage text of the
 collections they may read, filters combine in the

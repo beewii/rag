@@ -47,7 +47,7 @@ func (r readable) ReadableDocuments(context.Context, domain.Scope, string, strin
 // searcher searches the profile an organization serves among documents.
 func (f *indexFixture) searcher(t *testing.T, documents string, profiles ...domain.Profile) *reindex.Searcher {
 	t.Helper()
-	searcher, err := reindex.NewSearcher(persistence.NewReindexStore(f.app), f.adapter, readable{documents}, profiles)
+	searcher, err := reindex.NewSearcher(persistence.NewReindexStore(f.app), f.adapter, readable{documents}, nil, profiles)
 	if err != nil {
 		t.Fatal(err)
 	}

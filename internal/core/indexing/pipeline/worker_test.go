@@ -136,6 +136,10 @@ func (i *fakeIndex) Search(context.Context, domain.Scope, domain.Profile, string
 	return nil, nil
 }
 
+func (i *fakeIndex) HybridSearch(context.Context, domain.Scope, domain.Profile, string, []float32, int, []string) ([]domain.ScoredPassage, error) {
+	return nil, errors.New("the pipeline never searches")
+}
+
 func (i *fakeIndex) Apply(_ context.Context, _ domain.Scope, profile domain.Profile, fence domain.Fence, document domain.Document) error {
 	if len(document.Passages) > 0 {
 		if err := document.ValidateFor(profile); err != nil {
