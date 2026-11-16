@@ -538,9 +538,13 @@ func tenantPoolConfig(base *pgxpool.Config, schema string) *pgxpool.Config {
 	// its WHERE clause, and must rank every row that passes. pgvector's HNSW
 	// index serves plain index scans only, and filters the candidates its
 	// scan collected, which the nearer chunks of other documents can fill.
-	// Plain index scans are therefore off: the vector ranking reads the rows
-	// that pass the filter through bitmap scans and orders them exactly, and
-	// the full-text ranking and every lookup use bitmap scans as well.
+	// Plain index scans are therefore off for the whole pool: the vector
+	// ranking computes an exact distance for every chunk that passes the
+	// filter, which applies through the metadata and collection tables, and
+	// sorts them, so its cost follows the chunks the planner reads, up to
+	// every chunk of the tenant schema. Lookups and the full-text ranking
+	// use bitmap scans instead, which the GIN index of the latter needs
+	// anyway.
 	config.ConnConfig.RuntimeParams["enable_indexscan"] = "off"
 	config.MaxConns = tenantPoolMaxConns
 	config.MinConns = 0

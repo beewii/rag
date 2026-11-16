@@ -31,8 +31,12 @@
 // pool turns plain index scans off: the HNSW index of amoxtli serves only
 // those, and filters the candidates its scan collected, which the nearer
 // chunks of other documents of the tenant schema can fill. The vector
-// ranking therefore orders exactly the rows that pass the filter, read
-// through bitmap scans like every other query of the pool.
+// ranking therefore computes an exact distance for every chunk that passes
+// the filter, applied through the metadata and collection tables, and sorts
+// them; the planner may read every chunk of the tenant schema to do so, so
+// its cost follows the corpus of the tenant, not only the readable
+// documents. The HNSW index amoxtli maintains serves no query; approximate
+// ranking at scale is left to the epic 9 review.
 //
 // A pool holds two connections at most, whatever the size of the
 // application pool, and none once its index has been idle for a minute, so a
