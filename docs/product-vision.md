@@ -134,8 +134,8 @@ domain, member, and collection rules on every call.
   documents, and an MCP server exposes the same capabilities.
 - Both authenticate the member with the delegated access token whose
   audience contains the configured RAG audience, `rag` by default. In the
-  MVP, Chat is their only consumer, RAG issues no API key of its own, and
-  RAG has no identity toward Xolo. Tokens for external agents and a cited
+  MVP, Chat is the only consumer of the API and the MCP server has none yet,
+  RAG issues no API key of its own, and RAG has no identity toward Xolo. Tokens for external agents and a cited
   answer produced by RAG are later extensions. See the
   [epic 8 review](implementation/08-exposure.md).
 - Both go through the same core services and authorization checks as the web

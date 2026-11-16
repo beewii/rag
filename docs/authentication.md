@@ -279,8 +279,10 @@ The retrieval API and the MCP server, decided in the
 #52 and #53, authenticate a member with a bearer access token instead of a
 session. They accept a signed JWT access token from the configured issuer
 whose audience contains `RAG_API_AUDIENCE` (default `rag`), several
-audiences included, and resolve the account as the provider callback does,
-without creating a session. The token is never stored or logged. Browser ID
+audiences included. They resolve the account with the identity rules of
+the provider callback, in a variant that never touches the platform role,
+records no sign-in time, writes nothing on a refusal, and creates no
+session. The token is never stored or logged. Browser ID
 token verification is unchanged and keeps its sole-audience rule.
 
 ## Rollout compatibility

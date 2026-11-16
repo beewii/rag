@@ -5,7 +5,8 @@
 Epic 8 exposes retrieval to the applications that act for a member: a
 retrieval service (#51), a REST API (#52), an MCP server on the same core
 services (#53), and the integration with Chat over the chat-to-rag service
-binding (#55). In the MVP, Chat is the only consumer.
+binding (#55). In the MVP, Chat is the only consumer of the REST API, and
+the MCP server has none yet.
 
 The epic adds no answer generation, no API key, and no identity toward
 Xolo. The Connections screen (#54) and a cited answer produced by RAG for
@@ -161,18 +162,20 @@ name, a path or a token.
 - `RAG_API_AUDIENCE` defaults to `rag` and holds one audience of 1 to 255
   bytes, with no whitespace or comma.
 - The tenant comes from the request host, as for the interface. The account
-  is resolved as the provider callback resolves it: the principal of the
-  token's issuer and subject, then the attachment of matching accounts by a
-  verified email claim, under the rules of
+  is resolved with the identity rules of the provider callback: the
+  principal of the token's issuer and subject, then the attachment of
+  matching accounts by a verified email claim, under
   [Principals, accounts, and tenant selection](../authentication.md#principals-accounts-and-tenant-selection)
   and [Explicit provisioned identities](../authentication.md#explicit-provisioned-identities).
-- Resolution may therefore write what a first browser sign-in writes, in one
-  transaction: the principal of an unknown identity with a verified email,
-  its external identity, the principal's verified email, and the attachment
-  of matching accounts that carry no declared identity. The browser path
-  records no audit fact for these writes, and neither does the API. The API
-  never changes the platform role, records no sign-in time, and creates no
-  session.
+- The API uses its own variant of that resolution, not the callback's. It
+  may write, in one transaction, only what those identity rules write: the
+  principal of an unknown identity with a verified email, its external
+  identity, the principal's verified email, and the attachment of matching
+  accounts that carry no declared identity. The browser path records no
+  audit fact for these writes, and neither does the API.
+- The variant never reads or writes the platform role, whatever the token
+  claims, records no sign-in time, and creates no session. A request whose
+  resolution ends in a refusal rolls back and writes nothing.
 - An active tenant, organization, account and membership are required.
 - The token is verified on every request and never stored, logged or put in
   an error.
@@ -258,10 +261,12 @@ manage.
   non-member account; a member of another tenant on this host; the base
   origin; a deployment without the generic OpenID Connect provider; the
   query bounds at 2000 and 2001 code points, a query of more than 16 words,
-  a query with a control character, and a query with no letter or digit;
-  a first request by a provisioned member who never signed in to the
-  interface, which attaches the account, and one by a member whose account
-  declares another identity, which is `forbidden`; limits 1, 8, 0 and 9; `Cache-Control: no-store` on every
+  which is accepted, a query with a control character, and a query with no
+  letter or digit; a first request by a provisioned member who never signed
+  in to the interface, which attaches the account, and one by a member whose
+  account declares another identity, which is `forbidden`; a token with and
+  without the platform permissions claim, which leaves the platform role
+  unchanged; a refused request, which writes nothing; limits 1, 8, 0 and 9; `Cache-Control: no-store` on every
   response. A contract test fixes the
   request and response shapes, and Chat can run it (#52).
 - MCP server: for one member and one query, it returns the same passages as
