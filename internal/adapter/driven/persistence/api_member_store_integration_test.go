@@ -3,6 +3,7 @@
 package persistence
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -136,5 +137,100 @@ func TestAPIMemberResolutionAttachesOnFirstRequestAndWritesNothingOnRefusal(t *t
 	}
 	if _, err := store.ResolveAPIMember(ctx, authdomain.Claims{Issuer: declared.Issuer, Subject: declared.Subject}, tenantID, organization, now); !errors.Is(err, authdomain.ErrAPIMemberRefused) {
 		t.Fatalf("suspended account = %v", err)
+	}
+}
+
+// TestAPIMemberResolutionConvergesOnConcurrentFirstRequests holds the
+// transaction of one first request open while another runs, with and without
+// an existing principal: the second waits, then resolves the same member.
+func TestAPIMemberResolutionConvergesOnConcurrentFirstRequests(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	pool := journalPool(t, f, "rag_provisioner")
+	users, tenants := NewUserStore(pool), NewTenancyStore(pool)
+	const (
+		tenantID     = "97000000-0000-0000-0000-000000000001"
+		organization = "97000000-0000-0000-0000-000000000011"
+	)
+	if _, err := tenants.EnsureTenant(ctx, journalActor, domain.Tenant{ID: tenantID, Slug: "api-concurrent", Name: "API", Status: domain.StatusActive}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenants.EnsureOrganization(ctx, journalActor, domain.Organization{ID: organization, TenantID: tenantID, Slug: "home", Name: "Organization", Status: domain.StatusActive}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		accountID, email string
+		principalExists  bool
+	}{
+		"a new principal":       {accountID: "97000000-0000-0000-0000-000000000021", email: "cara@example.test"},
+		"an existing principal": {accountID: "97000000-0000-0000-0000-000000000022", email: "dan@example.test", principalExists: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := users.EnsureUser(ctx, authdomain.ProvisioningActor(journalActor), authdomain.AccountProvisioning{TenantID: tenantID, UserID: tc.accountID, Email: tc.email, TenantRole: "member", Status: authdomain.AccountActive}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tenants.EnsureOrganizationMembership(ctx, journalActor, domain.OrganizationMembership{TenantID: tenantID, OrganizationID: organization, UserID: tc.accountID, Role: domain.OrganizationRoleMember, Status: domain.StatusActive}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tc.principalExists {
+				if _, err := f.owner.ExecContext(ctx, `INSERT INTO principals (email, created_at, updated_at) VALUES ($1, now(), now())`, tc.email); err != nil {
+					t.Fatal(err)
+				}
+			}
+			claims := authdomain.Claims{Issuer: "https://issuer.example", Subject: tc.email, Email: tc.email, EmailVerified: true}
+
+			// The first request, held open after it linked the identity.
+			tx, err := f.userStore.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			var principalID string
+			if tc.principalExists {
+				err = tx.QueryRow(ctx, `SELECT id FROM principals WHERE email = $1 FOR UPDATE`, tc.email).Scan(&principalID)
+			} else {
+				err = tx.QueryRow(ctx, `INSERT INTO principals (email, created_at, updated_at) VALUES ($1, now(), now()) RETURNING id`, tc.email).Scan(&principalID)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO external_identities (principal_id, issuer, subject, created_at) VALUES ($1, $2, $3, now())`, principalID, claims.Issuer, claims.Subject); err != nil {
+				t.Fatal(err)
+			}
+
+			type outcome struct {
+				member authdomain.APIMember
+				err    error
+			}
+			result := make(chan outcome, 1)
+			go func() {
+				member, err := f.userStore.ResolveAPIMember(ctx, claims, tenantID, organization, time.Now())
+				result <- outcome{member, err}
+			}()
+			// Observe contention instead of assuming goroutine scheduling order.
+			for {
+				var waiting bool
+				if err := f.owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename='rag_app' AND wait_event_type='Lock')`).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					break
+				}
+				select {
+				case got := <-result:
+					t.Fatalf("second request did not wait for the first: %+v, %v", got.member, got.err)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := <-result
+			if got.err != nil || got.member.PrincipalID != principalID || got.member.AccountID != tc.accountID {
+				t.Fatalf("second request = %+v, %v; want principal %s", got.member, got.err, principalID)
+			}
+		})
 	}
 }

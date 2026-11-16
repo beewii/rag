@@ -41,19 +41,23 @@ func (s *UserStore) ResolveAPIMember(ctx context.Context, claims domain.Claims, 
 		if !claims.EmailVerified || email == "" {
 			return domain.APIMember{}, domain.ErrAPIMemberRefused
 		}
-		err = tx.QueryRow(ctx, `SELECT id, email FROM principals WHERE email = $1 FOR UPDATE`, email).Scan(&principalID, &principalEmail)
-		if errors.Is(err, pgx.ErrNoRows) {
-			err = tx.QueryRow(ctx, `INSERT INTO principals (email, created_at, updated_at) VALUES ($1, $2, $2) RETURNING id, email`, email, at).
-				Scan(&principalID, &principalEmail)
+		// Concurrent first requests of one member converge: a conflicting
+		// insert waits for the other transaction, then yields to its rows.
+		if _, err := tx.Exec(ctx, `INSERT INTO principals (email, created_at, updated_at) VALUES ($1, $2, $2) ON CONFLICT (email) DO NOTHING`, email, at); err != nil {
+			return domain.APIMember{}, fmt.Errorf("create API principal: %w", err)
 		}
-		if err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id, email FROM principals WHERE email = $1 FOR UPDATE`, email).Scan(&principalID, &principalEmail); err != nil {
 			return domain.APIMember{}, fmt.Errorf("resolve API principal by email: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO external_identities (principal_id, issuer, subject, created_at) VALUES ($1, $2, $3, $4)`, principalID, claims.Issuer, claims.Subject, at); err != nil {
-			if isUnique(err) {
-				return domain.APIMember{}, domain.ErrAPIMemberRefused
-			}
+		if _, err := tx.Exec(ctx, `INSERT INTO external_identities (principal_id, issuer, subject, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT (issuer, subject) DO NOTHING`, principalID, claims.Issuer, claims.Subject, at); err != nil {
 			return domain.APIMember{}, fmt.Errorf("link API external identity: %w", err)
+		}
+		var linkedID string
+		if err := tx.QueryRow(ctx, `SELECT principal_id FROM external_identities WHERE issuer = $1 AND subject = $2`, claims.Issuer, claims.Subject).Scan(&linkedID); err != nil {
+			return domain.APIMember{}, fmt.Errorf("read API external identity: %w", err)
+		}
+		if linkedID != principalID {
+			return domain.APIMember{}, domain.ErrAPIMemberRefused
 		}
 	} else if err != nil {
 		return domain.APIMember{}, fmt.Errorf("query API external identity: %w", err)

@@ -334,5 +334,8 @@
 // one transaction: the identity rules of ResolvePrincipal without the
 // platform role, then resolve_active_principal_account outside a tenant
 // context, then the membership of an active organization under the tenant
-// context; a refusal at any step rolls the whole transaction back.
+// context; a refusal at any step rolls the whole transaction back. Concurrent
+// first requests of one member converge: the principal and the identity are
+// inserted with ON CONFLICT DO NOTHING and read back, and only an identity
+// linked to another principal refuses.
 package persistence
