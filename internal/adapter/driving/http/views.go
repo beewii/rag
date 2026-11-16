@@ -30,6 +30,14 @@ type organizationsState struct {
 	Administrative bool
 }
 
+// tab is one sub-page of an object in a tabNav.
+type tab struct {
+	Href    string
+	Label   string
+	Count   string
+	Current bool
+}
+
 // organizationState is the home of an organization. A path is set when the
 // viewer may open that screen; the matching Read flag reports that its data
 // was read, so a part that failed is left out rather than shown empty.
@@ -40,7 +48,8 @@ type organizationState struct {
 
 	SearchPath string
 	// Readable lists the collections with a document the viewer may read.
-	Readable []searchdomain.Collection
+	Readable     []searchdomain.Collection
+	ReadableRead bool
 
 	SourcesPath string
 	Sources     []sourcedomain.Source

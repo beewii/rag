@@ -11,7 +11,7 @@ import (
 )
 
 templ layout(title string) {
-	<!doctype html>
+	<!DOCTYPE html>
 	<html
 		lang={ lang(ctx) }
 		if dataTheme(ctx) != "" {
@@ -39,6 +39,7 @@ templ organizationsPage(state organizationsState) {
 		@organizationsMain(state)
 	}
 }
+
 templ organizationsMain(state organizationsState) {
 	<title>{ t(ctx, "nav.organizations") }</title>
 	@centeredScreen() {
@@ -79,6 +80,7 @@ templ organizationPage(state organizationState) {
 		@organizationMain(state)
 	}
 }
+
 templ organizationMain(state organizationState) {
 	<title>{ state.Access.Organization.Name }</title>
 	@appshell.Shell(state.Shell) {
@@ -123,7 +125,7 @@ templ homeOverview(state organizationState) {
 	</div>
 	<div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
 		<div class="grid min-w-0 gap-5">
-			if state.IndexingRead && !state.Indexing.Empty() {
+			if state.IndexingRead && state.IndexTotal() > 0 {
 				@panel("home-indexing", t(ctx, "home.indexing.title")) {
 					<div class="grid gap-3 px-4 pt-3 pb-4">
 						<progress class="bw-progress" max={ itoa(state.IndexTotal()) } value={ itoa(state.Indexing.Serving.Indexed) } aria-label={ t(ctx, "home.stat.indexed") }>{ itoa(state.IndexedPercent()) }%</progress>
@@ -196,7 +198,7 @@ templ homeOverview(state organizationState) {
 templ homeCount(label string, value int) {
 	<div class="grid gap-0.5">
 		<dt class="text-xs text-muted-foreground">{ label }</dt>
-		<dd class="font-semibold tabular-nums">{ number(ctx, value) }</dd>
+		<dd class="font-semibold">{ number(ctx, value) }</dd>
 	</div>
 }
 
@@ -220,37 +222,41 @@ templ homeReader(state organizationState) {
 			<div class="flex h-12 items-center gap-2 rounded-2xl border border-input bg-background pr-1.5 pl-4 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring-soft">
 				@icon.Search(icon.Props{Size: 18, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
 				<input id="home-search" type="search" name="q" maxlength="200" placeholder={ t(ctx, "home.search.placeholder") } class="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"/>
-				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "search.submit") } }
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+					{ t(ctx, "search.submit") }
+				}
 			</div>
 			<p class="text-xs text-muted-foreground">{ t(ctx, "home.search.hint") }</p>
 		</form>
 	}
-	<section aria-labelledby="home-readable" class="mt-8 grid gap-3">
-		<h2 id="home-readable" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "home.readable.title") }</h2>
-		if len(state.Readable) == 0 {
-			<div class="rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
-				<p class="font-semibold">{ t(ctx, "home.readable.empty.title") }</p>
-				<p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{ t(ctx, "home.readable.empty.detail") }</p>
-			</div>
-		} else {
-			<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-				for _, collection := range state.Readable {
-					<li>
-						<a href={ templ.SafeURL(state.SearchPath + "?collection=" + collection.ID) } class="bw-panel flex items-center gap-3 px-4 py-3.5 outline-none hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring">
-							<span aria-hidden="true" class={ "bw-tile", appshell.Tint(collection.Name) }>
-								@icon.Library(icon.Props{Size: 16})
-							</span>
-							<span class="grid min-w-0 flex-1">
-								<span class="truncate font-medium">{ collection.Name }</span>
-								<span class="text-xs text-muted-foreground">{ t(ctx, "home.readable.search") }</span>
-							</span>
-							@icon.ChevronRight(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
-						</a>
-					</li>
-				}
-			</ul>
-		}
-	</section>
+	if state.ReadableRead {
+		<section aria-labelledby="home-readable" class="mt-8 grid gap-3">
+			<h2 id="home-readable" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "home.readable.title") }</h2>
+			if len(state.Readable) == 0 {
+				<div class="rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
+					<p class="font-semibold">{ t(ctx, "home.readable.empty.title") }</p>
+					<p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{ t(ctx, "home.readable.empty.detail") }</p>
+				</div>
+			} else {
+				<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					for _, collection := range state.Readable {
+						<li>
+							<a href={ templ.SafeURL(state.SearchPath + "?collection=" + collection.ID) } class="bw-panel flex items-center gap-3 px-4 py-3.5 outline-none hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring">
+								<span aria-hidden="true" class={ "bw-tile", appshell.Tint(collection.Name) }>
+									@icon.Library(icon.Props{Size: 16})
+								</span>
+								<span class="grid min-w-0 flex-1">
+									<span class="truncate font-medium">{ collection.Name }</span>
+									<span class="text-xs text-muted-foreground">{ t(ctx, "home.readable.search") }</span>
+								</span>
+								@icon.ChevronRight(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							</a>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	}
 }
 
 templ adminOrganizationsPage(state adminOrganizationsState) {
@@ -258,6 +264,7 @@ templ adminOrganizationsPage(state adminOrganizationsState) {
 		@adminOrganizationsMain(state)
 	}
 }
+
 templ adminOrganizationsMain(state adminOrganizationsState) {
 	<title>{ t(ctx, "nav.organizations") }</title>
 	@appshell.Shell(state.Shell) {
@@ -278,10 +285,14 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 						<form method="post" action={ "/admin/organizations/" + organization.Slug + "/status" } hx-boost="false">
 							if organization.Status == tenantdomain.StatusActive {
 								<input type="hidden" name="status" value="suspended"/>
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									{ t(ctx, "action.suspend") }
+								}
 							} else {
 								<input type="hidden" name="status" value="active"/>
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									{ t(ctx, "action.reactivate") }
+								}
 							}
 						</form>
 					}
@@ -292,7 +303,9 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 			<form method="post" action="/admin/organizations" hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
 				<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="bw-input mt-1.5" type="text" name="slug" required maxlength="63"/></label>
 				<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="bw-input mt-1.5" type="text" name="name" required maxlength="200"/></label>
-				@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "admin.organizations.create") } }
+				@button.Button(button.Props{Type: button.TypeSubmit}) {
+					{ t(ctx, "admin.organizations.create") }
+				}
 			</form>
 		}
 	}
@@ -303,6 +316,7 @@ templ adminAccountsPage(state adminAccountsState) {
 		@adminAccountsMain(state)
 	}
 }
+
 templ adminAccountsMain(state adminAccountsState) {
 	<title>{ t(ctx, "console.accounts") }</title>
 	@appshell.Shell(state.Shell) {
@@ -333,19 +347,27 @@ templ adminAccountsMain(state adminAccountsState) {
 										<form method="post" action={ "/admin/accounts/" + account.UserID + "/role" } hx-boost="false">
 											if account.TenantRole == tenantdomain.TenantRoleOwner {
 												<input type="hidden" name="tenant_role" value="member"/>
-												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "admin.accounts.revoke_owner") } }
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "admin.accounts.revoke_owner") }
+												}
 											} else {
 												<input type="hidden" name="tenant_role" value="owner"/>
-												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "admin.accounts.make_owner") } }
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "admin.accounts.make_owner") }
+												}
 											}
 										</form>
 										<form method="post" action={ "/admin/accounts/" + account.UserID + "/status" } hx-boost="false">
 											if account.Status == tenantdomain.StatusActive {
 												<input type="hidden" name="status" value="suspended"/>
-												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "action.suspend") }
+												}
 											} else {
 												<input type="hidden" name="status" value="active"/>
-												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "action.reactivate") }
+												}
 											}
 										</form>
 									</div>
@@ -360,7 +382,9 @@ templ adminAccountsMain(state adminAccountsState) {
 			<form method="post" action="/admin/accounts" hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
 				<label class="text-sm font-medium">{ t(ctx, "field.email") }<input class="bw-input mt-1.5" type="email" name="email" required maxlength="320"/></label>
 				<label class="text-sm font-medium">{ t(ctx, "field.tenant_role") }<select class="bw-input mt-1.5" name="tenant_role"><option value="member">{ t(ctx, "role.member") }</option><option value="owner">{ t(ctx, "role.owner") }</option></select></label>
-				@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "admin.accounts.create") } }
+				@button.Button(button.Props{Type: button.TypeSubmit}) {
+					{ t(ctx, "admin.accounts.create") }
+				}
 			</form>
 		}
 	}
@@ -371,6 +395,7 @@ templ adminAuditPage(state adminAuditState) {
 		@adminAuditMain(state)
 	}
 }
+
 templ adminAuditMain(state adminAuditState) {
 	<title>{ t(ctx, "console.audit") }</title>
 	@appshell.Shell(state.Shell) {
@@ -407,6 +432,7 @@ templ membersPage(state membersState) {
 		@membersMain(state)
 	}
 }
+
 templ membersMain(state membersState) {
 	<title>{ t(ctx, "members.title") }</title>
 	@appshell.Shell(state.Shell) {
@@ -436,10 +462,14 @@ templ membersContent(state membersState) {
 									<input type="hidden" name="role" value={ string(member.Role) }/>
 									if member.Status == tenantdomain.StatusActive {
 										<input type="hidden" name="status" value="suspended"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
+										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+											{ t(ctx, "action.suspend") }
+										}
 									} else {
 										<input type="hidden" name="status" value="active"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
+										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+											{ t(ctx, "action.reactivate") }
+										}
 									}
 								</form>
 							}
@@ -464,7 +494,9 @@ templ membersContent(state membersState) {
 				</select>
 			</label>
 			<input type="hidden" name="status" value="active"/>
-			@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "members.save") } }
+			@button.Button(button.Props{Type: button.TypeSubmit}) {
+				{ t(ctx, "members.save") }
+			}
 		</form>
 	}
 }
@@ -480,6 +512,7 @@ templ noticePage(titleKey, headingKey, messageKey string) {
 		@noticeMain(titleKey, headingKey, messageKey)
 	}
 }
+
 templ noticeMain(titleKey, headingKey, messageKey string) {
 	<title>{ t(ctx, titleKey) }</title>
 	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
@@ -494,13 +527,16 @@ templ forbiddenPage() {
 		@forbiddenMain()
 	}
 }
+
 templ forbiddenMain() {
 	<title>{ t(ctx, "forbidden.title") }</title>
 	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, "forbidden.heading") }</h1>
 		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, "forbidden.message") }</p>
 		<form class="mt-8" method="post" action="/sign-out" hx-boost="false">
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) { { t(ctx, "action.sign_out") } }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+				{ t(ctx, "action.sign_out") }
+			}
 		</form>
 	</main>
 }
@@ -510,6 +546,7 @@ templ notFoundPage() {
 		@notFoundMain()
 	}
 }
+
 templ notFoundMain() {
 	<title>{ t(ctx, "not_found.title") }</title>
 	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8"><h1 class="text-2xl font-semibold">{ t(ctx, "not_found.title") }</h1><p class="mt-3 text-muted-foreground"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p></main>

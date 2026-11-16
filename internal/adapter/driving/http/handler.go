@@ -80,40 +80,41 @@ type Options struct {
 }
 
 type handler struct {
-	ownership             map[string]string
-	logger                *slog.Logger
-	readiness             readinessChecker
-	auth                  authenticator
-	tenancy               tenancyResolver
-	teamConsole           teamManager
-	sourceConsole         sourceManager
-	syncConsole           syncConsole
-	indexConsole          indexingConsole
-	collectionConsole     collectionManager
-	searchConsole         searchManager
-	api                   retrievalAPI
-	platform              platformManager
-	authOrigin            *url.URL
-	baseHostname          string
-	sessionTTL            time.Duration
-	authRequestTTL        time.Duration
-	authHandoffTTL        time.Duration
-	secureCookies         bool
-	consoleWrites         bool
-	standalone            bool
-	development           bool
-	sessionCookieName     string
-	authRequestCookieName string
-	authHandoffCookieName string
-	localeCookieName      string
-	themeCookieName       string
-	consoleURL            string
-	chatURL               string
-	locales               *i18n.Bundle
-	defaultLocale         language.Tag
-	globalMux             *http.ServeMux
-	baseMux               *http.ServeMux
-	tenantMux             *http.ServeMux
+	ownership              map[string]string
+	logger                 *slog.Logger
+	readiness              readinessChecker
+	auth                   authenticator
+	tenancy                tenancyResolver
+	teamConsole            teamManager
+	sourceConsole          sourceManager
+	syncConsole            syncConsole
+	indexConsole           indexingConsole
+	collectionConsole      collectionManager
+	searchConsole          searchManager
+	api                    retrievalAPI
+	platform               platformManager
+	authOrigin             *url.URL
+	baseHostname           string
+	sessionTTL             time.Duration
+	authRequestTTL         time.Duration
+	authHandoffTTL         time.Duration
+	secureCookies          bool
+	consoleWrites          bool
+	standalone             bool
+	development            bool
+	sessionCookieName      string
+	authRequestCookieName  string
+	authHandoffCookieName  string
+	localeCookieName       string
+	themeCookieName        string
+	organizationCookieName string
+	consoleURL             string
+	chatURL                string
+	locales                *i18n.Bundle
+	defaultLocale          language.Tag
+	globalMux              *http.ServeMux
+	baseMux                *http.ServeMux
+	tenantMux              *http.ServeMux
 }
 
 func NewHandler(options Options) http.Handler {
@@ -151,19 +152,20 @@ func NewHandler(options Options) http.Handler {
 		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform,
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
-		secureCookies:         !options.Development,
-		consoleWrites:         options.TenantConsoleWrites,
-		standalone:            options.Standalone,
-		development:           options.Development,
-		sessionCookieName:     sessionCookieName(options.Development),
-		authRequestCookieName: authRequestCookieName(options.Development),
-		authHandoffCookieName: authHandoffCookieName(options.Development),
-		localeCookieName:      localeCookieName(options.Development),
-		themeCookieName:       themeCookieName(options.Development),
-		consoleURL:            options.ConsoleURL,
-		chatURL:               options.ChatURL,
-		locales:               locales,
-		defaultLocale:         defaultLocale,
+		secureCookies:          !options.Development,
+		consoleWrites:          options.TenantConsoleWrites,
+		standalone:             options.Standalone,
+		development:            options.Development,
+		sessionCookieName:      sessionCookieName(options.Development),
+		authRequestCookieName:  authRequestCookieName(options.Development),
+		authHandoffCookieName:  authHandoffCookieName(options.Development),
+		localeCookieName:       localeCookieName(options.Development),
+		themeCookieName:        themeCookieName(options.Development),
+		organizationCookieName: organizationCookieName(options.Development),
+		consoleURL:             options.ConsoleURL,
+		chatURL:                options.ChatURL,
+		locales:                locales,
+		defaultLocale:          defaultLocale,
 	}
 	perClientLimit, globalLimit := options.AuthRateLimitPerClient, options.AuthRateLimitGlobal
 	if perClientLimit <= 0 {

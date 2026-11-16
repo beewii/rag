@@ -6,7 +6,9 @@ import (
 )
 
 templ platformPage(state platformState) {
-	@layout(t(ctx, "platform.title")) { @platformMain(state) }
+	@layout(t(ctx, "platform.title")) {
+		@platformMain(state)
+	}
 }
 
 templ platformMain(state platformState) {
@@ -31,7 +33,9 @@ templ platformMain(state platformState) {
 					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="bw-input mt-1.5" name="slug" required maxlength="63" pattern="[a-z0-9]+(?:-[a-z0-9]+)*"/></label>
 					<label class="text-sm font-medium">{ t(ctx, "platform.create.domain") }<input class="bw-input mt-1.5" name="domain" maxlength="253"/></label>
 					<label class="text-sm font-medium">{ t(ctx, "platform.create.owner_email") }<input class="bw-input mt-1.5" type="email" name="owner_email" required maxlength="320"/></label>
-					<div class="sm:col-span-2">@button.Button(button.Props{Type:button.TypeSubmit}) { { t(ctx, "platform.create.title") } }</div>
+					<div class="sm:col-span-2">@button.Button(button.Props{Type: button.TypeSubmit}) {
+	{ t(ctx, "platform.create.title") }
+}</div>
 				</form>
 			</section>
 		}
@@ -55,14 +59,20 @@ templ platformMain(state platformState) {
 										}
 									</td>
 									<td class="py-4 pr-4">{ t(ctx, "email_status."+tenant.InitialEmailStatus) }</td>
-									<td class="py-4"><div class="flex flex-wrap gap-2">
-										if state.TenantsWritable && string(tenant.Status) != "deleted" {
-											<form method="post" action={ "/platform/tenants/" + tenant.ID + "/status" } hx-boost="false"><input type="hidden" name="status" value={ oppositePlatformStatus(tenant.Status) }/>@button.Button(button.Props{Type:button.TypeSubmit, Variant:button.VariantOutline, Size:button.SizeSm}) { { t(ctx, platformStatusAction(tenant.Status)) } }</form>
-										}
-										if tenant.Domain != "" && state.DomainsWritable && string(tenant.Status) != "deleted" {
-											<form method="post" action={ "/platform/tenants/" + tenant.ID + "/domains/" + tenant.Domain + "/status" } hx-boost="false"><input type="hidden" name="status" value="suspended"/>@button.Button(button.Props{Type:button.TypeSubmit, Variant:button.VariantOutline, Size:button.SizeSm}) { { t(ctx, "platform.tenants.suspend_domain") } }</form>
-										}
-									</div></td>
+									<td class="py-4">
+										<div class="flex flex-wrap gap-2">
+											if state.TenantsWritable && string(tenant.Status) != "deleted" {
+												<form method="post" action={ "/platform/tenants/" + tenant.ID + "/status" } hx-boost="false"><input type="hidden" name="status" value={ oppositePlatformStatus(tenant.Status) }/>@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+	{ t(ctx, platformStatusAction(tenant.Status)) }
+}</form>
+											}
+											if tenant.Domain != "" && state.DomainsWritable && string(tenant.Status) != "deleted" {
+												<form method="post" action={ "/platform/tenants/" + tenant.ID + "/domains/" + tenant.Domain + "/status" } hx-boost="false"><input type="hidden" name="status" value="suspended"/>@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+	{ t(ctx, "platform.tenants.suspend_domain") }
+}</form>
+											}
+										</div>
+									</td>
 								</tr>
 							}
 						</tbody>

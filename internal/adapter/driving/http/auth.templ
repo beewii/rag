@@ -11,6 +11,7 @@ templ signInPage(state signInState) {
 		@signInMain(state)
 	}
 }
+
 templ signInMain(state signInState) {
 	<title>{ t(ctx, "sign_in.title") }</title>
 	@centeredScreen() {
@@ -25,7 +26,9 @@ templ signInMain(state signInState) {
 		if state.ErrorKey != "" {
 			@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
 				@icon.CircleAlert()
-				@alert.Description() { { t(ctx, state.ErrorKey) } }
+				@alert.Description() {
+					{ t(ctx, state.ErrorKey) }
+				}
 			}
 		}
 		if len(state.Providers) == 0 {
@@ -34,7 +37,9 @@ templ signInMain(state signInState) {
 			<div class="grid gap-2.5">
 				for _, provider := range state.Providers {
 					<form method="post" action={ "/sign-in/" + provider.ID } hx-boost="false">
-						@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeLg, Class: "w-full"}) { { t(ctx, "sign_in.continue_with", provider.Name) } }
+						@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeLg, Class: "w-full"}) {
+							{ t(ctx, "sign_in.continue_with", provider.Name) }
+						}
 					</form>
 				}
 			</div>
@@ -64,7 +69,9 @@ templ tenantsMain(state tenantsState) {
 							<span class="truncate font-mono text-xs text-muted-foreground">{ tenant.TenantSlug }</span>
 						</span>
 						<form method="post" action={ "/tenants/" + tenant.TenantID + "/select" } hx-boost="false">
-							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "tenants.open") } }
+							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+								{ t(ctx, "tenants.open") }
+							}
 						</form>
 					</li>
 				}
@@ -89,6 +96,7 @@ templ authFailurePage(messageKey, returnURL string) {
 		@authFailureMain(messageKey, returnURL)
 	}
 }
+
 templ authFailureMain(messageKey, returnURL string) {
 	<title>{ t(ctx, "auth_failure.title") }</title>
 	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">

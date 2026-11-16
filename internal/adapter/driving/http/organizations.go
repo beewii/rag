@@ -73,6 +73,7 @@ func (h *handler) organization(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+	h.rememberOrganization(w, r, access.Organization.Slug)
 	state := h.homeOverview(r, access)
 	state.Shell = h.organizationShell(r, access, sectionHome)
 	h.renderPageOrFragment(w, r, http.StatusOK, organizationPage(state), organizationMain(state))
@@ -130,7 +131,7 @@ func (h *handler) homeOverview(r *http.Request, access tenantdomain.Organization
 		} else if choices, err := h.searchConsole.Choices(ctx, scope, identityFromRequest(r).ID); err != nil {
 			fail("home search choices", err)
 		} else {
-			state.Readable = choices.Collections
+			state.Readable, state.ReadableRead = choices.Collections, true
 		}
 	}
 	return state

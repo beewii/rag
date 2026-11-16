@@ -1,7 +1,9 @@
 package httpadapter
 
 import (
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/axadrn/shadcn-templ/v2/components/icon"
 
@@ -12,6 +14,20 @@ import (
 // sidebarCookieName is the cookie the shadcn-templ sidebar script writes when
 // the sidebar is toggled: "false" means collapsed to icons.
 const sidebarCookieName = "sidebar_state"
+
+// The organization cookie names the organization the viewer last opened.
+const (
+	developmentOrganizationCookieName = "organization"
+	productionOrganizationCookieName  = "__Host-organization"
+	organizationCookieTTL             = 365 * 24 * time.Hour
+)
+
+func organizationCookieName(development bool) string {
+	if development {
+		return developmentOrganizationCookieName
+	}
+	return productionOrganizationCookieName
+}
 
 // Sections name the navigation item of the current page.
 const (
@@ -28,22 +44,48 @@ const (
 	sectionAudit         = "audit"
 )
 
-// organizationShell gathers the chrome of a page of one organization. The
-// navigation shows only the routes the viewer may open, with the permissions
-// their wrappers check, and marks those the control plane owns. A failed
-// read of the organization list leaves the switcher with the current
-// organization rather than failing the page.
+// organizationShell gathers the chrome of a page of one organization.
 func (h *handler) organizationShell(r *http.Request, access tenantdomain.OrganizationAccess, section string, crumbs ...appshell.Crumb) appshell.Props {
-	ctx := r.Context()
 	organization := access.Organization
-	base := "/o/" + organization.Slug
-	shell := h.shell(r, organization.Name, &organization, append([]appshell.Crumb{{Label: organization.Name, Href: base + "/"}}, crumbs...))
+	shell := h.shell(r, organization.Name, &organization, append([]appshell.Crumb{{Label: organization.Name, Href: "/o/" + organization.Slug + "/"}}, crumbs...))
+	shell.Groups, shell.SearchHref = h.organizationNavigation(r, access, section)
+	return shell
+}
 
+// tenantShell is the chrome of the tenant console. Supervising the tenant
+// opens no organization, yet the navigation stays the one of the
+// organization the viewer works in, so moving to the console changes no
+// link: the last organization opened, else the first one accessible. A
+// tenant owner without any membership gets the tenant group alone.
+func (h *handler) tenantShell(r *http.Request, section string, crumbs ...appshell.Crumb) appshell.Props {
+	ctx := r.Context()
+	tenant := tenantFromRequest(r)
+	crumbs = append([]appshell.Crumb{{Label: tenant.Name, Href: "/admin"}}, crumbs...)
+	if access, ok := h.workingOrganization(r); ok {
+		organization := access.Organization
+		shell := h.shell(r, organization.Name, &organization, crumbs)
+		shell.Groups, shell.SearchHref = h.organizationNavigation(r, access, section)
+		return shell
+	}
+	shell := h.shell(r, tenant.Name, nil, crumbs)
+	start := appshell.Group{Items: []appshell.Item{{Href: "/", Label: t(ctx, "home.title"), Icon: icon.House}}}
+	shell.Groups = []appshell.Group{start, h.tenantGroup(r, section)}
+	return shell
+}
+
+// organizationNavigation lists the routes of one organization the viewer may
+// open, with the permissions their wrappers check, marks those the control
+// plane owns, and ends with the tenant group. It returns the search page too,
+// for the top bar, empty without one.
+func (h *handler) organizationNavigation(r *http.Request, access tenantdomain.OrganizationAccess, section string) ([]appshell.Group, string) {
+	ctx := r.Context()
+	base := "/o/" + access.Organization.Slug
+	var searchHref string
 	start := appshell.Group{Items: []appshell.Item{{Href: base + "/", Label: t(ctx, "home.title"), Icon: icon.House, Current: section == sectionHome}}}
 	// Every member searches: the screen shows only what they may read.
 	if h.searchConsole != nil {
 		start.Items = append(start.Items, appshell.Item{Href: base + "/search", Label: t(ctx, "search.title"), Icon: icon.Search, Current: section == sectionSearch})
-		shell.SearchHref = base + "/search"
+		searchHref = base + "/search"
 	}
 
 	knowledge := appshell.Group{Label: t(ctx, "nav.group.knowledge")}
@@ -64,21 +106,50 @@ func (h *handler) organizationShell(r *http.Request, access tenantdomain.Organiz
 	if h.teamConsole != nil && access.Role.Permits(tenantdomain.PermissionManageTeams) {
 		members.Items = append(members.Items, appshell.Item{Href: base + "/teams", Label: t(ctx, "teams.title"), Icon: icon.UsersRound, Current: section == sectionTeams, Managed: !h.localResource("team")})
 	}
-
-	shell.Groups = []appshell.Group{start, knowledge, members, h.tenantGroup(r, section)}
-	return shell
+	return []appshell.Group{start, knowledge, members, h.tenantGroup(r, section)}, searchHref
 }
 
-// tenantShell is the chrome of the tenant console, which supervises the
-// tenant without opening an organization: its navigation is the tenant
-// group alone.
-func (h *handler) tenantShell(r *http.Request, section string, crumbs ...appshell.Crumb) appshell.Props {
+// workingOrganization is the organization the viewer works in: the one the
+// organization cookie names when it is still accessible, else the first
+// accessible one. Each is resolved through the membership-scoped lookup, so
+// the cookie opens nothing by itself.
+func (h *handler) workingOrganization(r *http.Request) (tenantdomain.OrganizationAccess, bool) {
 	ctx := r.Context()
-	tenant := tenantFromRequest(r)
-	shell := h.shell(r, tenant.Name, nil, append([]appshell.Crumb{{Label: tenant.Name, Href: "/admin"}}, crumbs...))
-	start := appshell.Group{Items: []appshell.Item{{Href: "/", Label: t(ctx, "home.title"), Icon: icon.House}}}
-	shell.Groups = []appshell.Group{start, h.tenantGroup(r, section)}
-	return shell
+	tenant, identity := tenantFromRequest(r), identityFromRequest(r)
+	resolve := func(slug string) (tenantdomain.OrganizationAccess, bool) {
+		access, err := h.tenancy.ResolveAccessibleOrganization(ctx, tenant.ID, identity.ID, slug)
+		if err != nil {
+			if !errors.Is(err, tenantdomain.ErrNotFound) {
+				h.logger.ErrorContext(ctx, "resolve working organization", "error", err)
+			}
+			return tenantdomain.OrganizationAccess{}, false
+		}
+		return access, true
+	}
+	if cookie, err := r.Cookie(h.organizationCookieName); err == nil && cookie.Value != "" {
+		if access, ok := resolve(cookie.Value); ok {
+			return access, true
+		}
+	}
+	organizations, err := h.tenancy.ListAccessibleOrganizations(ctx, tenant.ID, identity.ID)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "list organizations for the tenant shell", "error", err)
+		return tenantdomain.OrganizationAccess{}, false
+	}
+	if len(organizations) == 0 {
+		return tenantdomain.OrganizationAccess{}, false
+	}
+	return resolve(organizations[0].Slug)
+}
+
+// rememberOrganization keeps the organization a page belongs to, so the
+// tenant console keeps its navigation. The cookie holds a slug, which names
+// no secret, and is written only when it changes.
+func (h *handler) rememberOrganization(w http.ResponseWriter, r *http.Request, slug string) {
+	if cookie, err := r.Cookie(h.organizationCookieName); err == nil && cookie.Value == slug {
+		return
+	}
+	h.setCookie(w, h.organizationCookieName, slug, organizationCookieTTL)
 }
 
 // shell fills what every page of the shell shares: the switcher with the

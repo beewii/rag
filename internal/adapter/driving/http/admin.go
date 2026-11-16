@@ -79,6 +79,7 @@ func (h *handler) requireOrganization(allow func(http.ResponseWriter, *http.Requ
 		if !allow(w, r, access) {
 			return
 		}
+		h.rememberOrganization(w, r, access.Organization.Slug)
 		next(w, r.WithContext(context.WithValue(r.Context(), organizationAccessKey, access)))
 	})
 }

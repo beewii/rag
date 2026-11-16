@@ -67,6 +67,67 @@ templ backLink(href, label string) {
 	</a>
 }
 
+// objectHeader is the head of the page of one object: its tile, its name,
+// a line of facts under it, and the page actions as children.
+templ objectHeader(tile templ.Component, title string, meta templ.Component) {
+	<div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+		<div class="flex min-w-0 items-center gap-3.5">
+			@tile
+			<div class="min-w-0">
+				<h1 class="bw-page-title break-words">{ title }</h1>
+				if meta != nil {
+					<div class="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+						@meta
+					</div>
+				}
+			</div>
+		</div>
+		<div class="flex flex-wrap items-center gap-2 empty:hidden">
+			{ children... }
+		</div>
+	</div>
+}
+
+// tabNav is the line of sub-pages of one object: real links, the current one
+// marked with aria-current and the brand indicator.
+templ tabNav(label string, tabs []tab) {
+	<nav aria-label={ label } class="mb-6 flex gap-5 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]">
+		for _, item := range tabs {
+			<a
+				href={ templ.SafeURL(item.Href) }
+				class={ "relative inline-flex h-10 flex-none items-center gap-1.5 text-sm font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", templ.KV("text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t-sm after:bg-brand", item.Current), templ.KV("text-muted-foreground", !item.Current) }
+				if item.Current {
+					aria-current="page"
+				}
+			>
+				{ item.Label }
+				if item.Count != "" {
+					<span class={ "rounded-full px-1.5 text-[11px] leading-4 tabular-nums", templ.KV("bg-brand-soft text-brand-strong", item.Current), templ.KV("bg-secondary text-muted-foreground", !item.Current) }>{ item.Count }</span>
+				}
+			</a>
+		}
+	</nav>
+}
+
+// iconTile is a tinted tile holding a glyph.
+templ iconTile(tint, class string, size int, glyph func(...icon.Props) templ.Component) {
+	<span aria-hidden="true" class={ "inline-flex flex-none items-center justify-center shadow-[inset_0_0_0_1px_var(--border)]", tint, class }>
+		@glyph(icon.Props{Size: size})
+	</span>
+}
+
+// emptyState is an empty list: a glyph, what is missing, and the action as
+// children.
+templ emptyState(glyph func(...icon.Props) templ.Component, message string) {
+	<div class="grid justify-items-center gap-2.5 rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
+		<span aria-hidden="true" class="inline-flex size-11 items-center justify-center rounded-xl bg-card text-muted-foreground shadow-sm ring-1 ring-border">
+			@glyph(icon.Props{Size: 20})
+		</span>
+		<p class="max-w-md text-sm text-muted-foreground">{ message }</p>
+		{ children... }
+	</div>
+}
+
 // managedNotice says that the control plane owns what the page shows, with
 // a link to Console when the deployment names one.
 templ managedNotice(message, consoleURL string) {
@@ -123,15 +184,20 @@ templ nameTile(name, class string) {
 // providerTile is the tile of a source provider: object storage or a file
 // share.
 templ providerTile(provider sourcedomain.Provider) {
+	@providerTileSized(provider, "size-7 rounded-lg", 15)
+}
+
+templ providerTileSized(provider sourcedomain.Provider, class string, size int) {
 	if provider == sourcedomain.ProviderSMB {
-		<span aria-hidden="true" class="bw-tile bg-tint-violet-soft text-tint-violet-strong">
-			@icon.Network(icon.Props{Size: 16})
-		</span>
+		@iconTile("bg-tint-violet-soft text-tint-violet-strong", class, size, icon.Network)
 	} else {
-		<span aria-hidden="true" class="bw-tile bg-tint-amber-soft text-tint-amber-strong">
-			@icon.Cloud(icon.Props{Size: 16})
-		</span>
+		@iconTile("bg-tint-amber-soft text-tint-amber-strong", class, size, icon.Cloud)
 	}
+}
+
+// collectionTile is the tile of a collection, tinted by its name.
+templ collectionTile(name, class string, size int) {
+	@iconTile(appshell.Tint(name), class, size, icon.Library)
 }
 
 // statusBadge shows a lifecycle status with its dot: active in green,

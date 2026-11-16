@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beewii/rag/internal/core/indexing/reindex"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -137,4 +138,32 @@ func TestHomeGreetsByFirstNameOrPlainly(t *testing.T) {
 	if !strings.Contains(named, `<h1 class="bw-page-title">Hello Ada</h1>`) {
 		t.Fatal("home does not greet by first name")
 	}
+}
+
+func TestHomeOfAReaderLeavesOutTheCollectionsItFailedToRead(t *testing.T) {
+	fixtures := newHomeFixtures()
+	fixtures.search.choiceErr = errors.New("store unavailable")
+	rec := shellRequest(t, fixtures.handler(tenantdomain.OrganizationRoleMember, nil), "/o/main/", false)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `name="q"`) {
+		t.Fatalf("status=%d without the search", rec.Code)
+	}
+	if strings.Contains(body, "Your collections") || strings.Contains(body, "No collection is open to you yet") {
+		t.Fatal("a failed read is shown as no readable collection")
+	}
+	if !strings.Contains(fixtures.logs.String(), "home search choices") {
+		t.Fatalf("failed read not logged: %s", fixtures.logs.String())
+	}
+}
+
+// A profile being built while the served one holds nothing gives the bar no
+// maximum: the panel is left out rather than drawn empty.
+func TestHomeDrawsNoProgressWithoutServedDocuments(t *testing.T) {
+	fixtures := newHomeFixtures()
+	fixtures.indexing.snapshot = reindex.Snapshot{Progress: reindex.Progress{State: reindex.State{Serving: 1, Building: 2}, Building: reindex.Counts{Pending: 4}}}
+	body := shellRequest(t, fixtures.handler(tenantdomain.OrganizationRoleAdmin, nil), "/o/main/", false).Body.String()
+	if strings.Contains(body, "<progress") {
+		t.Fatal("home draws a progress bar without a maximum")
+	}
+	assertContains(t, "home", body, "A new profile is being built")
 }

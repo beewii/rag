@@ -3,6 +3,7 @@ package httpadapter
 import (
 	"github.com/axadrn/shadcn-templ/v2/components/badge"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
 	"github.com/axadrn/shadcn-templ/v2/components/table"
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	collectiondomain "github.com/beewii/rag/internal/core/collections/domain"
@@ -17,13 +18,12 @@ templ collectionAccessPage(state collectionAccessState) {
 templ collectionAccessMain(state collectionAccessState) {
 	<title>{ t(ctx, "collections.access.title") }</title>
 	@appshell.Shell(state.Shell) {
-		<p class="text-sm"><a class="underline underline-offset-4" href={ templ.SafeURL(collectionPath(state.Organization, state.Collection.ID)) }>{ state.Collection.Name }</a></p>
-		<h1 class="bw-page-title mt-4">{ t(ctx, "collections.access.title") }</h1>
-		<p class="bw-page-desc">{ t(ctx, "collections.access.intro") }</p>
+		@collectionHeader(state.Organization, state.Collection, collectionTabAccess)
+		<p class="mb-5 max-w-2xl text-sm text-muted-foreground">{ t(ctx, "collections.access.intro") }</p>
 		if state.Notice != "" {
 			@syncNotice(state.Notice)
 		}
-		<section class="mt-8" aria-labelledby="collection-grant-heading">
+		<section class="bw-panel p-5" aria-labelledby="collection-grant-heading">
 			<h2 id="collection-grant-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.access.grant.title") }</h2>
 			if len(state.Grantees) == 0 {
 				if state.Error != "" {
@@ -47,39 +47,59 @@ templ collectionAccessMain(state collectionAccessState) {
 					}
 					<label class="text-sm font-medium">
 						{ t(ctx, "collections.access.field.subject") }
-						<select class="mt-1 block max-w-full rounded-md border border-input bg-background px-3 py-2 text-sm" name="subject" required>
+						<select class="bw-input mt-1.5 min-w-72" name="subject" required>
 							<option value="">{ t(ctx, "collections.access.choose") }</option>
 							@granteeOptions(granteesOf(state.Grantees, collectiondomain.SubjectMember), t(ctx, "collections.access.members"))
 							@granteeOptions(granteesOf(state.Grantees, collectiondomain.SubjectTeam), t(ctx, "collections.access.teams"))
 						</select>
 					</label>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "collections.access.grant.save") } }
+					@button.Button(button.Props{Type: button.TypeSubmit}) {
+						@icon.UserPlus(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ t(ctx, "collections.access.grant.save") }
+					}
 				</form>
 			}
 		</section>
-		<section class="mt-8" aria-labelledby="collection-grants-heading">
+		<section class="mt-6" aria-labelledby="collection-grants-heading">
 			<h2 id="collection-grants-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "collections.access.grants.title") }</h2>
 			if len(state.Grants) == 0 {
 				<p class="mt-4 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "collections.access.grants.empty") }</p>
 			} else {
-				<div class="bw-panel mt-4 overflow-hidden">
+				<div class="bw-panel mt-3 overflow-hidden">
 					@table.Table() {
-						@table.Caption(table.CaptionProps{Class: "sr-only"}) { { t(ctx, "collections.access.grants.caption", state.Collection.Name) } }
+						@table.Caption(table.CaptionProps{Class: "sr-only"}) {
+							{ t(ctx, "collections.access.grants.caption", state.Collection.Name) }
+						}
 						@table.Header() {
 							@table.Row() {
-								@table.Head() { { t(ctx, "collections.access.field.subject") } }
-								@table.Head() { { t(ctx, "collections.access.field.kind") } }
-								@table.Head() { <span class="sr-only">{ t(ctx, "collections.access.field.actions") }</span> }
+								@table.Head() {
+									{ t(ctx, "collections.access.field.subject") }
+								}
+								@table.Head() {
+									{ t(ctx, "collections.access.field.kind") }
+								}
+								@table.Head() {
+									<span class="sr-only">{ t(ctx, "collections.access.field.actions") }</span>
+								}
 							}
 						}
 						@table.Body() {
 							for _, grant := range state.Grants {
 								@table.Row() {
 									@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
-										<span class="font-medium">{ grant.Grantee.Label }</span>
+										<span class="inline-flex items-center gap-2.5 align-middle">
+											if grant.Grantee.Kind == collectiondomain.SubjectMember {
+												<span aria-hidden="true" class={ "inline-flex size-7 flex-none items-center justify-center rounded-full text-[11px] font-semibold", appshell.Tint(grant.Grantee.Label) }>{ appshell.Initials(grant.Grantee.Label) }</span>
+											} else {
+												@nameTile(grant.Grantee.Label, "rounded-md")
+											}
+											<span class="font-medium">{ grant.Grantee.Label }</span>
+										</span>
 										if grant.Grantee.Suspended {
 											<span class="ml-2">
-												@badge.Badge(badge.Props{Variant: badge.VariantOutline}) { { t(ctx, "collections.access.suspended") } }
+												@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+													{ t(ctx, "collections.access.suspended") }
+												}
 											</span>
 										}
 									}
@@ -93,7 +113,9 @@ templ collectionAccessMain(state collectionAccessState) {
 									@table.Cell(table.CellProps{Class: "text-right"}) {
 										<form method="post" action={ templ.SafeURL(state.Path() + "/revoke") } hx-boost="false">
 											<input type="hidden" name="subject" value={ grantSubjectValue(grant.Grantee) }/>
-											@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"aria-label": t(ctx, "collections.access.revoke_named", grant.Grantee.Label)}}) { { t(ctx, "collections.access.revoke") } }
+											@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"aria-label": t(ctx, "collections.access.revoke_named", grant.Grantee.Label)}}) {
+												{ t(ctx, "collections.access.revoke") }
+											}
 										</form>
 									}
 								}

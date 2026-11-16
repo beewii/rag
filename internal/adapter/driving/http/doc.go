@@ -137,8 +137,11 @@
 // HTMX fragment carry the same shell. organizationShell fills it per request:
 // the navigation lists only the routes the viewer may open, with the
 // permissions their wrappers check, and marks those the control plane owns;
-// tenantShell gives the tenant console the tenant group alone, since
-// supervising the tenant opens no organization. The switcher lists RAG, Chat
+// tenantShell keeps on the tenant console the navigation of the
+// organization the viewer works in, the last one opened (the organization
+// cookie, resolved again through the membership lookup) or the first one
+// accessible, so moving to the console changes no link; without a
+// membership it is the tenant group alone. The switcher lists RAG, Chat
 // and Console when Options.ChatURL and Options.ConsoleURL name them, the
 // others opening in a new tab, then the organizations the viewer can access;
 // the account menu holds the theme and language switches, the organizations,

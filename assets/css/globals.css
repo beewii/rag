@@ -166,6 +166,16 @@
   .bw-table tbody tr:hover {
     @apply bg-hover;
   }
+  /* A shadcn-templ table inside a .bw-panel takes the same rhythm. */
+  .bw-panel [data-slot="table-head"] {
+    @apply h-[38px] px-4 text-[13px] font-medium text-muted-foreground;
+  }
+  .bw-panel [data-slot="table-cell"] {
+    @apply px-4 py-2.5;
+  }
+  .bw-panel [data-slot="table-header"] [data-slot="table-row"]:hover {
+    @apply bg-transparent;
+  }
   /* The overview progress bar: the indexed share of the served profile. */
   .bw-progress {
     @apply h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary;
