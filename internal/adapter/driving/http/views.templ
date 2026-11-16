@@ -217,7 +217,7 @@ func attentionTone(tone string) string {
 // collections with a document they may read.
 templ homeReader(state organizationState) {
 	if state.SearchPath != "" {
-		<form method="get" action={ templ.SafeURL(state.SearchPath) } role="search" class="grid gap-2">
+		<form method="get" action={ templ.SafeURL(state.SearchPath) } hx-boost="false" role="search" class="grid gap-2">
 			<label for="home-search" class="sr-only">{ t(ctx, "search.field.keywords") }</label>
 			<div class="flex h-12 items-center gap-2 rounded-2xl border border-input bg-background pr-1.5 pl-4 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring-soft">
 				@icon.Search(icon.Props{Size: 18, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})

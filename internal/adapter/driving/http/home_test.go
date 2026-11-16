@@ -60,7 +60,9 @@ func TestHomeOverviewShowsTheFiguresAndWhatNeedsAnAction(t *testing.T) {
 func TestHomeOfAReaderShowsTheSearchAndTheReadableCollections(t *testing.T) {
 	fixtures := newHomeFixtures()
 	body := shellRequest(t, fixtures.handler(tenantdomain.OrganizationRoleMember, nil), "/o/main/", false).Body.String()
-	assertContains(t, "home", body, `action="/o/main/search"`, `name="q"`, "Your collections", `href="/o/main/search?collection=`+httpSearchCollection+`"`, "Contracts")
+	// The search page answers a refused query with 4xx, which a boosted
+	// submit would not show: the form loads the page in full.
+	assertContains(t, "home", body, `action="/o/main/search" hx-boost="false"`, `name="q"`, "Your collections", `href="/o/main/search?collection=`+httpSearchCollection+`"`, "Contracts")
 	for _, absent := range []string{"Needs attention", `href="/o/main/sources/new"`} {
 		if strings.Contains(body, absent) {
 			t.Errorf("reader home shows %q", absent)
