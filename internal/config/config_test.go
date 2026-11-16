@@ -29,6 +29,10 @@ var authEnvironmentKeys = []string{
 	"TRUSTED_PROXIES",
 	"PROVISIONING_RATE_LIMIT_PER_URI",
 	"PROVISIONING_RATE_LIMIT_WINDOW",
+	"API_AUDIENCE",
+	"API_RATE_LIMIT_PER_MEMBER",
+	"API_RATE_LIMIT_WINDOW",
+	"API_MAX_BODY_BYTES",
 }
 
 func TestWebhookConfigurationBounds(t *testing.T) {
@@ -905,6 +909,48 @@ func TestIndexingSettings(t *testing.T) {
 			t.Setenv(Prefix+tc.variable, tc.value)
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Load() error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAPISettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.APIAudience != "rag" || cfg.APIRateLimitPerMember != 60 || cfg.APIRateLimitWindow != time.Minute || cfg.APIMaxBodyBytes != 64*KiB {
+		t.Fatalf("API defaults = %q %d %v %d", cfg.APIAudience, cfg.APIRateLimitPerMember, cfg.APIRateLimitWindow, cfg.APIMaxBodyBytes)
+	}
+	for _, values := range []map[string]string{
+		{"API_AUDIENCE": strings.Repeat("a", 255), "API_RATE_LIMIT_PER_MEMBER": "1", "API_RATE_LIMIT_WINDOW": "1s", "API_MAX_BODY_BYTES": "1KiB"},
+		{"API_AUDIENCE": "https://rag.example/api", "API_RATE_LIMIT_WINDOW": "1m", "API_MAX_BODY_BYTES": "1MiB"},
+	} {
+		for key, value := range values {
+			t.Setenv(Prefix+key, value)
+		}
+		if _, err := Load(); err != nil {
+			t.Errorf("bounds %v refused: %v", values, err)
+		}
+	}
+	for _, tc := range []struct{ variable, value, want string }{
+		{"API_AUDIENCE", strings.Repeat("a", 256), "API audience"},
+		{"API_AUDIENCE", "rag,chat", "API audience"},
+		{"API_AUDIENCE", "rag chat", "API audience"},
+		{"API_AUDIENCE", " rag", "API audience"},
+		{"API_AUDIENCE", "rag\t", "API audience"},
+		{"API_RATE_LIMIT_PER_MEMBER", "0", "API per-member rate limit"},
+		{"API_RATE_LIMIT_WINDOW", "999ms", "API rate limit window"},
+		{"API_RATE_LIMIT_WINDOW", "61s", "API rate limit window"},
+		{"API_MAX_BODY_BYTES", "1023", "API max body bytes"},
+		{"API_MAX_BODY_BYTES", "2MiB", "API max body bytes"},
+	} {
+		t.Run(tc.variable+"="+tc.value, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			t.Setenv(Prefix+tc.variable, tc.value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load() error = %v, want %q", err, tc.want)
 			}
 		})
 	}

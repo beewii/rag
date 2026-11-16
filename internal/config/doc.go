@@ -9,6 +9,11 @@
 // distinct, and refuses SMTP credentials without STARTTLS because net/smtp
 // would reject them at send time. TrustedProxies stays empty for direct
 // exposure; TrustedProxyPrefixes parses it for the HTTP adapter.
+// APIAudience, rag by default, is the one audience of 1 to 255 bytes with no
+// whitespace or comma a retrieval API token must contain; the API allows a
+// member APIRateLimitPerMember requests, 60, per APIRateLimitWindow, 1m,
+// between 1s and 1m, and a body of APIMaxBodyBytes, 64KiB, between 1KiB and
+// 1MiB.
 // SourceAllowedNetworks, empty by default, lists the private networks, and
 // outside production the loopback networks, that source connectors may dial;
 // SourceAllowedPrefixes parses it with the same rules. SourceTestTimeout, 10

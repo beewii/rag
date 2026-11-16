@@ -29,6 +29,9 @@ type Config struct {
 	DisplayName              string
 	HTTPClient               *http.Client
 	PlatformPermissionsClaim string
+	// APIAudience is the audience a delegated access token must contain for
+	// VerifyAccessToken. Empty refuses every access token.
+	APIAudience string
 }
 
 // Provider is the OpenID Connect implementation of the auth
@@ -37,6 +40,8 @@ type Provider struct {
 	issuer                   string
 	oauth                    oauth2.Config
 	verifier                 *coreoidc.IDTokenVerifier
+	accessVerifier           *coreoidc.IDTokenVerifier
+	apiAudience              string
 	clientID                 string
 	providerID               string
 	displayName              string
@@ -96,7 +101,11 @@ func New(ctx context.Context, cfg Config) (*Provider, error) {
 			RedirectURL:  cfg.RedirectURL,
 			Scopes:       cfg.Scopes,
 		},
-		verifier:                 provider.Verifier(&coreoidc.Config{ClientID: cfg.ClientID}),
+		verifier: provider.Verifier(&coreoidc.Config{ClientID: cfg.ClientID}),
+		// An access token names its own audiences, checked by
+		// VerifyAccessToken, with the signature algorithms of the ID token.
+		accessVerifier:           provider.Verifier(&coreoidc.Config{SkipClientIDCheck: true}),
+		apiAudience:              cfg.APIAudience,
 		clientID:                 cfg.ClientID,
 		providerID:               cfg.ID,
 		displayName:              cfg.DisplayName,

@@ -142,11 +142,14 @@ name, a path or a token.
 | `unauthorized` | 401 | No bearer token, or a token whose signature, issuer, expiry or audience fails; the response carries `WWW-Authenticate: Bearer` |
 | `forbidden` | 403 | No account for the token in the tenant of the host, an inactive account or membership, or an organization the member does not belong to |
 | `collection_not_found` | 404 | A collection unknown or not readable by the member |
-| `invalid_query` | 400 | A malformed body or identifier, an empty query or one above 2000 code points, a query with a control character or no letter or digit, a limit outside 1 to 8 |
+| `invalid_query` | 400 | A malformed or oversized body or identifier, a missing `collection_id`, an empty query or one above 2000 code points, a query with a control character or no letter or digit, a limit outside 1 to 8 |
 | `too_many_documents` | 422 | A collection above the bound of 20,000 readable entries |
 | `rate_limited` | 429 | The member exceeded the rate limit; the response carries `Retry-After` |
 | `unavailable` | 503 | The embedding service or the index cannot be reached; never an empty result |
 | `internal` | 500 | Any other failure |
+
+A path or a method the API does not serve answers `not_found` (404) or
+`method_not_allowed` (405), in the same shape.
 
 ### Member resolution
 
@@ -154,8 +157,10 @@ name, a path or a token.
   header as a bearer token. Only signed JWT access tokens issued by the
   configured provider (`RAG_AUTH_OIDC_ISSUER_URL`) are accepted, checked
   against its published keys; an opaque token is refused.
-- The token needs a valid signature, the configured issuer, an `exp` claim
-  not past, and an audience containing `RAG_API_AUDIENCE`. A token with
+- The token needs a valid signature, made with an algorithm the provider
+  signs its ID tokens with, the configured issuer, an `exp` claim not past,
+  a subject of 1 to 255 bytes with no control character, and an audience
+  containing `RAG_API_AUDIENCE`. A token with
   several audiences is accepted when one of them is that value. This check
   is separate from the verification of browser ID tokens, which keeps its
   sole-audience rule.
@@ -164,7 +169,8 @@ name, a path or a token.
 - The tenant comes from the request host, as for the interface. The account
   is resolved with the identity rules of the provider callback: the
   principal of the token's issuer and subject, then the attachment of
-  matching accounts by a verified email claim, under
+  matching accounts by a verified email claim, in every tenant as the
+  callback does, under
   [Principals, accounts, and tenant selection](../authentication.md#principals-accounts-and-tenant-selection)
   and [Explicit provisioned identities](../authentication.md#explicit-provisioned-identities).
 - The API uses its own variant of that resolution, not the callback's. It
@@ -179,8 +185,11 @@ name, a path or a token.
 - An active tenant, organization, account and membership are required.
 - The token is verified on every request and never stored, logged or put in
   an error.
-- The rate limit applies per member. #52 sets its values with configuration
-  defaults, as the existing limiters have.
+- The rate limit applies per member, keyed by the tenant, issuer and
+  subject of the token, and counts a request before the member is resolved:
+  60 requests per minute by default (`RAG_API_RATE_LIMIT_PER_MEMBER`,
+  `RAG_API_RATE_LIMIT_WINDOW`), in each process. A request body holds at
+  most 64 KiB (`RAG_API_MAX_BODY_BYTES`); a larger one is `invalid_query`.
 
 ### Standalone and managed
 
@@ -236,11 +245,10 @@ manage.
 | --- | --- |
 | A cited answer produced by RAG for OpenAI-compatible clients, and an identity toward Xolo | #117, after the MVP |
 | The Connections screen | #54, after the MVP |
-| Retrieval over the whole readable set, without a collection | The review that asks for it |
+| Retrieval over the whole readable set, without a collection | After the MVP |
 | Xolo and external agents as consumers, and tokens for external agents | After the MVP |
-| Opaque access tokens and token introspection | The review that asks for it |
+| Opaque access tokens and token introspection | After the MVP |
 | MCP tool names, schemas and transport | #53 |
-| Rate-limit values and the request body bound | #52 |
 | Caching effective access, and lifting the 20,000 bound | Epic 9 review (#57) |
 | An approximate vector ranking for large tenants: the MVP ranks exactly every chunk that passes the access filter | Epic 9 review (#57) |
 | Relevance tuning and reranking | Epic 10 review |

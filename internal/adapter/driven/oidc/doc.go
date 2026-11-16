@@ -19,4 +19,12 @@
 // jti and bounded iat/exp. The five-minute lifetime and age, one-minute future
 // skew and sole audience are the local profile. sid does not narrow the
 // principal-wide scope. Raw logout tokens never leave verification as data.
+//
+// VerifyAccessToken checks the delegated access tokens of the retrieval API
+// with a second verifier of the same discovered provider, which skips the
+// client check: a signed JWT of the issuer, with the algorithms of its ID
+// tokens, an exp not past, a subject of 1 to 255 bytes without a control
+// character, and an audience that contains Config.APIAudience among any
+// others. It returns identity claims only, never the platform permissions,
+// and refuses with one error that names no failed check.
 package oidc

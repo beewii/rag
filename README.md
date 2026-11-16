@@ -19,10 +19,10 @@ OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS, HTTP
 safety middleware, and one explicit CI pipeline. On top of it, the code
 implements S3 and SMB sources with their synchronized catalog, transient
 extraction with OCR, indexing through versioned profiles, collections with
-member and team grants, catalog and keyword search with snippets, and the
-hybrid retrieval service. The retrieval API, the MCP server, and the Chat
-integration that call it are decided in the
-[epic 8 review](docs/implementation/08-exposure.md) and not built yet.
+member and team grants, catalog and keyword search with snippets, the hybrid
+retrieval service and its REST API. The MCP server and the Chat integration
+are decided in the [epic 8 review](docs/implementation/08-exposure.md) and
+not built yet.
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and
@@ -220,6 +220,7 @@ internal/adapter/driven/indecisserve/         embeddings through the OpenAI-comp
 internal/adapter/driven/collectionaccess/     the indexing access port, served by the collections access service
 internal/architecture/                        tests of cross-package rules, such as the read path guard
 internal/adapter/driving/http/                public host routing and server-rendered pages
+internal/adapter/driving/retrievalapi/        retrieval REST API under /api/v1 on tenant hosts
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              RAG_* configuration
@@ -325,8 +326,38 @@ before their fusion by reciprocal rank and the limit of 6 passages, 8 at
 most. `persistence.RetrievalStore` names the documents, sources and
 collection. A collection the member may not read is not found, and one with
 no readable document returns nothing without calling indecis-serve or the
-index. The retrieval API (#52) and the MCP server (#53) will call it; `serve`
-does not wire it yet.
+index. The retrieval API calls it, and the MCP server (#53) will.
+
+The retrieval API, `internal/adapter/driving/retrievalapi`, serves it to a
+client acting for a member, under `/api/v1` on tenant hosts only: the base
+origin answers 404.
+
+| Route | Answer |
+|---|---|
+| `GET /api/v1/organizations/{organization_id}/collections` | `{"collections": [{"id", "name"}]}`, the collections the member may read, by name |
+| `POST /api/v1/organizations/{organization_id}/retrieve` | for `{"query", "collection_id", "limit"}`, `{"passages": [{"text", "score", "document": {"id", "name", "path"}, "source": {"id", "name"}, "collection": {"id", "name"}}]}`, best first; no match is `{"passages": []}` |
+
+A request carries the member's delegated access token as `Authorization:
+Bearer`. Only the generic OpenID Connect provider verifies it: a signed JWT of
+`RAG_AUTH_OIDC_ISSUER_URL`, not expired, with a subject and an audience that
+contains `RAG_API_AUDIENCE`; without that provider every request is
+`unauthorized`. The member is resolved on every request with the identity
+rules of the sign-in callback, attaching a provisioned account on the first
+request, but never touches the platform role, records no sign-in, creates no
+session, and writes nothing when it refuses. Requests count against
+`RAG_API_RATE_LIMIT_PER_MEMBER` per `RAG_API_RATE_LIMIT_WINDOW` in each
+process, before the member is resolved. Errors are
+`application/problem+json` with `status`, `title` and a `code`:
+`unauthorized` (401), `forbidden` (403), `collection_not_found` (404),
+`invalid_query` (400), `too_many_documents` (422), `rate_limited` (429),
+`unavailable` (503) and `internal` (500), plus `not_found` and
+`method_not_allowed` for what the API does not serve. Every response carries
+`Cache-Control: no-store`, and no error or log line carries a query, a
+passage, a name, a path or a token. `serve` embeds queries through
+indecis-serve when `RAG_EMBEDDING_URL` is set; otherwise retrieval answers
+`unavailable`. `internal/adapter/driving/retrievalapi/testdata/contract.json`
+fixes the JSON shapes, and `go test ./internal/adapter/driving/retrievalapi
+-run Contract` checks them.
 Search in RAG follows [the epic 7 review](docs/implementation/07-search.md):
 every member searches the catalog metadata and the passage text of the
 collections they may read, filters combine in the
@@ -702,6 +733,10 @@ Important variables:
 | `RAG_AUTH_PROVIDER_TIMEOUT` | `15s` |
 | `RAG_AUTH_RATE_LIMIT_PER_CLIENT` | `30` per tenant, client, and minute |
 | `RAG_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
+| `RAG_API_AUDIENCE` | `rag`; one audience of 1 to 255 bytes, no whitespace or comma, that a retrieval API token must contain |
+| `RAG_API_RATE_LIMIT_PER_MEMBER` | `60` retrieval API requests per member and window, in each process |
+| `RAG_API_RATE_LIMIT_WINDOW` | `1m`; between `1s` and `1m` |
+| `RAG_API_MAX_BODY_BYTES` | `64KiB`; between `1KiB` and `1MiB` |
 | `RAG_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
 | `RAG_SOURCE_ALLOWED_NETWORKS` | empty (connectors reach public addresses only; loopback may be listed outside production) |
 | `RAG_SOURCE_TEST_TIMEOUT` | `10s`; positive, at most `20s`, so a connection test fits the 30-second write timeout of the server |

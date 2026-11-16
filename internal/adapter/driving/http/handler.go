@@ -48,6 +48,9 @@ type Options struct {
 	// Search serves the Search screen, open to every member; nil leaves it
 	// unregistered.
 	Search searchManager
+	// API serves the retrieval API under /api/ on tenant hosts, a separate
+	// driving adapter; nil leaves /api/ to the web routes, which serve none.
+	API retrievalAPI
 
 	BaseURL                string
 	FormActionOrigins      []string
@@ -84,6 +87,7 @@ type handler struct {
 	indexConsole          indexingConsole
 	collectionConsole     collectionManager
 	searchConsole         searchManager
+	api                   retrievalAPI
 	platform              platformManager
 	authOrigin            *url.URL
 	baseHostname          string
@@ -137,7 +141,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, platform: options.Platform,
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform,
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:         !options.Development,
@@ -199,6 +203,7 @@ func NewHandler(options Options) http.Handler {
 
 	var result http.Handler = http.HandlerFunc(h.dispatch)
 	result = http.NewCrossOriginProtection().Handler(result)
+	result = apiNoStore(result)
 	result = maxBody(result, maxRequestBody)
 	result = requestLogging(logger, result)
 	result = localize(locales, defaultLocale, h.localeCookieName, result)
@@ -261,6 +266,10 @@ func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {
 		h.globalMux.ServeHTTP(w, r)
 		return
 	}
+	if h.api != nil && isAPIPath(r.URL.Path) {
+		h.serveAPI(w, r)
+		return
+	}
 	hostname, err := normalizeRequestHostname(r.Host)
 	if err != nil {
 		h.notFound(w, r)
@@ -286,6 +295,52 @@ func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := context.WithValue(r.Context(), tenantKey, tenant)
 	h.tenantMux.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// retrievalAPI is the retrieval API adapter, served with the tenant of the
+// request host.
+type retrievalAPI interface {
+	// ServeTenant serves an /api/ request; an empty tenant answers not_found.
+	ServeTenant(w http.ResponseWriter, r *http.Request, tenantID string)
+	// Fail answers a request whose host could not be resolved.
+	Fail(w http.ResponseWriter, r *http.Request)
+}
+
+func isAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
+}
+
+// serveAPI routes an /api/ request to the retrieval API, on tenant hosts
+// only: the base origin and a host that names no active tenant reach it
+// with no tenant, which it answers not_found.
+func (h *handler) serveAPI(w http.ResponseWriter, r *http.Request) {
+	hostname, err := normalizeRequestHostname(r.Host)
+	if err != nil || hostname == h.baseHostname || h.tenancy == nil {
+		h.api.ServeTenant(w, r, "")
+		return
+	}
+	tenant, err := h.tenancy.ResolveActiveTenantByHostname(r.Context(), hostname)
+	if errors.Is(err, tenantdomain.ErrNotFound) {
+		h.api.ServeTenant(w, r, "")
+		return
+	}
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "resolve tenant hostname", "error", err)
+		h.api.Fail(w, r)
+		return
+	}
+	h.api.ServeTenant(w, r, tenant.ID)
+}
+
+// apiNoStore marks every /api/ response as not to be stored, the refusals
+// of the outer middleware included.
+func apiNoStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isAPIPath(r.URL.Path) {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func normalizeRequestHostname(raw string) (string, error) {

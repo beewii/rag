@@ -116,12 +116,16 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	if err != nil {
 		return err
 	}
-	catalogSearch, closeIndex, err := newSearch(cfg, publicPool)
+	catalogSearch, retriever, closeIndex, err := newSearch(cfg, publicPool)
 	if err != nil {
 		return err
 	}
 	defer closeIndex()
-	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	api, err := newRetrievalAPI(cfg, logger, providers, persistence.NewUserStore(publicPool), catalogSearch, retriever)
+	if err != nil {
+		return err
+	}
+	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on public address %s: %w", publicServer.Addr, err)
@@ -212,10 +216,10 @@ func configureProviders(ctx context.Context, cfg config.Config) ([]driven.Identi
 	if cfg.GitHubEnabled() {
 		providers = append(providers, githubadapter.NewWithHTTPClient(cfg.AuthGitHubClientID, cfg.AuthGitHubClientSecret, cfg.AuthRedirectURL("github"), client))
 	}
-	newOIDC := func(id, issuer, clientID, secret, name string, scopes []string, platformClaim string) error {
+	newOIDC := func(id, issuer, clientID, secret, name string, scopes []string, platformClaim, apiAudience string) error {
 		discoveryCtx, cancel := context.WithTimeout(ctx, cfg.AuthDiscoveryTimeout)
 		defer cancel()
-		provider, err := oidc.New(discoveryCtx, oidc.Config{ID: id, IssuerURL: issuer, ClientID: clientID, ClientSecret: secret, RedirectURL: cfg.AuthRedirectURL(id), Scopes: scopes, DisplayName: name, HTTPClient: client, PlatformPermissionsClaim: platformClaim})
+		provider, err := oidc.New(discoveryCtx, oidc.Config{ID: id, IssuerURL: issuer, ClientID: clientID, ClientSecret: secret, RedirectURL: cfg.AuthRedirectURL(id), Scopes: scopes, DisplayName: name, HTTPClient: client, PlatformPermissionsClaim: platformClaim, APIAudience: apiAudience})
 		if err != nil {
 			return fmt.Errorf("configure %s identity provider: %w", id, err)
 		}
@@ -223,12 +227,12 @@ func configureProviders(ctx context.Context, cfg config.Config) ([]driven.Identi
 		return nil
 	}
 	if cfg.GoogleEnabled() {
-		if err := newOIDC("google", "https://accounts.google.com", cfg.AuthGoogleClientID, cfg.AuthGoogleClientSecret, "Google", []string{"openid", "profile", "email"}, ""); err != nil {
+		if err := newOIDC("google", "https://accounts.google.com", cfg.AuthGoogleClientID, cfg.AuthGoogleClientSecret, "Google", []string{"openid", "profile", "email"}, "", ""); err != nil {
 			return nil, err
 		}
 	}
 	if cfg.OIDCEnabled() {
-		if err := newOIDC("oidc", cfg.AuthOIDCIssuerURL, cfg.AuthOIDCClientID, cfg.AuthOIDCClientSecret, cfg.AuthOIDCProviderName, cfg.AuthOIDCScopes, cfg.AuthOIDCPlatformPermissionsClaim); err != nil {
+		if err := newOIDC("oidc", cfg.AuthOIDCIssuerURL, cfg.AuthOIDCClientID, cfg.AuthOIDCClientSecret, cfg.AuthOIDCProviderName, cfg.AuthOIDCScopes, cfg.AuthOIDCPlatformPermissionsClaim, cfg.APIAudience); err != nil {
 			return nil, err
 		}
 	}

@@ -57,4 +57,13 @@
 // AccountDeleted is a read-only lifecycle state. Deletion sets disabled_at so
 // existing access resolution denies the account. Physical account removal keeps
 // principals shared by other tenants; orphan retention remains independent.
+//
+// APIMembers authenticates the retrieval API, with no session: Verify checks
+// a delegated access token through the AccessTokenVerifier port, which a
+// deployment without the generic OpenID Connect provider leaves nil so that
+// every token is refused, and Resolve finds the member of an organization of
+// the tenant of the host through the APIMemberStore port. That resolution
+// follows the identity rules of the provider callback, never reads or writes
+// the platform role, records no sign-in, creates no session, and writes
+// nothing when it refuses with ErrAPIMemberRefused.
 package auth
