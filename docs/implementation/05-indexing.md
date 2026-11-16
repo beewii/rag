@@ -17,8 +17,8 @@ collection (epic 6), and no quality tuning (epic 10).
 
 - Embeddings come from `indecis-serve`, the HTTP server of indecis, over its
   OpenAI-compatible `/v1/embeddings` endpoint. RAG does not call Xolo for
-  embeddings: Xolo stays the model gateway of Chat and a consumer of the MCP
-  server (epic 8).
+  embeddings: Xolo stays the model gateway of Chat, and may consume the MCP
+  server after the MVP ([epic 8 review](08-exposure.md#mcp-server)).
 - The embedding port belongs to the indexing context
   (`internal/core/indexing`): a batch of texts in, one vector per text out,
   for the model of a profile. One driven adapter implements it over the
@@ -388,7 +388,7 @@ and the `RAG_INDEXING_*` ones with #36.
 | Choosing the profile per organization | The review that asks for it, after the MVP |
 | Embedding usage counters per organization | Epic 9 review |
 | Whether the index of a suspended owner stays searchable | Settled: searched by nobody while it lasts, [epic 7 review](07-search.md#suspension) |
-| Use of the vector leg in search and retrieval | Not in the Search screen, [epic 7 review](07-search.md#content-search); epic 8 review for retrieval |
+| Use of the vector leg in search and retrieval | Not in the Search screen, [epic 7 review](07-search.md#content-search); hybrid in retrieval, [epic 8 review](08-exposure.md#retrieval) |
 | Showing an embedding service outage on the Indexing screen | Epic 9 review |
 
 ## Exit criteria

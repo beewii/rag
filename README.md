@@ -15,8 +15,12 @@ boundaries.
 The current code is the foundation those capabilities build on: a Cobra CLI,
 PostgreSQL row-level security, tenant and organization provisioning, direct
 OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS, HTTP
-safety middleware, and one explicit CI pipeline. No document capability is
-implemented yet.
+safety middleware, and one explicit CI pipeline. On top of it, the code
+implements S3 and SMB sources with their synchronized catalog, transient
+extraction with OCR, indexing through versioned profiles, collections with
+member and team grants, and catalog and keyword search with snippets. The
+retrieval API, the MCP server, and the Chat integration are decided in the
+[epic 8 review](docs/implementation/08-exposure.md) and not built yet.
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and

@@ -147,7 +147,7 @@ retrieval API or MCP server (epic 8), no semantic or hybrid retrieval (epic
 
 | Topic | Owner |
 | --- | --- |
-| Use of the vector leg, and hybrid retrieval | Epic 8 review |
+| Use of the vector leg, and hybrid retrieval | Settled: hybrid in retrieval, not in this search, [epic 8 review](08-exposure.md#retrieval) |
 | Caching or materializing effective access, and lifting the 20,000 bound | Epic 9 review |
 | Choosing or forcing the language of a query or a passage, or disabling language detection, which needs an amoxtli option or a new indexing profile | Epic 10 review |
 | Query syntax beyond plain terms: phrases, exclusions, wildcards | Epic 10 review |
