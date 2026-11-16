@@ -5,18 +5,23 @@ Organizations connect external document sources, keep a document catalog in
 sync, index content, and group documents into collections that carry access.
 People find documents with a catalog and keyword search. Chat performs
 retrieval-augmented generation: when a prompt is linked to a collection, it
-asks RAG, through its API or MCP server and with the member's delegated
-token, for the passages that member may read. Embeddings come from
-indecis-serve, and Console provisions tenants, members, and teams. Source
-files stay where they are: RAG keeps only metadata and derived indexes. See
+asks RAG, through its retrieval API and with the member's delegated token,
+for the passages that member may read. An MCP server exposes the same
+capabilities. Embeddings come from indecis-serve, and Console provisions
+tenants, members, and teams. Source files stay where they are: RAG keeps
+only metadata and derived indexes. See
 [Product vision](docs/product-vision.md) for the goal, invariants, and MVP
 boundaries.
 
 The current code is the foundation those capabilities build on: a Cobra CLI,
 PostgreSQL row-level security, tenant and organization provisioning, direct
 OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS, HTTP
-safety middleware, and one explicit CI pipeline. No document capability is
-implemented yet.
+safety middleware, and one explicit CI pipeline. On top of it, the code
+implements S3 and SMB sources with their synchronized catalog, transient
+extraction with OCR, indexing through versioned profiles, collections with
+member and team grants, and catalog and keyword search with snippets. The
+retrieval API, the MCP server, and the Chat integration are decided in the
+[epic 8 review](docs/implementation/08-exposure.md) and not built yet.
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and

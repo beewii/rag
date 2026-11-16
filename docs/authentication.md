@@ -272,6 +272,19 @@ watermarks, preserving sessions and accounts; it removes the new guarantees.
 When re-enabling after rollback/reapply, wait for the five-minute token lifetime
 plus one-minute skew window before accepting logout traffic.
 
+## Delegated access tokens
+
+The retrieval API and the MCP server, decided in the
+[epic 8 review](implementation/08-exposure.md#member-resolution) and built by
+#52 and #53, authenticate a member with a bearer access token instead of a
+session. They accept a signed JWT access token from the configured issuer
+whose audience contains `RAG_API_AUDIENCE` (default `rag`), several audiences
+included. They resolve the account with the identity rules of the provider
+callback, in a variant that never touches the platform role, records no
+sign-in time, writes nothing on a refusal, and creates no session. The token
+is never stored or logged. Browser ID token verification is unchanged and
+keeps its sole-audience rule.
+
 ## Rollout compatibility
 
 Deploy replicas running this flow together, or briefly stop new sign-ins while

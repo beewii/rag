@@ -186,6 +186,12 @@ RAG processes documents it does not own. See
       filter choice or snippet, and no log line carries a query or a
       snippet. See the
       [epic 7 review](implementation/07-search.md#personal-data).
+- [ ] Retrieval returns passages of one readable collection only, never
+      caches them, and no log line or error carries a query, a passage or a
+      token. Query text reaches indecis-serve for its embedding. Chat keeps
+      the references of cited passages, never their text, under its own
+      retention. See the
+      [epic 8 review](implementation/08-exposure.md#personal-data).
 
 ## Retention and deletion
 

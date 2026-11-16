@@ -99,9 +99,14 @@ domain, member, and collection rules on every call.
 
 ### Retrieval for Chat
 
-- Semantic retrieval, ideally combined with full-text matching, returns the
-  relevant passages with references to their documents and sources.
+- Hybrid retrieval, semantic and full-text, returns the relevant passages of
+  one collection with references to their documents, sources, and
+  collections.
 - It only ever searches the collections the requesting member may read.
+- Chat links a conversation to at most one collection, and a conversation
+  without one never calls RAG. Chat writes the answer, cites the passages it
+  used, and keeps their references, never their text. See the
+  [epic 8 review](implementation/08-exposure.md).
 
 ### Collections and access
 
@@ -127,9 +132,12 @@ domain, member, and collection rules on every call.
 
 - An authenticated API returns retrieval results traceable to their source
   documents, and an MCP server exposes the same capabilities.
-- Both authenticate the member with the delegated access token for the
-  `rag` audience. In the MVP, Chat is their only consumer and RAG issues
-  no API key of its own; tokens for external agents are a later extension.
+- Both authenticate the member with the delegated access token whose audience
+  contains the configured RAG audience, `rag` by default. In the MVP, Chat is
+  the only consumer of the API, the MCP server has none yet, RAG issues no API
+  key of its own, and RAG has no identity toward Xolo. Tokens for external
+  agents and a cited answer produced by RAG are later extensions. See the
+  [epic 8 review](implementation/08-exposure.md).
 - Both go through the same core services and authorization checks as the web
   interface. No access protocol can bypass collection access lists.
 
@@ -245,5 +253,9 @@ for that member, without durable retention of original files.
 ## Current state
 
 The foundation provides tenants, organizations, members, teams,
-authentication, provisioning, audit, and resource lifecycle. None of the
-document capabilities above exists yet; they are built one slice at a time.
+authentication, provisioning, audit, and resource lifecycle. On top of it,
+the MVP scope of epics 1 to 7 is built: source connections and
+synchronization, extraction, indexing, collections and access, and search in
+RAG. Retrieval for Chat and exposure are decided in the
+[epic 8 review](implementation/08-exposure.md) and built next, one slice at a
+time.

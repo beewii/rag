@@ -14,8 +14,8 @@ and the repository guidance stay normative.
 ## Starting point
 
 The foundation provides tenants, organizations, members, teams,
-authentication, provisioning, audit, and resource lifecycle. No document
-capability exists yet.
+authentication, provisioning, audit, and resource lifecycle. The MVP scope of
+epics 1 to 7 is built on top of it; epic 8 is decided and built next.
 
 The plan builds on these components:
 
@@ -29,7 +29,7 @@ The plan builds on these components:
 
 The interface follows the Apps BeeWii v2 design system and the MVP design
 canvas (sources, source catalog, sync runs, collections, collection documents,
-collection access, indexing, connections).
+collection access, indexing; connections after the MVP).
 
 ## Overview
 
@@ -43,8 +43,8 @@ External sources         RAG                                        Consumers
                    |      -> Indexing (amoxtli)              |
    indecis-serve <-|           embeddings                    |----> REST API  --> Chat
                    |                                         |
-            Xolo <-| Collections and access -> Search        |----> MCP server --> Xolo,
-                   +-----------------------------------------+                     agents
+                   | Collections and access -> Search        |----> MCP server --> Xolo, agents
+                   +-----------------------------------------+                     (after the MVP)
 ```
 
 - The existing modular monolith is kept: one core package per context, with
@@ -65,7 +65,7 @@ External sources         RAG                                        Consumers
 | 5 | Indexing | Split, embed, and index content; track the state of each document | Indexing |
 | 6 | Collections and access | Group documents and grant access to members and teams | Collections, Collection documents, Collection access |
 | 7 | Search in RAG | Search the catalog and the content from the interface | Search |
-| 8 | Exposure | Search REST API and MCP server for Chat, Xolo, and agents | Connections |
+| 8 | Exposure | Retrieval REST API for Chat, the Chat integration, and an MCP server on the same services | - (Connections after the MVP) |
 | 9 | Operations | Audit, purge, observability, backup, non-leak tests | - |
 | 10 | Quality | Measured retrieval quality gains (per-tenant tuning, local judge) | Later |
 
@@ -92,7 +92,7 @@ not decisions: each one is reviewed and confirmed in the review of its epic.
 | 5 | Source of embeddings; indexing profiles; work queue | Settled: [epic 5 review](05-indexing.md) |
 | 6 | Access model (collection grants or identity-provider groups) | Settled: [epic 6 review](06-collections-and-access.md) |
 | 7 | Search scope; persisted text for snippets | Settled: [epic 7 review](07-search.md) |
-| 8 | Answer generation in RAG; contract for Chat; authentication of external clients; identity toward Xolo | Cited answer in RAG, OpenAI-compatible API for Chat, scoped API keys, one Xolo application token per organization |
+| 8 | Answer generation in RAG; contract for Chat; authentication of external clients; identity toward Xolo | Settled: [epic 8 review](08-exposure.md) |
 | 9 | Retention, counters, logging | - |
 
 ## How this directory evolves
