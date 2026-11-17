@@ -225,7 +225,7 @@ internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              RAG_* configuration
 internal/i18n/                                embedded message catalogs and language negotiation
-assets/                                       embedded CSS, fonts, HTMX, and the shadcn-templ bundle
+assets/                                       embedded CSS, fonts, HTMX, the shadcn-templ bundle, and application scripts
 docs/                                         extension and operational guidance
 ```
 
@@ -559,7 +559,10 @@ it together with `github.com/a-h/templ` through
 generation targets; do not edit generated templ or compiled CSS. `make assets`
 copies HTMX from the pinned npm package into `assets/vendor/` and builds the
 component JavaScript bundle of the module into `assets/js/`, neither of which is
-committed. The layout loads both.
+committed. The layout loads both, and the application scripts of `assets/app/`,
+which are committed source: `selection.js` shows the checkbox in the head of a
+documents table that selects or clears its whole page. Each script only
+enhances a page that works without it.
 
 ## Database roles and configuration
 

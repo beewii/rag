@@ -26,6 +26,7 @@ templ layout(title string) {
 			<link rel="stylesheet" href="/assets/css/output.css"/>
 			<script defer src="/assets/vendor/htmx.min.js"></script>
 			@components.Scripts()
+			<script defer src="/assets/app/selection.js"></script>
 		</head>
 		<body class="min-h-screen style-nova" hx-boost="true">
 			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">{ t(ctx, "layout.skip_to_content") }</a>

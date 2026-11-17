@@ -241,6 +241,7 @@
   "collections.documents.field.document": "Document",
   "collections.documents.field.source": "Source",
   "collections.documents.select": "Select %s",
+  "collections.documents.select_all": "Select every document of this page",
   "collections.documents.missed": "Missing from the last discovery",
   "collections.documents.remove": "Remove selected",
   "collections.documents.removed": {

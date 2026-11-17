@@ -148,9 +148,11 @@ templ documentNotice(message string) {
 	}
 }
 
-// documentTable lists documents with a checkbox each, named entry_id. The
-// checkbox is native: the shadcn-templ one hides its input with an inline
-// style, which the content security policy refuses.
+// documentTable lists documents with a checkbox each, named entry_id, and a
+// checkbox in its head that selects or clears the whole page, which
+// assets/app/selection.js shows and drives. The checkboxes are native: the
+// shadcn-templ one hides its input with an inline style, which the content
+// security policy refuses.
 templ documentTable(documents []collectiondomain.Document, caption string) {
 	<div class="bw-panel overflow-hidden">
 		@table.Table() {
@@ -161,6 +163,7 @@ templ documentTable(documents []collectiondomain.Document, caption string) {
 				@table.Row() {
 					@table.Head(table.HeadProps{Class: "w-10"}) {
 						<span class="sr-only">{ t(ctx, "collections.documents.field.select") }</span>
+						<input class="size-4 accent-brand" type="checkbox" data-select-all="entry_id" aria-label={ t(ctx, "collections.documents.select_all") } hidden/>
 					}
 					@table.Head() {
 						{ t(ctx, "collections.documents.field.document") }

@@ -129,8 +129,10 @@
 // adapter. shadcn-templ primitives are imported directly from
 // github.com/axadrn/shadcn-templ/v2/components and composed in views. The
 // shared layout renders the module's components.Scripts once, which loads the
-// bundle make assets builds into assets/js. Theme changes belong in
-// assets/css/globals.css and assets/css/beewii.css.
+// bundle make assets builds into assets/js, then the application scripts of
+// assets/app, which only enhance a page that works without them: the head
+// checkbox of a documents table, rendered hidden, selects or clears its page.
+// Theme changes belong in assets/css/globals.css and assets/css/beewii.css.
 //
 // Pages of one organization and the pages of the tenant console render inside
 // components/appshell, from the *Main component, so a full document and an

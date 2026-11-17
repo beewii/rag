@@ -90,6 +90,10 @@ func newFakeCollectionDocuments() *fakeCollections {
 	return collections
 }
 
+// selectAll is the head checkbox of a documents table: unnamed, so it is
+// never submitted, and hidden until assets/app/selection.js shows it.
+const selectAll = `<input class="size-4 accent-brand" type="checkbox" data-select-all="entry_id" aria-label="Select every document of this page" hidden>`
+
 func TestCollectionDocumentPagesRenderDocumentAndFragment(t *testing.T) {
 	collections := newFakeCollectionDocuments()
 	handler := newCollectionTestHandler(tenantdomain.OrganizationRoleAdmin, collections, nil, nil)
@@ -115,6 +119,9 @@ func TestCollectionDocumentPagesRenderDocumentAndFragment(t *testing.T) {
 		fragment := getSource(t, handler, path, true)
 		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), "main-content") {
 			t.Errorf("GET %s fragment status=%d", path, fragment.Code)
+		}
+		if path != item && (!strings.Contains(body, selectAll) || !strings.Contains(fragment.Body.String(), selectAll)) {
+			t.Errorf("GET %s lacks the checkbox that selects the whole page", path)
 		}
 	}
 	// The paths are visited in map order: find the filtered query.
@@ -203,6 +210,27 @@ func TestAddCollectionDocumentsKeepsTheFilter(t *testing.T) {
 	}
 	if actor := collections.actors[len(collections.actors)-1]; actor.UserID != httpUserID || len(actor.RequestID) != 32 {
 		t.Fatalf("actor = %+v", actor)
+	}
+}
+
+// The head checkbox selects every document of a page: a whole page must fit
+// in one change.
+func TestAWholePageOfDocumentsFitsOneChange(t *testing.T) {
+	if collectionDocumentsPageLength > collectiondomain.MaxSelection {
+		t.Fatalf("a page of %d documents exceeds the %d a change accepts", collectionDocumentsPageLength, collectiondomain.MaxSelection)
+	}
+	item := "/o/main/collections/" + httpCollectionID
+	page := url.Values{}
+	for range collectionDocumentsPageLength {
+		page.Add("entry_id", httpEntryB)
+	}
+	for path, want := range map[string]string{item + "/documents": item + "/documents/add?added=", item + "/documents/remove": item + "/documents?removed="} {
+		collections := newFakeCollectionDocuments()
+		collections.unlinked = collectionDocumentsPageLength
+		rec := postSource(t, newCollectionTestHandler(tenantdomain.OrganizationRoleAdmin, collections, nil, nil), path, page)
+		if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), want) || len(collections.selection) != collectionDocumentsPageLength {
+			t.Errorf("POST %s with a whole page: status=%d location=%q selected=%d", path, rec.Code, rec.Header().Get("Location"), len(collections.selection))
+		}
 	}
 }
 
