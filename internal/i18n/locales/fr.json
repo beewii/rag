@@ -6,6 +6,7 @@
   "theme.dark": "Sombre",
   "theme.system": "Système",
 
+  "layout.source_code": "Code source",
   "layout.skip_to_content": "Aller au contenu",
   "nav.organizations": "Organisations",
   "nav.tenant_console": "Console du locataire",

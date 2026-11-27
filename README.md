@@ -541,10 +541,15 @@ navigation (RAG, then Chat and Console when `RAG_CHAT_URL` and
 `RAG_CONSOLE_URL` name them, then the organizations), the navigation groups
 the viewer may open with a lock on what the control plane owns, the account
 menu at the bottom (appearance, language, organizations, tenant console,
-sign-out), and a top bar with the breadcrumb and the search. The organization
+sign-out), and a top bar with the breadcrumb, the search, and the source code
+link. The organization
 home shows a manager the figures of its sources, indexing and collections with
 what needs an action, and a reader the search and the readable collections.
 Sign-in and the tenant and organization choosers keep a centered layout.
+Every page links to `RAG_SOURCE_URL`, the AGPLv3 section 13 source offer: the
+shell in its top bar, the pages outside it (centered screens, platform,
+notices, not found, authentication failure) in their own content, since an
+HTMX fragment carries no layout.
 Without JavaScript, a fallback navigation keeps every navigation destination,
 the organization chooser, the switches, and the sign-out reachable. The content security policy refuses inline style
 attributes, so the theme supplies the widths the sidebar primitive would set
@@ -735,6 +740,7 @@ Important variables:
 | `RAG_DEFAULT_LOCALE` | `en`; must name a catalog in `internal/i18n/locales` |
 | `RAG_CONSOLE_URL` | empty (Console absent from the application switcher); absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
 | `RAG_CHAT_URL` | empty (Chat absent from the application switcher); same rules as `RAG_CONSOLE_URL` |
+| `RAG_SOURCE_URL` | empty; development only, otherwise an absolute https URL of at most 2048 characters, without credentials or fragment |
 | `RAG_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `RAG_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
 | `RAG_AUTH_REQUEST_TTL` | `10m` |
@@ -1237,6 +1243,15 @@ availability; retrying idempotent PUTs is safe.
 
 ## Upgrade and rollback boundary
 
+`RAG_SOURCE_URL` is required outside development since the move to
+AGPL-3.0-only. Every command that loads the configuration (`serve`, `worker`,
+`migrate` and the others) fails validation without it. Set it to the public
+https location of the source code of the deployed build, including your own
+changes: every page links to it, as AGPLv3 section 13 requires. This change
+ships in the same release as the plugin SDK (`pkg/pluginsdk`), which
+`LICENSE-EXCEPTION` names. Before the release, check anonymously that the link
+on the sign-in page serves the source of the released revision.
+
 Migration `000006` is not compatible with old binaries. Stop replicas, back up
 the database, apply it with the owner URL, deploy the new server and worker,
 then verify every callback and hostname. The migration preserves accounts and
@@ -1378,3 +1393,29 @@ stop workers first. It preserves the event feed and resource data. The managed
 worker performs audit/publication, orphan-principal and terminal-delivery
 maintenance at startup and hourly. Review retention values for the deployment
 before first startup, and protect database backups containing signing secrets.
+
+## License
+
+The RAG core is distributed under the [AGPL-3.0-only](LICENSE.md) license,
+with the additional permission granted by [LICENSE-EXCEPTION](LICENSE-EXCEPTION):
+a plugin may be distributed under any license when it
+
+1. runs as its own executable, outside RAG;
+2. communicates with it only through the plugin SDK gRPC services and, for a
+   plugin that serves a user interface, the HTTP requests the host forwards
+   under the SDK contract;
+3. incorporates no source code of the core other than the SDK.
+
+The permission does not cover changes to the core, dynamic loading, direct
+database access, undocumented internal interfaces, or forks; see the LIMITS
+section of the exception.
+
+- The plugin SDK (`pkg/pluginsdk`) is distributed under the Apache License 2.0.
+- Bundled plugins under `plugins/` are part of the core and are AGPL-3.0-only.
+- Section 13 of the AGPLv3 requires offering the corresponding source code to
+  every user who interacts with RAG over a network: `RAG_SOURCE_URL` is that
+  offer, linked from every page.
+- The container image carries `LICENSE.md` and `LICENSE-EXCEPTION` in
+  `/usr/share/doc/rag/`.
+- Revisions committed before this change remain available under the MIT
+  license they were committed with.

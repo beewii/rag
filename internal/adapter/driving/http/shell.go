@@ -161,14 +161,15 @@ func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Org
 	ctx := r.Context()
 	identity := identityFromRequest(r)
 	shell := appshell.Props{
-		SidebarID: "app-sidebar",
-		Collapsed: sidebarCollapsed(r),
-		Product:   "RAG",
-		Switcher:  appshell.Switcher{Current: scope, AllHref: "/organizations"},
-		Crumbs:    crumbs,
-		Account:   appshell.Account{Name: identity.DisplayName, Email: identity.Email, OrganizationsHref: "/organizations", ConsoleHref: h.consoleURL},
-		Theme:     themeSwitch(ctx),
-		Locale:    localeSwitch(ctx),
+		SidebarID:      "app-sidebar",
+		Collapsed:      sidebarCollapsed(r),
+		Product:        "RAG",
+		Switcher:       appshell.Switcher{Current: scope, AllHref: "/organizations"},
+		Crumbs:         crumbs,
+		Account:        appshell.Account{Name: identity.DisplayName, Email: identity.Email, OrganizationsHref: "/organizations", ConsoleHref: h.consoleURL},
+		SourceCodeHref: h.sourceCodeURL,
+		Theme:          themeSwitch(ctx),
+		Locale:         localeSwitch(ctx),
 		Labels: appshell.Labels{
 			Navigation:          t(ctx, "shell.navigation"),
 			Switcher:            t(ctx, "shell.switcher"),
@@ -183,6 +184,7 @@ func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Org
 			SignOut:             t(ctx, "action.sign_out"),
 			Managed:             t(ctx, "shell.managed"),
 			Search:              t(ctx, "search.title"),
+			SourceCode:          t(ctx, "layout.source_code"),
 			ToggleSidebar:       t(ctx, "shell.toggle_sidebar"),
 			Breadcrumb:          t(ctx, "shell.breadcrumb"),
 			Fallback:            t(ctx, "shell.fallback"),

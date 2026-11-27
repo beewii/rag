@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -72,6 +73,8 @@ type Config struct {
 	// application switcher of the shell.
 	ConsoleURL string `env:"CONSOLE_URL" envDefault:""`
 	ChatURL    string `env:"CHAT_URL" envDefault:""`
+	// SourceURL is the AGPLv3 section 13 source offer linked from every page.
+	SourceURL string `env:"SOURCE_URL" envDefault:""`
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -392,6 +395,7 @@ func (c Config) Validate() error {
 	}
 	errs = append(errs, validateApplicationURL("console URL", c.ConsoleURL, c.Environment)...)
 	errs = append(errs, validateApplicationURL("chat URL", c.ChatURL, c.Environment)...)
+	errs = append(errs, validateSourceURL(c.SourceURL, c.Environment)...)
 	// Zero disables the cache. The upper bound keeps a suspended tenant or a
 	// removed hostname from staying reachable for long after provisioning.
 	if c.TenantCacheTTL < 0 || c.TenantCacheTTL > time.Minute {
@@ -752,4 +756,32 @@ func validateApplicationURL(name, value string, environment Environment) []error
 		return []error{fmt.Errorf("production %s must use https", name)}
 	}
 	return nil
+}
+
+func validateSourceURL(value string, environment Environment) []error {
+	if value == "" {
+		if environment != Development {
+			return []error{errors.New("source URL is required outside development")}
+		}
+		return nil
+	}
+	if len(value) > maxApplicationURLLength {
+		return []error{fmt.Errorf("source URL must be at most %d characters", maxApplicationURLLength)}
+	}
+	// A bare trailing "#" parses to an empty Fragment, so the raw value is checked.
+	source, err := url.Parse(value)
+	if err != nil || strings.TrimSpace(value) != value || !source.IsAbs() || source.Scheme != "https" || source.Hostname() == "" || source.User != nil || strings.Contains(value, "#") || !validPort(source.Port()) {
+		return []error{errors.New("source URL must be an absolute https URL without credentials or fragment")}
+	}
+	return nil
+}
+
+// validPort accepts no port or one from 1 to 65535: url.Parse only checks
+// that a port is made of digits.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	number, err := strconv.Atoi(port)
+	return err == nil && number >= 1 && number <= 65535
 }

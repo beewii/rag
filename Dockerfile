@@ -78,6 +78,8 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384def
 
 COPY --from=poppler /out/ /
 COPY --from=build /out/rag /rag
+# Conveyed object code carries its license and the plugin permission.
+COPY LICENSE.md LICENSE-EXCEPTION /usr/share/doc/rag/
 EXPOSE 8080 8443
 USER nonroot:nonroot
 ENTRYPOINT ["/rag"]
