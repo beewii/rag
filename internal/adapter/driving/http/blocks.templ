@@ -39,8 +39,19 @@ templ centeredScreen() {
 				@preferences.Theme(themeSwitch(ctx))
 				@preferences.Locale(localeSwitch(ctx))
 			</div>
+			@sourceCodeLink("mx-auto block w-fit")
 		</div>
 	</main>
+}
+
+// sourceCodeLink is the AGPLv3 section 13 source offer of the pages outside
+// the shell, whose top bar carries its own. It sits in each page rather than
+// in the layout, because an HTMX fragment carries no layout; an empty URL
+// renders nothing.
+templ sourceCodeLink(class string) {
+	if href := sourceCodeURL(ctx); href != "" {
+		<a href={ templ.SafeURL(href) } rel="noopener" hx-boost="false" class={ "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", class }>{ t(ctx, "layout.source_code") }</a>
+	}
 }
 
 // pageHeader is the head of a page: its title and one sentence, with the

@@ -3,7 +3,7 @@
 // navigation with the application and organization switcher on top, the
 // navigation groups, and the account menu at the bottom, with the theme and
 // language switches, and a top bar with the sidebar trigger, the breadcrumb,
-// and the search.
+// the search, and the source code link (the AGPLv3 section 13 source offer).
 //
 // It composes shadcn-templ primitives and receives translated copy and
 // navigation already filtered by permission from its caller, so it depends on

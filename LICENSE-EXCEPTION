@@ -1,0 +1,52 @@
+Additional permission for plugins - RAG
+
+RAG is distributed under the GNU Affero General Public License version 3
+only (AGPLv3, see LICENSE.md). Pursuant to section 7 of the AGPLv3, the
+copyright holders of RAG grant the following additional permission.
+
+SCOPE
+
+RAG plugins are programs that run in a process separate from RAG and
+communicate with it exclusively through the interfaces defined in the plugin
+SDK module (github.com/beewii/rag/pkg/pluginsdk): its gRPC services and,
+for a plugin that serves a user interface, the HTTP requests RAG forwards
+to it under the contract that module documents.
+
+Notwithstanding any other provision of the AGPLv3, you may convey a plugin,
+in source or object form, under terms of your choice, including proprietary
+terms, without the obligation to license it under the AGPLv3 or to make its
+source code available. Conveying RAG together with such a plugin, or
+arranging for them to be run together, does not by itself make the plugin
+subject to the AGPLv3.
+
+CONDITIONS
+
+This permission applies to a program that:
+
+  a) runs in a process separate from RAG;
+  b) communicates with RAG only through the gRPC services defined in the
+     .proto files of the plugin SDK module and, for a plugin that serves a
+     user interface, through the HTTP requests RAG forwards to it under
+     the contract the plugin SDK module documents;
+  c) incorporates no portion of the source code of RAG, other than the
+     plugin SDK module itself, which is distributed under the Apache
+     License, Version 2.0 (see pkg/pluginsdk/LICENSE).
+
+LIMITS
+
+This permission does not extend to:
+
+  - modifications to RAG itself, including patches required to integrate
+    a plugin, however small;
+  - programs using other forms of interaction, in particular dynamic library
+    loading, direct database access, or undocumented internal interfaces;
+  - forks or modified redistributions of RAG.
+
+Everything outside the scope of this permission remains governed by the
+AGPLv3 alone.
+
+This permission is irrevocable for the versions of RAG to which it is
+attached. It may be omitted or changed for future versions, subject to the
+agreement of the rights holders.
+
+RAG project - 24 November 2026

@@ -105,5 +105,6 @@ templ authFailureMain(messageKey, returnURL string) {
 		if returnURL != "" {
 			<p class="mt-8"><a href={ returnURL } class="font-medium underline underline-offset-4 focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{ t(ctx, "auth_failure.return") }</a></p>
 		}
+		@sourceCodeLink("mt-10 block w-fit")
 	</main>
 }

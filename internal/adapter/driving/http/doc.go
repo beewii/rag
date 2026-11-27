@@ -149,6 +149,15 @@
 // tenant and organization choosers keep a centered layout, with the same
 // switches under it; the notices keep theirs.
 //
+// Options.SourceCodeURL is the AGPLv3 section 13 source offer. The shell
+// renders it in its top bar from appshell.Props.SourceCodeHref; render places
+// it in the context of every template with withSourceCodeURL, and
+// sourceCodeLink renders it in the centered screens, the platform page, the
+// notices, not found and the authentication failure. It never sits in layout:
+// an HTMX fragment carries no layout, so a link held there would disappear
+// after a boosted navigation. Each document and fragment therefore carries
+// exactly one link; an empty URL renders none.
+//
 // The home of an organization (organizationMain) reads the screens the viewer
 // may open, each with the permission of its own route: sources, indexing
 // progress and collections for a manager, with the points that need an

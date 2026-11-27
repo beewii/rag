@@ -77,6 +77,9 @@ type Options struct {
 	// application switcher of the shell, opened in a new tab.
 	ConsoleURL string
 	ChatURL    string
+	// SourceCodeURL is the AGPLv3 section 13 source offer linked from every
+	// page; empty renders no link.
+	SourceCodeURL string
 }
 
 type handler struct {
@@ -110,6 +113,7 @@ type handler struct {
 	organizationCookieName string
 	consoleURL             string
 	chatURL                string
+	sourceCodeURL          string
 	locales                *i18n.Bundle
 	defaultLocale          language.Tag
 	globalMux              *http.ServeMux
@@ -164,6 +168,7 @@ func NewHandler(options Options) http.Handler {
 		organizationCookieName: organizationCookieName(options.Development),
 		consoleURL:             options.ConsoleURL,
 		chatURL:                options.ChatURL,
+		sourceCodeURL:          options.SourceCodeURL,
 		locales:                locales,
 		defaultLocale:          defaultLocale,
 	}
@@ -432,7 +437,7 @@ func writeHealth(w http.ResponseWriter, status int, state string) {
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := component.Render(r.Context(), w); err != nil {
+	if err := component.Render(withSourceCodeURL(r.Context(), h.sourceCodeURL), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render response", "error", err)
 	}
 }

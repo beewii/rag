@@ -29,10 +29,13 @@ type Props struct {
 	Crumbs    []Crumb
 	// SearchHref, when set, adds the search button to the top bar.
 	SearchHref string
-	Account    Account
-	Theme      preferences.Switch
-	Locale     preferences.Switch
-	Labels     Labels
+	// SourceCodeHref, when set, adds the source code link, the AGPLv3
+	// section 13 source offer, to the top bar.
+	SourceCodeHref string
+	Account        Account
+	Theme          preferences.Switch
+	Locale         preferences.Switch
+	Labels         Labels
 }
 
 // Switcher is the head of the sidebar: the other applications of the
@@ -116,6 +119,7 @@ type Labels struct {
 	SignOut             string
 	Managed             string
 	Search              string
+	SourceCode          string
 	ToggleSidebar       string
 	Breadcrumb          string
 	Fallback            string
