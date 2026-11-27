@@ -84,6 +84,73 @@ func TestSourceURLValidation(t *testing.T) {
 	}
 }
 
+func TestPluginsConfigurationDefaults(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PluginsDir != "" || cfg.PluginsStartTimeout != 10*time.Second || cfg.PluginsRestartCooldown != 30*time.Second || cfg.PluginsMemLimit != "" {
+		t.Fatalf("plugins defaults = %q %s %s %q", cfg.PluginsDir, cfg.PluginsStartTimeout, cfg.PluginsRestartCooldown, cfg.PluginsMemLimit)
+	}
+}
+
+// The environment cannot carry NUL, but Validate also guards a Config built
+// in code.
+func TestPluginsDirectoryRejectsNUL(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PluginsDir = "/opt/\x00plugins"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "plugins directory") {
+		t.Fatalf("Validate() error = %v", err)
+	}
+}
+
+func TestPluginsConfigurationBounds(t *testing.T) {
+	for _, tt := range []struct {
+		key, value string
+		valid      bool
+	}{
+		{"PLUGINS_DIR", "/opt/plugins", true},
+		{"PLUGINS_DIR", " /opt/plugins", false},
+		{"PLUGINS_START_TIMEOUT", "1s", true},
+		{"PLUGINS_START_TIMEOUT", "2m", true},
+		{"PLUGINS_START_TIMEOUT", "999ms", false},
+		{"PLUGINS_START_TIMEOUT", "2m1s", false},
+		{"PLUGINS_RESTART_COOLDOWN", "1s", true},
+		{"PLUGINS_RESTART_COOLDOWN", "1h", true},
+		{"PLUGINS_RESTART_COOLDOWN", "0s", false},
+		{"PLUGINS_RESTART_COOLDOWN", "1h1s", false},
+		{"PLUGINS_MEM_LIMIT", "512MiB", true},
+		{"PLUGINS_MEM_LIMIT", "1GiB", true},
+		{"PLUGINS_MEM_LIMIT", "1024", true},
+		{"PLUGINS_MEM_LIMIT", "10B", true},
+		{"PLUGINS_MEM_LIMIT", "0", false},
+		{"PLUGINS_MEM_LIMIT", "01MiB", false},
+		{"PLUGINS_MEM_LIMIT", "512MB", false},
+		{"PLUGINS_MEM_LIMIT", "1.5GiB", false},
+		{"PLUGINS_MEM_LIMIT", "512 MiB", false},
+		{"PLUGINS_MEM_LIMIT", "8388607TiB", true},
+		{"PLUGINS_MEM_LIMIT", "8388608TiB", false},
+		{"PLUGINS_MEM_LIMIT", "9223372036854775808", false},
+	} {
+		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			t.Setenv(Prefix+tt.key, tt.value)
+			_, err := Load()
+			if tt.valid && err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if !tt.valid && (err == nil || !strings.Contains(err.Error(), "plugins")) {
+				t.Fatalf("Load() error = %v, want a plugins validation error", err)
+			}
+		})
+	}
+}
+
 func TestLoadRequiresSourceURLInProduction(t *testing.T) {
 	clearAuthEnvironment(t)
 	t.Setenv(Prefix+"ENVIRONMENT", "production")

@@ -17,6 +17,7 @@ import (
 	githubadapter "github.com/beewii/rag/internal/adapter/driven/github"
 	"github.com/beewii/rag/internal/adapter/driven/oidc"
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/adapter/driven/pluginhost"
 	httpadapter "github.com/beewii/rag/internal/adapter/driving/http"
 	provisioningadapter "github.com/beewii/rag/internal/adapter/driving/provisioning"
 	"github.com/beewii/rag/internal/config"
@@ -171,6 +172,19 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 			return fmt.Errorf("listen on provisioning address %s: %w", provisioningServer.Addr, err)
 		}
 		servers = append(servers, runningServer{name: "provisioning", server: provisioningServer, listener: tls.NewListener(listener, tlsConfig)})
+	}
+	if cfg.PluginsDir != "" {
+		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger})
+		if err := plugins.Start(ctx); err != nil {
+			for _, item := range servers {
+				_ = item.listener.Close()
+			}
+			return err
+		}
+		// Registered after every pool and index defer: plugins stop once
+		// runServers has drained the requests, before the pools and the index
+		// close.
+		defer plugins.Shutdown()
 	}
 	return runServers(ctx, logger, cfg.ShutdownTimeout, servers)
 }

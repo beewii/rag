@@ -63,4 +63,9 @@
 // the owner connection, one credential per transaction. It prints counts
 // only, never a key or a credential, and fails while any credential remains
 // under another key.
+// When RAG_PLUGINS_DIR is set, serve builds the plugin manager from the
+// configuration, like the pools, and starts it just before the servers run.
+// Its Shutdown is deferred after every pool and the index, so plugins stop
+// once requests have drained and before the pools and the index close. The
+// worker starts no plugin.
 package cli
