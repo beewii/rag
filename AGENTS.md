@@ -38,7 +38,13 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 
 ## Generated files
 
-Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, or vendored `assets/css/templui/`. Edit the source and regenerate with repository commands.
+Do not manually edit templ-generated `*_templ.go` files, the plugin SDK `pkg/pluginsdk/pluginv1/*.pb.go` files (`make proto`), built plugins in `bin/plugins` (`make plugins`), compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, or vendored `assets/css/templui/`. Edit the source and regenerate with repository commands.
+
+## Plugin SDK
+
+`pkg/pluginsdk` is a nested Go module under Apache-2.0 and the only public surface of a plugin. It imports no package of the root module. Every hand-written `.go` and `.proto` file in it starts with `// SPDX-License-Identifier: Apache-2.0`; no file outside it carries an SPDX header. Keep product identity out of `plugin.proto` (no file option such as `go_package`): `buf.gen.yaml` maps the import path. `make architecture` enforces these rules.
+
+Bundled plugins live in `plugins/<name>/` as AGPL `package main` programs of the root module and may import `internal/`. `internal/adapter/driven/pluginhost` runs them from `serve` only: never pass the host environment to a plugin, and never give a plugin direct database access. See `docs/plugins.md`.
 
 ## shadcn-templ components
 

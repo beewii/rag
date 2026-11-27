@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/netip"
 	"net/url"
 	"os"
@@ -23,6 +24,8 @@ import (
 )
 
 const Prefix = "RAG_"
+
+var pluginsMemLimitPattern = regexp.MustCompile(`^[1-9][0-9]*(B|KiB|MiB|GiB|TiB)?$`)
 
 type Environment string
 
@@ -75,6 +78,11 @@ type Config struct {
 	ChatURL    string `env:"CHAT_URL" envDefault:""`
 	// SourceURL is the AGPLv3 section 13 source offer linked from every page.
 	SourceURL string `env:"SOURCE_URL" envDefault:""`
+
+	PluginsDir             string        `env:"PLUGINS_DIR" envDefault:""`
+	PluginsStartTimeout    time.Duration `env:"PLUGINS_START_TIMEOUT" envDefault:"10s"`
+	PluginsRestartCooldown time.Duration `env:"PLUGINS_RESTART_COOLDOWN" envDefault:"30s"`
+	PluginsMemLimit        string        `env:"PLUGINS_MEM_LIMIT" envDefault:""`
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -396,6 +404,18 @@ func (c Config) Validate() error {
 	errs = append(errs, validateApplicationURL("console URL", c.ConsoleURL, c.Environment)...)
 	errs = append(errs, validateApplicationURL("chat URL", c.ChatURL, c.Environment)...)
 	errs = append(errs, validateSourceURL(c.SourceURL, c.Environment)...)
+	if strings.ContainsRune(c.PluginsDir, 0) || strings.TrimSpace(c.PluginsDir) != c.PluginsDir {
+		errs = append(errs, errors.New("plugins directory must not contain NUL or surrounding whitespace"))
+	}
+	if c.PluginsStartTimeout < time.Second || c.PluginsStartTimeout > 2*time.Minute {
+		errs = append(errs, errors.New("plugins start timeout must be between one second and two minutes"))
+	}
+	if c.PluginsRestartCooldown < time.Second || c.PluginsRestartCooldown > time.Hour {
+		errs = append(errs, errors.New("plugins restart cooldown must be between one second and one hour"))
+	}
+	if c.PluginsMemLimit != "" && !validMemLimit(c.PluginsMemLimit) {
+		errs = append(errs, errors.New("plugins memory limit must be empty or a GOMEMLIMIT size such as 512MiB, at most 8 EiB"))
+	}
 	// Zero disables the cache. The upper bound keeps a suspended tenant or a
 	// removed hostname from staying reachable for long after provisioning.
 	if c.TenantCacheTTL < 0 || c.TenantCacheTTL > time.Minute {
@@ -784,4 +804,19 @@ func validPort(port string) bool {
 	}
 	number, err := strconv.Atoi(port)
 	return err == nil && number >= 1 && number <= 65535
+}
+
+// validMemLimit accepts a GOMEMLIMIT size that the Go runtime of a plugin can
+// parse: a byte count with an optional binary unit, within an int64.
+func validMemLimit(value string) bool {
+	match := pluginsMemLimitPattern.FindStringSubmatch(value)
+	if match == nil {
+		return false
+	}
+	number, err := strconv.ParseInt(strings.TrimSuffix(value, match[1]), 10, 64)
+	if err != nil {
+		return false
+	}
+	shift := map[string]uint{"": 0, "B": 0, "KiB": 10, "MiB": 20, "GiB": 30, "TiB": 40}[match[1]]
+	return number <= math.MaxInt64>>shift
 }
