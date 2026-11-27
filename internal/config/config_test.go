@@ -87,8 +87,8 @@ func TestSourceURLValidation(t *testing.T) {
 func TestLoadRequiresSourceURLInProduction(t *testing.T) {
 	clearAuthEnvironment(t)
 	t.Setenv(Prefix+"ENVIRONMENT", "production")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "source URL is required outside development") {
-		t.Fatalf("Load() error = %v, want the source URL requirement", err)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "source code URL is required outside development") {
+		t.Fatalf("Load() error = %v, want the source code URL requirement", err)
 	}
 }
 
@@ -408,7 +408,7 @@ func TestLoadRejectsInsecureProductionTransport(t *testing.T) {
 			for key, value := range tt.values {
 				t.Setenv(Prefix+key, value)
 			}
-			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tt.wantErr) || strings.Contains(err.Error(), "source URL") {
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tt.wantErr) || strings.Contains(err.Error(), "source code URL") {
 				t.Fatalf("Load() error = %v, want only %q", err, tt.wantErr)
 			}
 		})

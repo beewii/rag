@@ -761,17 +761,17 @@ func validateApplicationURL(name, value string, environment Environment) []error
 func validateSourceURL(value string, environment Environment) []error {
 	if value == "" {
 		if environment != Development {
-			return []error{errors.New("source URL is required outside development")}
+			return []error{errors.New("source code URL is required outside development")}
 		}
 		return nil
 	}
 	if len(value) > maxApplicationURLLength {
-		return []error{fmt.Errorf("source URL must be at most %d characters", maxApplicationURLLength)}
+		return []error{fmt.Errorf("source code URL must be at most %d characters", maxApplicationURLLength)}
 	}
 	// A bare trailing "#" parses to an empty Fragment, so the raw value is checked.
 	source, err := url.Parse(value)
 	if err != nil || strings.TrimSpace(value) != value || !source.IsAbs() || source.Scheme != "https" || source.Hostname() == "" || source.User != nil || strings.Contains(value, "#") || !validPort(source.Port()) {
-		return []error{errors.New("source URL must be an absolute https URL without credentials or fragment")}
+		return []error{errors.New("source code URL must be an absolute https URL without credentials or fragment")}
 	}
 	return nil
 }
