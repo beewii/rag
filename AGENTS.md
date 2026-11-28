@@ -38,7 +38,17 @@ RAG is the document knowledge service of the BeeWii ecosystem, built on a server
 
 ## Generated files
 
-Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, or vendored `assets/css/templui/`. Edit the source and regenerate with repository commands.
+Do not manually edit templ-generated `*_templ.go` files, the plugin SDK `pkg/pluginsdk/pluginv1/*.pb.go` files (`make proto`), built plugins in `bin/plugins` (`make plugins`), compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, or vendored `assets/css/templui/`. Edit the source and regenerate with repository commands.
+
+## Plugin SDK
+
+`pkg/pluginsdk` is a nested Go module under Apache-2.0 and the only public surface of a plugin. It imports no package of the root module. Every hand-written `.go` and `.proto` file in it starts with `// SPDX-License-Identifier: Apache-2.0`; no file outside it carries an SPDX header. Keep product identity out of `plugin.proto` (no file option such as `go_package`): `buf.gen.yaml` maps the import path. `make architecture` enforces these rules.
+
+Bundled plugins live in `plugins/<name>/` as AGPL `package main` programs of the root module and may import `internal/`. `internal/adapter/driven/pluginhost` runs them from `serve` only: never pass the host environment to a plugin, and never give a plugin direct database access; it reaches its settings through the Host service only. See `docs/plugins.md`.
+
+- A plugin's UI copy lives in the host catalogs under `plugin.<name>.*`, translated in every catalog, and each bundled plugin defines `plugin.<name>.title` and `plugin.<name>.description`. The only UI text not taken from a catalog is the console fallback to the display name and description a plugin without those keys describes itself with.
+- Plugin pages answer a full document, or the fragment of an `HX-Request`, with the host assets and no inline script or style: the host Content Security Policy applies unchanged.
+- The plugin proxy never forwards the client's `Cookie` or `Authorization`, never relays a plugin's `Set-Cookie` or security headers, and keeps redirects under `/plugins/<name>/`.
 
 ## shadcn-templ components
 
@@ -62,4 +72,4 @@ Keep detailed formatting policy in the repository tooling and CI rather than dup
 
 ## Review checklist
 
-Review changes for bypassed HTTP protections, drift from the `RAG_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, product scaffolding beyond the current slice, and any breach of the product invariants. Confirm tests cover the behavior and relevant failure boundaries.
+Review changes for bypassed HTTP protections, drift from the `RAG_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, product scaffolding beyond the current slice, and any breach of the product invariants. For plugins, also review that no credential, host environment or database access reaches a plugin, that plugin pages stay behind `manage_plugins`, and that the SDK boundary holds. Confirm tests cover the behavior and relevant failure boundaries.

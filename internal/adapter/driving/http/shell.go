@@ -42,6 +42,7 @@ const (
 	sectionOrganizations = "organizations"
 	sectionAccounts      = "accounts"
 	sectionAudit         = "audit"
+	sectionPlugins       = "plugins"
 )
 
 // organizationShell gathers the chrome of a page of one organization.
@@ -161,14 +162,15 @@ func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Org
 	ctx := r.Context()
 	identity := identityFromRequest(r)
 	shell := appshell.Props{
-		SidebarID: "app-sidebar",
-		Collapsed: sidebarCollapsed(r),
-		Product:   "RAG",
-		Switcher:  appshell.Switcher{Current: scope, AllHref: "/organizations"},
-		Crumbs:    crumbs,
-		Account:   appshell.Account{Name: identity.DisplayName, Email: identity.Email, OrganizationsHref: "/organizations", ConsoleHref: h.consoleURL},
-		Theme:     themeSwitch(ctx),
-		Locale:    localeSwitch(ctx),
+		SidebarID:      "app-sidebar",
+		Collapsed:      sidebarCollapsed(r),
+		Product:        "RAG",
+		Switcher:       appshell.Switcher{Current: scope, AllHref: "/organizations"},
+		Crumbs:         crumbs,
+		Account:        appshell.Account{Name: identity.DisplayName, Email: identity.Email, OrganizationsHref: "/organizations", ConsoleHref: h.consoleURL},
+		SourceCodeHref: h.sourceCodeURL,
+		Theme:          themeSwitch(ctx),
+		Locale:         localeSwitch(ctx),
 		Labels: appshell.Labels{
 			Navigation:          t(ctx, "shell.navigation"),
 			Switcher:            t(ctx, "shell.switcher"),
@@ -183,6 +185,7 @@ func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Org
 			SignOut:             t(ctx, "action.sign_out"),
 			Managed:             t(ctx, "shell.managed"),
 			Search:              t(ctx, "search.title"),
+			SourceCode:          t(ctx, "layout.source_code"),
 			ToggleSidebar:       t(ctx, "shell.toggle_sidebar"),
 			Breadcrumb:          t(ctx, "shell.breadcrumb"),
 			Fallback:            t(ctx, "shell.fallback"),
@@ -234,6 +237,9 @@ func (h *handler) tenantGroup(r *http.Request, section string) appshell.Group {
 	}
 	if role.Permits(tenantdomain.PermissionViewAuditLog) {
 		group.Items = append(group.Items, appshell.Item{Href: "/admin/audit", Label: t(ctx, "console.audit"), Icon: icon.ScrollText, Current: section == sectionAudit})
+	}
+	if role.Permits(tenantdomain.PermissionManagePlugins) {
+		group.Items = append(group.Items, appshell.Item{Href: "/admin/plugins", Label: t(ctx, "console.plugins"), Icon: icon.Puzzle, Current: section == sectionPlugins})
 	}
 	return group
 }

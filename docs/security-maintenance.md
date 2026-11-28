@@ -8,6 +8,9 @@ owner must verify deployment controls against the real environment.
 - Set `RAG_ENVIRONMENT=production`, use an HTTPS shared public
   `RAG_BASE_URL`, and set `sslmode=verify-full` on migration, data-plane,
   provisioning, and webhook PostgreSQL URLs. Startup requires four distinct usernames.
+- Set `RAG_SOURCE_URL` to the public HTTPS location of the source code of the
+  deployed build, local changes included (AGPLv3 section 13). Startup requires
+  it outside development.
 - Create `rag`, `rag_app`, and `rag_provisioner` before migration
   `000004`. Runtime roles stay `NOBYPASSRLS`; public traffic never uses the
   migration owner. `rag` owns the database, runs every migration, may be

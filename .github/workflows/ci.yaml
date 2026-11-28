@@ -60,6 +60,9 @@ jobs:
       - name: Enforce core dependencies
         run: make architecture
 
+      - name: Check generated plugin SDK code
+        run: make proto-check
+
       - name: Scan Go vulnerabilities
         id: vuln
         run: make vuln
@@ -85,7 +88,9 @@ jobs:
         run: echo "::warning::The OCR tests that need the models were skipped. Set the RAG_TEST_OCR_MODELS repository variable to checked models on the runner (see README)."
 
       - name: Build
-        run: make build-server
+        run: |
+          make build-server
+          make plugins
 
   integration:
     name: Integration

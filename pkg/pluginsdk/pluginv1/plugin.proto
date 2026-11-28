@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+// No go_package: buf.gen.yaml maps the import path, so the descriptor
+// embedded in the generated code carries no product identity.
+package pluginsdk.v1;
+
+// Plugin is served by the plugin process and called by the host.
+service Plugin {
+  // Describe returns the identity of the plugin. Its name must equal the
+  // executable file name.
+  rpc Describe(DescribeRequest) returns (Descriptor);
+  // Initialize hands the plugin the broker ID of the Host service and the UI
+  // token, once per plugin start.
+  rpc Initialize(InitializeRequest) returns (InitializeResponse);
+}
+
+// Host is served by the host on the broker connection of one plugin. The
+// plugin identity is bound to that connection and never sent by the plugin.
+// Config JSON and secret values are limited to 64 KiB.
+service Host {
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  rpc SaveConfig(SaveConfigRequest) returns (SaveConfigResponse);
+  rpc GetSecret(GetSecretRequest) returns (GetSecretResponse);
+  rpc SetSecret(SetSecretRequest) returns (SetSecretResponse);
+  rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+}
+
+message DescribeRequest {}
+
+message Descriptor {
+  string name = 1;
+  string version = 2;
+  string display_name = 3;
+  string description = 4;
+}
+
+message InitializeRequest {
+  uint32 host_broker_id = 1;
+  string ui_token = 2;
+}
+
+message InitializeResponse {
+  // 0 means the plugin serves no UI.
+  uint32 ui_port = 1;
+}
+
+message GetConfigRequest {
+  string tenant_id = 1;
+}
+
+message GetConfigResponse {
+  // A JSON object; "{}" when nothing is stored.
+  string config_json = 1;
+}
+
+message SaveConfigRequest {
+  string tenant_id = 1;
+  string config_json = 2;
+}
+
+message SaveConfigResponse {}
+
+message GetSecretRequest {
+  string tenant_id = 1;
+  string key = 2;
+}
+
+message GetSecretResponse {
+  string value = 1;
+  bool found = 2;
+}
+
+message SetSecretRequest {
+  string tenant_id = 1;
+  string key = 2;
+  string value = 3;
+}
+
+message SetSecretResponse {}
+
+message DeleteSecretRequest {
+  string tenant_id = 1;
+  string key = 2;
+}
+
+message DeleteSecretResponse {}
