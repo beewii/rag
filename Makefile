@@ -196,7 +196,8 @@ plugins: $(addprefix plugin-,$(PLUGINS))
 		case " $(PLUGINS) " in *" $${binary##*/} "*) ;; *) rm -f -- "$$binary" || exit 1;; esac; \
 	done
 
-plugin-%:
+# Plugins may render templ components, which generate writes.
+plugin-%: generate
 	mkdir -p bin/plugins && chmod 0755 bin/plugins
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/plugins/$* ./plugins/$*
 	chmod 0755 bin/plugins/$*

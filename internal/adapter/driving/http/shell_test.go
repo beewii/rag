@@ -83,7 +83,7 @@ func TestOrganizationPagesRenderTheShellInDocumentAndFragment(t *testing.T) {
 
 func TestShellNavigationFollowsThePermissionsOfItsRoutes(t *testing.T) {
 	home, members, teams := "/o/main/", "/o/main/members", "/o/main/teams"
-	console := []string{home, "/admin", "/admin/accounts", "/admin/audit"}
+	console := []string{home, "/admin", "/admin/accounts", "/admin/audit", "/admin/plugins"}
 	for _, test := range []struct {
 		name       string
 		role       tenantdomain.OrganizationRole
@@ -226,7 +226,7 @@ func TestTenantConsoleWithoutAMembershipKeepsTheTenantNavigation(t *testing.T) {
 	tenancy.organizations = nil
 	tenancy.resolveOrganization = tenantdomain.Organization{}
 	body := shellRequest(t, newTestHandler(auth, tenancy, true), "/admin", false).Body.String()
-	if got := strings.Join(navigationHrefs(body), " "); got != "/ /admin /admin/accounts /admin/audit" {
+	if got := strings.Join(navigationHrefs(body), " "); got != "/ /admin /admin/accounts /admin/audit /admin/plugins" {
 		t.Fatalf("navigation=%s", got)
 	}
 }

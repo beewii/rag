@@ -83,6 +83,7 @@ type Config struct {
 	PluginsStartTimeout    time.Duration `env:"PLUGINS_START_TIMEOUT" envDefault:"10s"`
 	PluginsRestartCooldown time.Duration `env:"PLUGINS_RESTART_COOLDOWN" envDefault:"30s"`
 	PluginsMemLimit        string        `env:"PLUGINS_MEM_LIMIT" envDefault:""`
+	PluginsSecretKey       string        `env:"PLUGINS_SECRET_KEY" envDefault:""`
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -196,6 +197,15 @@ func (c Config) GitHubEnabled() bool {
 
 func (c Config) GoogleEnabled() bool {
 	return strings.TrimSpace(c.AuthGoogleClientID) != "" && strings.TrimSpace(c.AuthGoogleClientSecret) != ""
+}
+
+// PluginsSecretKeyBytes decodes PluginsSecretKey; nil disables plugin secrets.
+func (c Config) PluginsSecretKeyBytes() []byte {
+	if c.PluginsSecretKey == "" {
+		return nil
+	}
+	key, _ := base64.StdEncoding.DecodeString(c.PluginsSecretKey)
+	return key
 }
 
 func (c Config) Standalone() bool { return c.DeploymentMode == DeploymentStandalone }
@@ -412,6 +422,11 @@ func (c Config) Validate() error {
 	}
 	if c.PluginsRestartCooldown < time.Second || c.PluginsRestartCooldown > time.Hour {
 		errs = append(errs, errors.New("plugins restart cooldown must be between one second and one hour"))
+	}
+	if c.PluginsSecretKey != "" {
+		if key, err := base64.StdEncoding.DecodeString(c.PluginsSecretKey); err != nil || len(key) != 32 {
+			errs = append(errs, errors.New("plugins secret key must be standard base64 of exactly 32 bytes"))
+		}
 	}
 	if c.PluginsMemLimit != "" && !validMemLimit(c.PluginsMemLimit) {
 		errs = append(errs, errors.New("plugins memory limit must be empty or a GOMEMLIMIT size such as 512MiB, at most 8 EiB"))

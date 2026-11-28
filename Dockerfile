@@ -22,6 +22,7 @@ RUN npm ci
 COPY assets/css/globals.css assets/css/beewii.css ./assets/css/
 COPY --from=gomod /src/assets/css/templui ./assets/css/templui
 COPY internal ./internal
+COPY plugins ./plugins
 RUN npm run assets:vendor && npm run css:build
 
 FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS build
@@ -56,6 +57,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # After the server, so a plugin change keeps the layers above. Same flags as
 # make plugin-%.
 COPY plugins ./plugins
+# Plugin templates are generated here, after the server layers.
+RUN make generate
 RUN set -e; mkdir -p /out/plugins; \
     for main in plugins/*/main.go; do \
         [ -e "$main" ] || continue; \
@@ -87,7 +90,7 @@ RUN set -eu; \
     cp -rL /etc/fonts /out/etc/; \
     cp -r /usr/share/fonts/truetype/dejavu /out/usr/share/fonts/truetype/
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 
 COPY --from=poppler /out/ /
 COPY --from=build /out/rag /rag

@@ -42,6 +42,7 @@ const (
 	sectionOrganizations = "organizations"
 	sectionAccounts      = "accounts"
 	sectionAudit         = "audit"
+	sectionPlugins       = "plugins"
 )
 
 // organizationShell gathers the chrome of a page of one organization.
@@ -236,6 +237,9 @@ func (h *handler) tenantGroup(r *http.Request, section string) appshell.Group {
 	}
 	if role.Permits(tenantdomain.PermissionViewAuditLog) {
 		group.Items = append(group.Items, appshell.Item{Href: "/admin/audit", Label: t(ctx, "console.audit"), Icon: icon.ScrollText, Current: section == sectionAudit})
+	}
+	if role.Permits(tenantdomain.PermissionManagePlugins) {
+		group.Items = append(group.Items, appshell.Item{Href: "/admin/plugins", Label: t(ctx, "console.plugins"), Icon: icon.Puzzle, Current: section == sectionPlugins})
 	}
 	return group
 }
