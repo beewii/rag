@@ -90,4 +90,6 @@
 // whitespace. PluginsStartTimeout (one second through two minutes) bounds a
 // plugin handshake; PluginsRestartCooldown (one second through one hour)
 // spaces restarts; PluginsMemLimit is empty or a GOMEMLIMIT size.
+// PluginsSecretKey is empty, which refuses plugin secrets, or standard base64
+// of exactly 32 bytes; PluginsSecretKeyBytes decodes it.
 package config

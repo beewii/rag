@@ -18,4 +18,8 @@
 // Lookup accepts only a supported canonical tag, such as a cookie value.
 // Closest serves a stored account locale, which may name a language the
 // interface does not offer, in the nearest supported language.
+//
+// Has reports whether the source catalog defines a key, which a printer
+// cannot: it renders a missing key as itself. The console uses it for the
+// optional plugin.<name>.title and plugin.<name>.description of a plugin.
 package i18n

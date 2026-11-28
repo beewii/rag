@@ -198,7 +198,10 @@ the protobuf generators needs `make proto` committed on its branch. The image
 builds the same plugins into `/plugins`, owned by root and read-only
 (`0555`), and sets `RAG_PLUGINS_DIR=/plugins`: the `nonroot` user runs them
 but cannot change them. Set `RAG_PLUGINS_DIR` to an empty value to disable
-them. Only `serve` starts plugins; the worker starts none. See
+them. Only `serve` starts plugins; the worker starts none. The tenant console
+lists the loaded plugins at `/admin/plugins`, and a plugin with pages opens at
+`/plugins/<name>/` for the tenant owner; the bundled `example` shows a greeting
+setting and a write-only token, which needs `RAG_PLUGINS_SECRET_KEY`. See
 [Plugins](docs/plugins.md).
 
 `make test-integration` owns four isolated Compose services with tmpfs data
@@ -775,6 +778,7 @@ Important variables:
 | `RAG_PLUGINS_START_TIMEOUT` | `10s`; one second through two minutes |
 | `RAG_PLUGINS_RESTART_COOLDOWN` | `30s`; one second through one hour |
 | `RAG_PLUGINS_MEM_LIMIT` | empty, or a `GOMEMLIMIT` size such as `512MiB` |
+| `RAG_PLUGINS_SECRET_KEY` | empty (plugin secrets refused), or standard base64 of 32 bytes |
 | `RAG_CONSOLE_URL` | empty (Console absent from the application switcher); absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
 | `RAG_CHAT_URL` | empty (Chat absent from the application switcher); same rules as `RAG_CONSOLE_URL` |
 | `RAG_SOURCE_URL` | empty; development only, otherwise an absolute https URL of at most 2048 characters, without credentials or fragment |

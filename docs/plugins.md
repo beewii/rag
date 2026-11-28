@@ -65,15 +65,89 @@ see the trust model.
 `pluginsdk.Serve` points `slog.Default` at stderr in the format go-plugin
 forwards, so plugin log records reach the host log at their level.
 
-Configuration JSON and secret values exchanged with the Host service are
-limited to 64 KiB. The Host service answers `Unimplemented` until plugin
-settings are stored.
+## Settings
+
+The Host service stores, per tenant, one configuration JSON object and named
+secrets for each plugin. The host takes the plugin name from the plugin
+connection, never from the request, so a plugin reaches its own settings only.
+
+- Tenant IDs are lowercase UUIDs; secret keys match `^[a-z][a-z0-9_.-]{0,62}$`.
+- Configuration JSON and secret values are limited to 64 KiB; a configuration
+  also once stored, as it reads back, so a document read can always be saved
+  again. A configuration jsonb cannot hold, such as one with `\u0000`, is
+  `InvalidArgument`.
+- Secrets are sealed with AES-256-GCM under `RAG_PLUGINS_SECRET_KEY`
+  (standard base64 of 32 bytes), with the tenant, plugin and key as additional
+  data, so a row moved to another place no longer opens. Without a key the
+  secret calls fail with `FailedPrecondition`; configuration still works.
+- Key rotation is not supported: changing the key makes every stored secret
+  unreadable.
+- Every call for an unknown tenant is `NotFound`. A tenant pending deletion
+  keeps its settings readable and refuses every write, deleting a missing
+  secret included (`FailedPrecondition`). Other failures are `Internal`
+  without details. The tenant purge removes the settings.
+- Settings are not part of the provisioning export, so they must never hold
+  personal data.
+
+## Pages
+
+A plugin built with `pluginsdk.ServeWithUI(impl, handler)` serves pages. At
+`Initialize` the SDK listens on a loopback port of the plugin process and
+reports it; the host mounts the pages at `/plugins/<name>/`, for the tenant
+owner only (`manage_plugins`). Every global protection of the host applies
+first: authentication, the permission, the security headers, the 1 MiB body
+limit and the cross-origin check.
+
+The host forwards the method, the path below the base path, the query and the
+body, and these headers:
+
+- injected: `X-RAG-Tenant-Id`, `X-RAG-User-Id`, `X-RAG-Locale`,
+  `X-RAG-Plugin-Base-Path` (`/plugins/<name>/`), `X-RAG-Request-Id`,
+  `X-RAG-Source-URL` and `X-RAG-Plugin-Token`;
+- removed from the client request: every `X-RAG-*` header, `Cookie`,
+  `Authorization`, `Proxy-Authorization` and any trailer, so the plugin
+  never sees the session;
+- unchanged: the `HX-*` headers.
+
+The SDK refuses a request without the UI token, which only the host knows and
+which changes on every plugin start, removes it, and hands the handler the
+`HostClient` and the `Request` (`pluginsdk.RequestFromContext`) in the request
+context.
+
+A plugin answers like the host: a full document by default, the fragment of
+the page when the request carries `HX-Request`. Links and form actions in
+its HTML are public paths, built under `Request.BasePath`; redirect and HTMX
+navigation targets are plugin paths, such as `/?saved=1`, which the host maps
+under the base path. On the way back the host drops `Set-Cookie`,
+`Clear-Site-Data`, `Refresh`, `Service-Worker-Allowed`, every security
+header, every `X-RAG-*` header and the cache headers, so its own headers
+are the only ones and every plugin page is `Cache-Control: no-store`.
+Interim (1xx) responses and trailers are not relayed. The host maps
+`Location` and the HTMX navigation headers (`HX-Redirect`, `HX-Location`,
+also in its JSON form, `HX-Push`, `HX-Push-Url`, `HX-Replace-Url`; `false`
+passes unchanged in the history headers) under the base path, keeping
+escaped segments. An absolute target on the plugin's own loopback origin
+counts as a plugin path, `/` when it has none. A `Location` on another
+origin, or with an escaped dot segment, is a 502; such an HTMX header is
+dropped. A plugin response cut off midway aborts the client connection, and
+a whole exchange with a plugin, body included, lasts at most 30 seconds.
+
+The host Content Security Policy applies unchanged: scripts, styles, images
+and fonts from the host origin only (`/assets` or the plugin base path), no
+inline script or style, and `frame-ancestors 'none'`, so plugin pages are
+full navigations, never frames.
+
+An unknown plugin, or one without pages, is a 404; a plugin that is not
+running and cannot restart yet is a 503; a plugin that fails to answer is a
+502. Each is rendered as a host page or fragment.
 
 ## Trust model
 
 A plugin runs under the account of the application, unsandboxed, and is
 trusted with the data of every tenant: it can read what that account can read,
-including the environment of the application process. Install only plugins you
+including the environment of the application process, and through the Host
+service it may read and write its settings for any tenant ID. Install only
+plugins you
 would trust as code running as that account. The host authenticates the gRPC
 connection (mutual TLS) and binds each Host service call to the plugin that
 makes it; the processes are not isolated from one another. Only the operator

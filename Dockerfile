@@ -22,6 +22,7 @@ RUN npm ci
 COPY assets/css/globals.css assets/css/beewii.css ./assets/css/
 COPY --from=gomod /src/assets/css/templui ./assets/css/templui
 COPY internal ./internal
+COPY plugins ./plugins
 RUN npm run assets:vendor && npm run css:build
 
 FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS build
@@ -56,6 +57,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # After the server, so a plugin change keeps the layers above. Same flags as
 # make plugin-%.
 COPY plugins ./plugins
+# Plugin templates are generated here, after the server layers.
+RUN make generate
 RUN set -e; mkdir -p /out/plugins; \
     for main in plugins/*/main.go; do \
         [ -e "$main" ] || continue; \

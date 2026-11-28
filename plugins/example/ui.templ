@@ -1,0 +1,107 @@
+package main
+
+import "github.com/axadrn/shadcn-templ/v2/components/button"
+
+// document is the full page for a direct load, with the same assets as the
+// host layout; the host serves them from its own origin.
+templ document(state pageState) {
+	<!doctype html>
+	<html lang={ state.Lang }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<title>{ t(ctx, "plugin.example.title") }</title>
+			<link rel="stylesheet" href="/assets/css/output.css"/>
+			<script defer src="/assets/vendor/htmx.min.js"></script>
+		</head>
+		<body class="min-h-screen style-nova" hx-boost="true">
+			@fragment(state)
+		</body>
+	</html>
+}
+
+// fragment is what a boosted navigation swaps into the body.
+templ fragment(state pageState) {
+	<title>{ t(ctx, "plugin.example.title") }</title>
+	<div class="min-h-screen bg-background text-foreground">
+		<main id="main-content" class="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
+			<p class="text-sm"><a href="/admin/plugins" class="text-muted-foreground underline underline-offset-4 hover:text-foreground">{ t(ctx, "plugin.example.back") }</a></p>
+			<h1 class="bw-page-title mt-4">{ t(ctx, "plugin.example.title") }</h1>
+			<p class="bw-page-desc">{ t(ctx, "plugin.example.intro") }</p>
+			switch state.Notice {
+				case noticeGreetingSaved:
+					@notice(t(ctx, "plugin.example.greeting.saved"))
+				case noticeTokenStored:
+					@notice(t(ctx, "plugin.example.token.stored"))
+				case noticeTokenCleared:
+					@notice(t(ctx, "plugin.example.token.cleared"))
+			}
+			switch state.Error {
+				case errorGreetingTooLong:
+					@failure(t(ctx, "plugin.example.greeting.too_long"))
+				case errorTokenRequired:
+					@failure(t(ctx, "plugin.example.token.required"))
+				case errorHost:
+					@failure(t(ctx, "plugin.example.error"))
+			}
+			if !state.Unavailable {
+				@settings(state)
+			}
+			// The page body carries the source offer: a boosted navigation
+			// swaps the body only.
+			if state.SourceURL != "" {
+				<p class="mt-8 text-sm"><a href={ templ.SafeURL(state.SourceURL) } rel="noopener" hx-boost="false" class="text-muted-foreground underline underline-offset-4 hover:text-foreground">{ t(ctx, "layout.source_code") }</a></p>
+			}
+		</main>
+	</div>
+}
+
+templ settings(state pageState) {
+			<section aria-labelledby="greeting-title" class="bw-panel mt-8 p-5">
+				<h2 id="greeting-title" class="text-base font-semibold">{ t(ctx, "plugin.example.greeting.title") }</h2>
+				if state.Greeting != "" {
+					<p class="mt-2 text-sm">{ t(ctx, "plugin.example.greeting.current", state.Greeting) }</p>
+				} else {
+					<p class="mt-2 text-sm text-muted-foreground">{ t(ctx, "plugin.example.greeting.unset") }</p>
+				}
+				<form method="post" action={ templ.SafeURL(state.BasePath + "greeting") } hx-boost="false" class="mt-4 grid gap-2">
+					<label for="greeting" class="text-sm font-medium">{ t(ctx, "plugin.example.greeting.label") }</label>
+					<input id="greeting" name="greeting" value={ state.GreetingInput } aria-describedby="greeting-help" class="bw-input"/>
+					<p id="greeting-help" class="text-xs text-muted-foreground">{ t(ctx, "plugin.example.greeting.help") }</p>
+					<div>@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "plugin.example.greeting.save") } }</div>
+				</form>
+			</section>
+			<section aria-labelledby="token-title" class="bw-panel mt-6 p-5">
+				<h2 id="token-title" class="text-base font-semibold">{ t(ctx, "plugin.example.token.title") }</h2>
+				if !state.SecretsEnabled {
+					<p class="mt-2 text-sm text-muted-foreground">{ t(ctx, "plugin.example.token.disabled") }</p>
+				} else {
+					if state.TokenUnknown {
+						<p class="mt-2 text-sm">{ t(ctx, "plugin.example.token.unknown") }</p>
+					} else if state.TokenStored {
+						<p class="mt-2 text-sm">{ t(ctx, "plugin.example.token.set") }</p>
+					} else {
+						<p class="mt-2 text-sm text-muted-foreground">{ t(ctx, "plugin.example.token.unset") }</p>
+					}
+					<form method="post" action={ templ.SafeURL(state.BasePath + "token") } hx-boost="false" class="mt-4 grid gap-2">
+						<label for="token" class="text-sm font-medium">{ t(ctx, "plugin.example.token.label") }</label>
+						<input id="token" name="token" type="password" autocomplete="off" class="bw-input"/>
+						<div>@button.Button(button.Props{Type: button.TypeSubmit}) { { t(ctx, "plugin.example.token.store") } }</div>
+					</form>
+					if state.TokenStored || state.TokenUnknown {
+						<form method="post" action={ templ.SafeURL(state.BasePath + "token/clear") } hx-boost="false" class="mt-3">
+							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) { { t(ctx, "plugin.example.token.clear") } }
+						</form>
+					}
+				}
+			</section>
+}
+
+templ notice(text string) {
+	<p role="status" class="bw-veil-success mt-6 rounded-xl border px-4 py-3 text-sm">{ text }</p>
+}
+
+templ failure(text string) {
+	<p role="alert" class="bw-veil-danger mt-6 rounded-xl border px-4 py-3 text-sm">{ text }</p>
+}

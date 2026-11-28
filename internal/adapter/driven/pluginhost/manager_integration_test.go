@@ -91,7 +91,7 @@ func TestManagerLoadsPluginsAndRefusesARenamedCopy(t *testing.T) {
 	manager, logs := startManager(t, dir, time.Second)
 
 	plugins := manager.Plugins()
-	if len(plugins) != 2 || plugins[0].Name != "example" || plugins[0].HasUI || plugins[1].Name != "ui-plugin" || !plugins[1].HasUI {
+	if len(plugins) != 2 || plugins[0].Name != "example" || !plugins[0].HasUI || plugins[1].Name != "ui-plugin" || !plugins[1].HasUI {
 		t.Fatalf("plugins = %+v\n%s", plugins, logs)
 	}
 	if plugins[0].Version != "0.1.0" || plugins[0].DisplayName != "Example" {
@@ -100,8 +100,8 @@ func TestManagerLoadsPluginsAndRefusesARenamedCopy(t *testing.T) {
 	if !bytes.Contains(logs.Bytes(), []byte(`plugin=renamed`)) || !bytes.Contains(logs.Bytes(), []byte("not as its file name")) {
 		t.Fatalf("renamed copy not refused:\n%s", logs)
 	}
-	if _, err := manager.UITarget(t.Context(), "example"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("UITarget(example) error = %v, want ErrNotFound for a plugin without UI", err)
+	if target, err := manager.UITarget(t.Context(), "example"); err != nil || target.Port == 0 {
+		t.Fatalf("UITarget(example) = %+v, %v", target, err)
 	}
 }
 
