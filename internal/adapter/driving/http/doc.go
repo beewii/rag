@@ -44,6 +44,22 @@
 // bootstrap requires all five resource families to be local. Views hide forms
 // using the same policy as the corresponding route, including HTMX fragments.
 //
+// GET /admin/plugins lists the loaded plugins for manage_plugins, also when
+// Options.Plugins is nil, so the console link never fails. Each title is the
+// translated plugin.<name>.title when the catalog has it, otherwise the
+// descriptor's display name, escaped: the one UI text not from a catalog.
+//
+// When Options.Plugins is set, /plugins/{plugin}/ forwards any method to the
+// plugin UI, after requireAuth and the tenant manage_plugins permission and
+// inside every global middleware. The body is read first so the 1 MiB limit
+// answers 413 before the plugin sees anything. The proxy replaces every
+// X-RAG-* header with the host's own (tenant, user, locale, base path,
+// request ID, source URL, UI token), never forwards Cookie or Authorization,
+// drops Set-Cookie, the security and cache headers of the response (plugin
+// pages are no-store), skips 1xx responses, and confines Location and the
+// HTMX navigation headers under the base path. Unknown or
+// headless plugins are 404, unavailable ones 503, failures 502.
+//
 // When Options.Teams is set, /o/{organizationSlug}/teams routes require the
 // manage_teams organization permission. Team and team-membership writes follow
 // their own ownership keys, so one may stay writable while the other is managed.
@@ -148,6 +164,15 @@
 // the tenant console when ConsoleURL is set, and the sign-out. Sign-in and the
 // tenant and organization choosers keep a centered layout, with the same
 // switches under it; the notices keep theirs.
+//
+// Options.SourceCodeURL is the AGPLv3 section 13 source offer. The shell
+// renders it in its top bar from appshell.Props.SourceCodeHref; render places
+// it in the context of every template with withSourceCodeURL, and
+// sourceCodeLink renders it in the centered screens, the platform page, the
+// notices, not found and the authentication failure. It never sits in layout:
+// an HTMX fragment carries no layout, so a link held there would disappear
+// after a boosted navigation. Each document and fragment therefore carries
+// exactly one link; an empty URL renders none.
 //
 // The home of an organization (organizationMain) reads the screens the viewer
 // may open, each with the permission of its own route: sources, indexing

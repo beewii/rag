@@ -80,6 +80,11 @@ func recoverPanic(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if recovered := recover(); recovered != nil {
+				// ErrAbortHandler asks net/http to cut the connection, as
+				// ReverseProxy does when an upstream body fails midway.
+				if recovered == http.ErrAbortHandler {
+					panic(recovered)
+				}
 				logger.ErrorContext(
 					r.Context(),
 					"panic recovered",

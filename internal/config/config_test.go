@@ -35,6 +35,141 @@ var authEnvironmentKeys = []string{
 	"API_MAX_BODY_BYTES",
 	"CONSOLE_URL",
 	"CHAT_URL",
+	"SOURCE_URL",
+}
+
+func TestSourceURLValidation(t *testing.T) {
+	longPath := "https://git.example.com/"
+	atLimit := longPath + strings.Repeat("a", maxApplicationURLLength-len(longPath))
+	for _, tt := range []struct {
+		name        string
+		environment Environment
+		value       string
+		wantErr     string
+	}{
+		{name: "empty in development", environment: Development},
+		{name: "empty in production", environment: Production, wantErr: "required outside development"},
+		{name: "https with path and query", environment: Production, value: "https://git.example.com/rag?ref=v1&x=2"},
+		{name: "https in development", environment: Development, value: "https://git.example.com/rag"},
+		{name: "at the length limit", environment: Production, value: atLimit},
+		{name: "over the length limit", environment: Production, value: atLimit + "a", wantErr: "at most 2048"},
+		{name: "relative", environment: Development, value: "/source", wantErr: "absolute https"},
+		{name: "scheme relative", environment: Development, value: "//git.example.com/rag", wantErr: "absolute https"},
+		{name: "http", environment: Development, value: "http://git.example.com/rag", wantErr: "absolute https"},
+		{name: "credentials", environment: Production, value: "https://user:pass@git.example.com/rag", wantErr: "absolute https"},
+		{name: "fragment", environment: Production, value: "https://git.example.com/rag#readme", wantErr: "absolute https"},
+		{name: "bare fragment marker", environment: Production, value: "https://git.example.com/rag#", wantErr: "absolute https"},
+		{name: "surrounding whitespace", environment: Production, value: "https://git.example.com/rag ", wantErr: "absolute https"},
+		{name: "no host", environment: Production, value: "https:///rag", wantErr: "absolute https"},
+		{name: "port without host", environment: Production, value: "https://:443/rag", wantErr: "absolute https"},
+		{name: "explicit port", environment: Production, value: "https://git.example.com:8443/rag"},
+		{name: "port zero", environment: Production, value: "https://git.example.com:0/rag", wantErr: "absolute https"},
+		{name: "port out of range", environment: Production, value: "https://git.example.com:65536/rag", wantErr: "absolute https"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := validateSourceURL(tt.value, tt.environment)
+			if tt.wantErr == "" {
+				if len(errs) != 0 {
+					t.Fatalf("validateSourceURL(%q) = %v, want no error", tt.value, errs)
+				}
+				return
+			}
+			if len(errs) != 1 || !strings.Contains(errs[0].Error(), tt.wantErr) {
+				t.Fatalf("validateSourceURL(%q) = %v, want %q", tt.value, errs, tt.wantErr)
+			}
+			if tt.value != "" && strings.Contains(errs[0].Error(), tt.value) {
+				t.Fatalf("error echoes the configured value: %v", errs[0])
+			}
+		})
+	}
+}
+
+func TestPluginsConfigurationDefaults(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PluginsDir != "" || cfg.PluginsStartTimeout != 10*time.Second || cfg.PluginsRestartCooldown != 30*time.Second || cfg.PluginsMemLimit != "" {
+		t.Fatalf("plugins defaults = %q %s %s %q", cfg.PluginsDir, cfg.PluginsStartTimeout, cfg.PluginsRestartCooldown, cfg.PluginsMemLimit)
+	}
+}
+
+// The environment cannot carry NUL, but Validate also guards a Config built
+// in code.
+func TestPluginsDirectoryRejectsNUL(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PluginsDir = "/opt/\x00plugins"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "plugins directory") {
+		t.Fatalf("Validate() error = %v", err)
+	}
+}
+
+func TestPluginsSecretKeyBytes(t *testing.T) {
+	if key := (Config{}).PluginsSecretKeyBytes(); key != nil {
+		t.Fatalf("empty key = %v", key)
+	}
+	if key := (Config{PluginsSecretKey: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="}).PluginsSecretKeyBytes(); len(key) != 32 || key[0] != 1 {
+		t.Fatalf("decoded key = %v", key)
+	}
+}
+
+func TestPluginsConfigurationBounds(t *testing.T) {
+	for _, tt := range []struct {
+		key, value string
+		valid      bool
+	}{
+		{"PLUGINS_DIR", "/opt/plugins", true},
+		{"PLUGINS_DIR", " /opt/plugins", false},
+		{"PLUGINS_START_TIMEOUT", "1s", true},
+		{"PLUGINS_START_TIMEOUT", "2m", true},
+		{"PLUGINS_START_TIMEOUT", "999ms", false},
+		{"PLUGINS_START_TIMEOUT", "2m1s", false},
+		{"PLUGINS_RESTART_COOLDOWN", "1s", true},
+		{"PLUGINS_RESTART_COOLDOWN", "1h", true},
+		{"PLUGINS_RESTART_COOLDOWN", "0s", false},
+		{"PLUGINS_RESTART_COOLDOWN", "1h1s", false},
+		{"PLUGINS_MEM_LIMIT", "512MiB", true},
+		{"PLUGINS_MEM_LIMIT", "1GiB", true},
+		{"PLUGINS_MEM_LIMIT", "1024", true},
+		{"PLUGINS_MEM_LIMIT", "10B", true},
+		{"PLUGINS_MEM_LIMIT", "0", false},
+		{"PLUGINS_MEM_LIMIT", "01MiB", false},
+		{"PLUGINS_MEM_LIMIT", "512MB", false},
+		{"PLUGINS_MEM_LIMIT", "1.5GiB", false},
+		{"PLUGINS_MEM_LIMIT", "512 MiB", false},
+		{"PLUGINS_SECRET_KEY", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=", true},
+		{"PLUGINS_SECRET_KEY", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ==", false},
+		{"PLUGINS_SECRET_KEY", "-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_v7-_s=", false},
+		{"PLUGINS_SECRET_KEY", "not base64", false},
+		{"PLUGINS_MEM_LIMIT", "8388607TiB", true},
+		{"PLUGINS_MEM_LIMIT", "8388608TiB", false},
+		{"PLUGINS_MEM_LIMIT", "9223372036854775808", false},
+	} {
+		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
+			clearAuthEnvironment(t)
+			t.Setenv(Prefix+tt.key, tt.value)
+			_, err := Load()
+			if tt.valid && err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if !tt.valid && (err == nil || !strings.Contains(err.Error(), "plugins")) {
+				t.Fatalf("Load() error = %v, want a plugins validation error", err)
+			}
+		})
+	}
+}
+
+func TestLoadRequiresSourceURLInProduction(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"ENVIRONMENT", "production")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "source code URL is required outside development") {
+		t.Fatalf("Load() error = %v, want the source code URL requirement", err)
+	}
 }
 
 func TestWebhookConfigurationBounds(t *testing.T) {
@@ -189,6 +324,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv(Prefix+"BASE_URL", "https://app.example.com/")
 	t.Setenv(Prefix+"SESSION_TTL", "24h")
 	t.Setenv(Prefix+"DEFAULT_LOCALE", "fr")
+	t.Setenv(Prefix+"SOURCE_URL", "https://git.example.com/rag/tree/v1.2.3?a=1&b=2")
 	t.Setenv(Prefix+"AUTH_OIDC_ISSUER_URL", "https://accounts.example.com")
 	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_ID", "client-id")
 	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_SECRET", "client-secret")
@@ -212,6 +348,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.DefaultLocale != "fr" {
 		t.Errorf("default locale=%q", cfg.DefaultLocale)
+	}
+	if cfg.SourceURL != "https://git.example.com/rag/tree/v1.2.3?a=1&b=2" {
+		t.Errorf("source URL=%q", cfg.SourceURL)
 	}
 	if cfg.Environment != Production || cfg.HTTPAddress != "127.0.0.1:9000" || cfg.Automigrate {
 		t.Fatalf("unexpected runtime config: %+v", cfg)
@@ -321,19 +460,20 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 
 func TestLoadRejectsInsecureProductionTransport(t *testing.T) {
 	tests := []struct {
-		name   string
-		values map[string]string
+		name    string
+		values  map[string]string
+		wantErr string
 	}{
-		{name: "HTTP base URL", values: map[string]string{"BASE_URL": "http://app.example.com"}},
-		{name: "disabled database TLS", values: map[string]string{"DATABASE_URL": "postgres://user:pass@db.example/app?sslmode=disable"}},
+		{name: "HTTP base URL", values: map[string]string{"BASE_URL": "http://app.example.com"}, wantErr: "production base URL must use https"},
+		{name: "disabled database TLS", values: map[string]string{"DATABASE_URL": "postgres://user:pass@db.example/app?sslmode=disable"}, wantErr: "must set sslmode=verify-full"},
 		{name: "unencrypted OIDC issuer", values: map[string]string{
 			"AUTH_OIDC_ISSUER_URL": "http://idp.example.com", "AUTH_OIDC_CLIENT_ID": "id", "AUTH_OIDC_CLIENT_SECRET": "secret",
-		}},
+		}, wantErr: "production OIDC issuer URL must use https"},
 		{name: "SMTP authentication without STARTTLS", values: map[string]string{
 			"SMTP_USERNAME": "mailer", "SMTP_PASSWORD": "secret", "SMTP_STARTTLS": "false",
-		}},
-		{name: "HTTP console URL", values: map[string]string{"CONSOLE_URL": "http://console.example.com"}},
-		{name: "HTTP chat URL", values: map[string]string{"CHAT_URL": "http://chat.example.com"}},
+		}, wantErr: "production SMTP authentication requires STARTTLS"},
+		{name: "HTTP console URL", values: map[string]string{"CONSOLE_URL": "http://console.example.com"}, wantErr: "production console URL must use https"},
+		{name: "HTTP chat URL", values: map[string]string{"CHAT_URL": "http://chat.example.com"}, wantErr: "production chat URL must use https"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -344,11 +484,12 @@ func TestLoadRejectsInsecureProductionTransport(t *testing.T) {
 			t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://owner:pass@db.example/app?sslmode=verify-full")
 			t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
 			t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+			t.Setenv(Prefix+"SOURCE_URL", "https://git.example.com/rag")
 			for key, value := range tt.values {
 				t.Setenv(Prefix+key, value)
 			}
-			if _, err := Load(); err == nil {
-				t.Fatal("Load() error = nil, want production transport validation error")
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tt.wantErr) || strings.Contains(err.Error(), "source code URL") {
+				t.Fatalf("Load() error = %v, want only %q", err, tt.wantErr)
 			}
 		})
 	}
@@ -555,6 +696,7 @@ func TestSMTPStartTLSRequirement(t *testing.T) {
 	t.Setenv(Prefix+"DATABASE_MIGRATION_URL", "postgres://owner:pass@db.example/app?sslmode=verify-full")
 	t.Setenv(Prefix+"PROVISIONING_DATABASE_URL", "postgres://provisioner:pass@db.example/app?sslmode=verify-full")
 	t.Setenv(Prefix+"WEBHOOK_DATABASE_URL", "postgres://webhook:pass@db.example/app?sslmode=verify-full")
+	t.Setenv(Prefix+"SOURCE_URL", "https://git.example.com/rag")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "requires STARTTLS") {
 		t.Fatalf("production SMTP credentials without STARTTLS error=%v", err)
 	}

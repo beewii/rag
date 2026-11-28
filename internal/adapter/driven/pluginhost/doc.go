@@ -1,0 +1,49 @@
+// Package pluginhost is the driven adapter that runs plugins: executables
+// found in one directory, each started as a child process that talks gRPC
+// through hashicorp/go-plugin and the plugin SDK.
+//
+// The package targets Unix-like systems: the checks below follow POSIX paths
+// and modes.
+//
+// Start scans the directory once, without recursion. The configured path is
+// resolved one component at a time, following each link and applying ".."
+// to the directory reached, as the kernel does, and that directory is the
+// one scanned. A candidate is a regular
+// executable file, not writable by group or others, whose name matches
+// ^[a-z][a-z0-9-]{0,62}$; a symbolic link must point at a file directly in the
+// directory. A missing or empty directory is only a warning, and a candidate that fails
+// any check or the handshake is skipped with a warning. The plugin name in
+// Describe must equal the file name, so names are unique.
+//
+// Each child runs with go-plugin's own variables and only LogLevelEnv and,
+// when configured, GOMEMLIMIT: SkipHostEnv keeps the database URLs and keys of
+// the host out of it. The handshake allows gRPC only, with AutoMTLS. On Linux
+// the kernel kills the child when the host dies. Plugin log lines reach the
+// injected logger at their level; the package never uses slog.Default.
+//
+// After Describe, the host serves the Host service on the broker connection
+// of that plugin, so a call is bound to the plugin that makes it, and passes
+// its broker ID with a random UI token, regenerated on every start, to
+// Initialize. The Host service validates each request (canonical tenant UUID,
+// secret key format, 64 KiB payloads) before Settings sees it, and refuses
+// secret calls with FailedPrecondition when no key is configured. Store errors
+// map to NotFound for an unknown tenant, FailedPrecondition for a tenant
+// pending deletion and Internal, logged without values, otherwise. Every
+// plugin is trusted with the data of every tenant; the operator controls the
+// directory.
+//
+// Every directory relied on and every plugin must be owned by root or by the
+// account running the host. The plugins directory itself must not be
+// writable by group or others,
+// since replacing a file needs write access to the directory only, nor any
+// parent without the sticky bit, which could swap the whole directory.
+//
+// UITarget restarts a dead plugin on demand, at most once per restart
+// cooldown counted from its previous start attempt, under a per-plugin
+// restart lock. The request that starts a restart cannot cancel it, since the
+// others wait on it and the cooldown is spent. Start runs once and stops
+// launching when its context is done; when it fails after launching plugins,
+// it stops them first.
+// Shutdown stops every plugin concurrently, without waiting for a restart in
+// progress, and refuses later starts and restarts.
+package pluginhost

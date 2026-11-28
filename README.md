@@ -160,6 +160,10 @@ make up
 make roles
 make down
 make generate
+make proto
+make proto-check
+make plugins
+make plugin-example
 make assets
 make fmt
 make vet
@@ -173,6 +177,33 @@ make docker-build
 make verify
 ```
 
+`make proto` regenerates the plugin SDK gRPC code in `pkg/pluginsdk/pluginv1`
+with buf and the pinned protoc plugins; no system `protoc` is needed.
+`make proto-check`, part of `make verify`, fails when the committed code is
+stale. The SDK is a nested module, so `fmt`, `vet`, `lint`, `vuln` and `test`
+run in it too, and `make architecture` also runs `scripts/check-pluginsdk.sh`:
+the SDK depends on no root package, shares the root Go version and plugin
+stack, carries the Apache-2.0 SPDX header on every hand-written source, its
+proto declares no option such as `go_package`, and its generated code names
+no module path.
+
+`make plugins` builds every bundled plugin under `plugins/` into
+`bin/plugins/`; `make build` and `make verify` run it, and `make dev` rebuilds
+the plugins and restarts `serve` after any Go, module or `pkg/pluginsdk/`
+change, since bundled plugins may import `internal/`. `make plugins` also
+removes every other file from `bin/plugins`, which holds bundled plugins only.
+`.env.dist` points `RAG_PLUGINS_DIR` at `bin/plugins`; an existing `.env`
+needs `RAG_PLUGINS_DIR=./bin/plugins` added by hand. A Dependabot update of
+the protobuf generators needs `make proto` committed on its branch. The image
+builds the same plugins into `/plugins`, owned by root and read-only
+(`0555`), and sets `RAG_PLUGINS_DIR=/plugins`: the `nonroot` user runs them
+but cannot change them. Set `RAG_PLUGINS_DIR` to an empty value to disable
+them. Only `serve` starts plugins; the worker starts none. The tenant console
+lists the loaded plugins at `/admin/plugins`, and a plugin with pages opens at
+`/plugins/<name>/` for the tenant owner; the bundled `example` shows a greeting
+setting and a write-only token, which needs `RAG_PLUGINS_SECRET_KEY`. See
+[Plugins](docs/plugins.md).
+
 `make test-integration` owns four isolated Compose services with tmpfs data
 directories and fixed test-only credentials, and always removes them. In
 `postgres-test`, `rag` is the bootstrap superuser, which the main suite
@@ -183,13 +214,15 @@ provisioning of tenant index schemas. `s3-test` is a versitygw S3-compatible
 server on loopback, with versioning, which the S3 connector tests reach
 through `RAG_TEST_S3_ENDPOINT`. `smb-test` is a Samba server on loopback,
 configured by `scripts/smb/`, which the SMB connector tests reach through
-`RAG_TEST_SMB_ADDRESS`.
+`RAG_TEST_SMB_ADDRESS`. The same target runs the plugin manager tests against
+real plugin processes, and a `serve` end-to-end test that reads the
+environment of its plugin from `/proc` (Linux only).
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.
 
 CI keeps one cache per job for the Go modules, `.tmp/go-build` and
-`.tmp/staticcheck`, keyed on the Go version and `go.sum`, and the BuildKit
+`.tmp/staticcheck`, keyed on the Go version and both `go.sum` files, and the BuildKit
 layers of the image in the GitHub Actions cache. Tests that depend on something
 outside the Go test cache, such as a database, must pass `-count=1` to keep
 running against a restored cache.
@@ -218,6 +251,7 @@ internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT 
 internal/adapter/driven/indecisocr/           PDF and image extraction with indecis-ocr and pdftoppm
 internal/adapter/driven/indecisserve/         embeddings through the OpenAI-compatible API of indecis-serve
 internal/adapter/driven/collectionaccess/     the indexing access port, served by the collections access service
+internal/adapter/driven/pluginhost/           plugin processes started by serve
 internal/architecture/                        tests of cross-package rules, such as the read path guard
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/retrievalapi/        retrieval REST API under /api/v1 on tenant hosts
@@ -225,6 +259,8 @@ internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              RAG_* configuration
 internal/i18n/                                embedded message catalogs and language negotiation
+pkg/pluginsdk/                                plugin SDK, a nested Apache-2.0 module
+plugins/                                      bundled plugins, AGPL package main
 assets/                                       embedded CSS, fonts, HTMX, and the shadcn-templ bundle
 docs/                                         extension and operational guidance
 ```
@@ -541,10 +577,15 @@ navigation (RAG, then Chat and Console when `RAG_CHAT_URL` and
 `RAG_CONSOLE_URL` name them, then the organizations), the navigation groups
 the viewer may open with a lock on what the control plane owns, the account
 menu at the bottom (appearance, language, organizations, tenant console,
-sign-out), and a top bar with the breadcrumb and the search. The organization
+sign-out), and a top bar with the breadcrumb, the search, and the source code
+link. The organization
 home shows a manager the figures of its sources, indexing and collections with
 what needs an action, and a reader the search and the readable collections.
 Sign-in and the tenant and organization choosers keep a centered layout.
+Every page links to `RAG_SOURCE_URL`, the AGPLv3 section 13 source offer: the
+shell in its top bar, the pages outside it (centered screens, platform,
+notices, not found, authentication failure) in their own content, since an
+HTMX fragment carries no layout.
 Without JavaScript, a fallback navigation keeps every navigation destination,
 the organization chooser, the switches, and the sign-out reachable. The content security policy refuses inline style
 attributes, so the theme supplies the widths the sidebar primitive would set
@@ -733,8 +774,14 @@ Important variables:
 | `RAG_SESSION_TTL` | `336h` |
 | `RAG_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
 | `RAG_DEFAULT_LOCALE` | `en`; must name a catalog in `internal/i18n/locales` |
+| `RAG_PLUGINS_DIR` | empty (plugins disabled); `./bin/plugins` in `.env.dist`, `/plugins` in the image |
+| `RAG_PLUGINS_START_TIMEOUT` | `10s`; one second through two minutes |
+| `RAG_PLUGINS_RESTART_COOLDOWN` | `30s`; one second through one hour |
+| `RAG_PLUGINS_MEM_LIMIT` | empty, or a `GOMEMLIMIT` size such as `512MiB` |
+| `RAG_PLUGINS_SECRET_KEY` | empty (plugin secrets refused), or standard base64 of 32 bytes |
 | `RAG_CONSOLE_URL` | empty (Console absent from the application switcher); absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
 | `RAG_CHAT_URL` | empty (Chat absent from the application switcher); same rules as `RAG_CONSOLE_URL` |
+| `RAG_SOURCE_URL` | empty; development only, otherwise an absolute https URL of at most 2048 characters, without credentials or fragment |
 | `RAG_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `RAG_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
 | `RAG_AUTH_REQUEST_TTL` | `10m` |
@@ -1237,6 +1284,15 @@ availability; retrying idempotent PUTs is safe.
 
 ## Upgrade and rollback boundary
 
+`RAG_SOURCE_URL` is required outside development since the move to
+AGPL-3.0-only. Every command that loads the configuration (`serve`, `worker`,
+`migrate` and the others) fails validation without it. Set it to the public
+https location of the source code of the deployed build, including your own
+changes: every page links to it, as AGPLv3 section 13 requires. This change
+ships in the same release as the plugin SDK (`pkg/pluginsdk`), which
+`LICENSE-EXCEPTION` names. Before the release, check anonymously that the link
+on the sign-in page serves the source of the released revision.
+
 Migration `000006` is not compatible with old binaries. Stop replicas, back up
 the database, apply it with the owner URL, deploy the new server and worker,
 then verify every callback and hostname. The migration preserves accounts and
@@ -1378,3 +1434,29 @@ stop workers first. It preserves the event feed and resource data. The managed
 worker performs audit/publication, orphan-principal and terminal-delivery
 maintenance at startup and hourly. Review retention values for the deployment
 before first startup, and protect database backups containing signing secrets.
+
+## License
+
+The RAG core is distributed under the [AGPL-3.0-only](LICENSE.md) license,
+with the additional permission granted by [LICENSE-EXCEPTION](LICENSE-EXCEPTION):
+a plugin may be distributed under any license when it
+
+1. runs as its own executable, outside RAG;
+2. communicates with it only through the plugin SDK gRPC services and, for a
+   plugin that serves a user interface, the HTTP requests the host forwards
+   under the SDK contract;
+3. incorporates no source code of the core other than the SDK.
+
+The permission does not cover changes to the core, dynamic loading, direct
+database access, undocumented internal interfaces, or forks; see the LIMITS
+section of the exception.
+
+- The plugin SDK (`pkg/pluginsdk`) is distributed under the Apache License 2.0.
+- Bundled plugins under `plugins/` are part of the core and are AGPL-3.0-only.
+- Section 13 of the AGPLv3 requires offering the corresponding source code to
+  every user who interacts with RAG over a network: `RAG_SOURCE_URL` is that
+  offer, linked from every page.
+- The container image carries `LICENSE.md`, `LICENSE-EXCEPTION` and the SDK
+  license (`pkg/pluginsdk/LICENSE`) in `/usr/share/doc/rag/`.
+- Revisions committed before this change remain available under the MIT
+  license they were committed with.

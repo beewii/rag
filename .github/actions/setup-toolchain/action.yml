@@ -44,7 +44,7 @@ runs:
           ~/go/pkg/mod
           .tmp/go-build
           .tmp/staticcheck
-        key: go-${{ github.job }}-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+        key: go-${{ github.job }}-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum', 'pkg/pluginsdk/go.sum') }}
         restore-keys: |
           go-${{ github.job }}-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
 

@@ -103,7 +103,7 @@ func TestShellOffersTheOtherApplicationsAndTheAccountMenu(t *testing.T) {
 		"Applications", `href="https://chat.example.com" target="_blank"`, `href="https://console.example.com" target="_blank"`, `rel="noopener"`, "(opens in a new tab)",
 		// The account menu: appearance, language, organizations, tenant console, sign-out.
 		`action="/theme"`, `name="theme" value="dark"`, `action="/locale"`, `name="locale" value="fr"`, "Tenant console", `action="/sign-out"`,
-		`href="/o/main/search" class="ml-auto`)
+		`<div class="ml-auto flex flex-none items-center gap-3"><a href="/o/main/search" class="inline-flex`)
 	// Without the other applications the switcher lists the organizations only.
 	auth, tenancy := defaultFakes()
 	plain := shellRequest(t, newTestHandler(auth, tenancy, true), "/o/main/", false).Body.String()

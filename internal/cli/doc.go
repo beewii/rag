@@ -5,7 +5,10 @@
 // graceful shutdown of both listeners. Options.Build supplies the application
 // version exposed by the provisioning manifest. The composition root also
 // loads the persistent provisioning cursor key and feed UUID, and injects both
-// resource and change read services into the managed listener.
+// resource and change read services into the managed listener. Every command
+// that loads the configuration fails outside development without
+// RAG_SOURCE_URL, the source code offer serve passes to the HTTP adapter as
+// Options.SourceCodeURL.
 // provision ensure supplies the reserved urn:rag:cli:provision actor and one
 // generated request ID for all of its resource writes.
 // The worker always drains access emails and performs their maintenance. When
@@ -60,4 +63,9 @@
 // the owner connection, one credential per transaction. It prints counts
 // only, never a key or a credential, and fails while any credential remains
 // under another key.
+// When RAG_PLUGINS_DIR is set, serve builds the plugin manager from the
+// configuration, like the pools, and starts it just before the servers run.
+// Its Shutdown is deferred after every pool and the index, so plugins stop
+// once requests have drained and before the pools and the index close. The
+// worker starts no plugin.
 package cli

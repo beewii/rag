@@ -33,7 +33,9 @@ type Options struct {
 	Auth      authenticator
 	Tenancy   tenancyResolver
 	Teams     teamManager
-	Platform  platformManager
+	// Plugins serves /plugins/{plugin}/ when set.
+	Plugins  PluginHost
+	Platform platformManager
 	// Sources serves the Sources screens; nil leaves them unregistered.
 	Sources sourceManager
 	// Sync serves the Source catalog and Sync runs screens, beside the
@@ -77,6 +79,9 @@ type Options struct {
 	// application switcher of the shell, opened in a new tab.
 	ConsoleURL string
 	ChatURL    string
+	// SourceCodeURL is the AGPLv3 section 13 source offer linked from every
+	// page; empty renders no link.
+	SourceCodeURL string
 }
 
 type handler struct {
@@ -86,6 +91,8 @@ type handler struct {
 	auth                   authenticator
 	tenancy                tenancyResolver
 	teamConsole            teamManager
+	plugins                PluginHost
+	pluginTransport        http.RoundTripper
 	sourceConsole          sourceManager
 	syncConsole            syncConsole
 	indexConsole           indexingConsole
@@ -110,6 +117,7 @@ type handler struct {
 	organizationCookieName string
 	consoleURL             string
 	chatURL                string
+	sourceCodeURL          string
 	locales                *i18n.Bundle
 	defaultLocale          language.Tag
 	globalMux              *http.ServeMux
@@ -149,7 +157,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform,
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform, plugins: options.Plugins, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:          !options.Development,
@@ -164,6 +172,7 @@ func NewHandler(options Options) http.Handler {
 		organizationCookieName: organizationCookieName(options.Development),
 		consoleURL:             options.ConsoleURL,
 		chatURL:                options.ChatURL,
+		sourceCodeURL:          options.SourceCodeURL,
 		locales:                locales,
 		defaultLocale:          defaultLocale,
 	}
@@ -273,6 +282,11 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /admin/organizations/{organizationSlug}/members", h.requireConsoleWrites("organization_membership", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminSetOrganizationMembership)))
 	mux.HandleFunc("POST /admin/accounts/{userID}/status", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountStatus)))
 	mux.HandleFunc("POST /admin/accounts/{userID}/role", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountRole)))
+	// Registered without plugins too, so the console link never leads to a 404.
+	mux.HandleFunc("GET /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.adminPlugins))
+	if h.plugins != nil {
+		mux.HandleFunc("/plugins/{plugin}/{path...}", h.requirePermission(tenantdomain.PermissionManagePlugins, h.pluginProxy))
+	}
 }
 
 func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {
@@ -432,7 +446,7 @@ func writeHealth(w http.ResponseWriter, status int, state string) {
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := component.Render(r.Context(), w); err != nil {
+	if err := component.Render(withSourceCodeURL(r.Context(), h.sourceCodeURL), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render response", "error", err)
 	}
 }

@@ -1,0 +1,352 @@
+package pluginhost
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
+
+	"github.com/beewii/rag/pkg/pluginsdk"
+	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
+)
+
+var (
+	// ErrNotFound reports an unknown plugin or one that serves no UI.
+	ErrNotFound = errors.New("plugin not found")
+	// ErrUnavailable reports a plugin that is not running and cannot be
+	// restarted now.
+	ErrUnavailable = errors.New("plugin unavailable")
+)
+
+// Options configure a Manager. Logger is required. Settings backs the Host
+// service; SecretsEnabled reports that its secret methods have a key.
+type Options struct {
+	Dir             string
+	StartTimeout    time.Duration
+	RestartCooldown time.Duration
+	MemLimit        string
+	LogLevel        slog.Level
+	Logger          *slog.Logger
+	Settings        Settings
+	SecretsEnabled  bool
+}
+
+// Plugin describes a loaded plugin.
+type Plugin struct {
+	Name        string
+	Version     string
+	DisplayName string
+	Description string
+	HasUI       bool
+}
+
+// Target is where the UI of a running plugin listens, on 127.0.0.1, and the
+// token each request to it must carry.
+type Target struct {
+	Port  uint32
+	Token string
+}
+
+// Manager runs the plugins of one directory.
+type Manager struct {
+	options Options
+
+	mu      sync.Mutex
+	root    string
+	entries map[string]*entry
+	started bool
+	closed  bool
+}
+
+// entry is one plugin. restart serializes restarts, which can last a whole
+// start timeout; mu guards the fields only briefly, so Plugins and Shutdown
+// never wait for a restart.
+type entry struct {
+	restart  sync.Mutex
+	mu       sync.Mutex
+	plugin   Plugin
+	client   *goplugin.Client
+	target   Target
+	launched time.Time
+}
+
+func (e *entry) state() (Plugin, *goplugin.Client, Target) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.plugin, e.client, e.target
+}
+
+func New(options Options) *Manager {
+	return &Manager{options: options, entries: map[string]*entry{}}
+}
+
+// Start launches every plugin found in the directory, once. An unreadable
+// directory, or one writable by group or others, is an error. Start stops
+// launching when ctx is done.
+func (m *Manager) Start(ctx context.Context) error {
+	m.mu.Lock()
+	if m.started || m.closed {
+		m.mu.Unlock()
+		return errors.New("plugin manager already started or shut down")
+	}
+	m.started = true
+	m.mu.Unlock()
+	logger := m.options.Logger
+	root, candidates, err := scan(m.options.Dir, logger)
+	if errors.Is(err, fs.ErrNotExist) {
+		logger.WarnContext(ctx, "plugins directory not found, no plugin loaded", "dir", m.options.Dir)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("scan plugins directory: %w", err)
+	}
+	if len(candidates) == 0 {
+		logger.WarnContext(ctx, "no plugin found", "dir", m.options.Dir)
+	}
+	m.mu.Lock()
+	m.root = root
+	m.mu.Unlock()
+	for _, found := range candidates {
+		if ctx.Err() != nil || m.isClosed() {
+			return nil
+		}
+		// The checks of the scan are repeated just before the launch: an
+		// earlier plugin's handshake can take a whole start timeout.
+		if err := checkDirectory(root); err != nil {
+			// The plugins already launched would outlive a failed Start.
+			m.Shutdown()
+			return err
+		}
+		name := found.name
+		found, err := inspect(root, name)
+		if err != nil {
+			logger.WarnContext(ctx, "plugin skipped", "plugin", name, "reason", err.Error())
+			continue
+		}
+		started := time.Now()
+		loaded, err := m.launch(ctx, found)
+		if err != nil {
+			logger.WarnContext(ctx, "plugin not loaded", "plugin", found.name, "error", err)
+			continue
+		}
+		loaded.launched = started
+		plugin := loaded.plugin
+		m.mu.Lock()
+		closed := m.closed
+		if !closed {
+			m.entries[found.name] = loaded
+		}
+		m.mu.Unlock()
+		if closed {
+			loaded.client.Kill()
+			return nil
+		}
+		logger.InfoContext(ctx, "plugin loaded", "plugin", found.name, "version", plugin.Version, "ui", plugin.HasUI)
+	}
+	return nil
+}
+
+// Plugins lists the loaded plugins by name.
+func (m *Manager) Plugins() []Plugin {
+	m.mu.Lock()
+	entries := make([]*entry, 0, len(m.entries))
+	for _, loaded := range m.entries {
+		entries = append(entries, loaded)
+	}
+	m.mu.Unlock()
+	plugins := make([]Plugin, 0, len(entries))
+	for _, loaded := range entries {
+		plugin, _, _ := loaded.state()
+		plugins = append(plugins, plugin)
+	}
+	slices.SortFunc(plugins, func(a, b Plugin) int { return strings.Compare(a.Name, b.Name) })
+	return plugins
+}
+
+// UITarget returns the UI of a plugin, restarting the plugin first when its
+// process has exited and the restart cooldown, counted from its previous
+// start attempt, has elapsed.
+func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
+	m.mu.Lock()
+	loaded, root := m.entries[name], m.root
+	m.mu.Unlock()
+	if loaded == nil {
+		return Target{}, ErrNotFound
+	}
+	loaded.restart.Lock()
+	defer loaded.restart.Unlock()
+	plugin, client, target := loaded.state()
+	if !plugin.HasUI {
+		return Target{}, ErrNotFound
+	}
+	// A request cancelled while it waited gets no target and must not use up
+	// the cooldown.
+	if ctx.Err() != nil {
+		return Target{}, ErrUnavailable
+	}
+	if !client.Exited() {
+		return target, nil
+	}
+	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
+		return Target{}, ErrUnavailable
+	}
+	loaded.launched = time.Now()
+	logger := m.options.Logger
+	logger.WarnContext(ctx, "plugin exited, restarting", "plugin", name)
+	err := checkDirectory(root)
+	var found candidate
+	if err == nil {
+		found, err = inspect(root, name)
+	}
+	if err != nil {
+		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
+		return Target{}, ErrUnavailable
+	}
+	// The restart serves every request waiting on loaded.restart and has used
+	// up the cooldown, so the request that started it must not cancel it; the
+	// start timeout still bounds it.
+	restarted, err := m.launch(context.WithoutCancel(ctx), found)
+	if err != nil {
+		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
+		return Target{}, ErrUnavailable
+	}
+	client.Kill()
+	// Shutdown sets closed before it takes mu, so a client published here
+	// after the check is killed by Shutdown.
+	loaded.mu.Lock()
+	m.mu.Lock()
+	closed := m.closed
+	m.mu.Unlock()
+	if !closed {
+		loaded.plugin, loaded.client, loaded.target = restarted.plugin, restarted.client, restarted.target
+	}
+	loaded.mu.Unlock()
+	if closed {
+		restarted.client.Kill()
+		return Target{}, ErrUnavailable
+	}
+	logger.InfoContext(ctx, "plugin restarted", "plugin", name)
+	if !restarted.plugin.HasUI {
+		return Target{}, ErrNotFound
+	}
+	return restarted.target, nil
+}
+
+func (m *Manager) isClosed() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closed
+}
+
+// Shutdown stops every plugin concurrently, without waiting for a restart in
+// progress, which kills its own child. Later starts and restarts are refused.
+func (m *Manager) Shutdown() {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.closed = true
+	entries := make([]*entry, 0, len(m.entries))
+	for _, loaded := range m.entries {
+		entries = append(entries, loaded)
+	}
+	m.mu.Unlock()
+	var stopping sync.WaitGroup
+	for _, loaded := range entries {
+		stopping.Go(func() {
+			loaded.mu.Lock()
+			defer loaded.mu.Unlock()
+			loaded.client.Kill()
+		})
+	}
+	stopping.Wait()
+	m.options.Logger.Info("plugins stopped", "count", len(entries))
+}
+
+// launch starts one plugin and runs Describe and Initialize under the start
+// timeout. ctx bounds only these calls: the child outlives it.
+func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
+	cmd := exec.Command(found.path)
+	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit)
+	bindToHost(cmd)
+	client := goplugin.NewClient(&goplugin.ClientConfig{
+		HandshakeConfig:  pluginsdk.Handshake(),
+		Plugins:          pluginsdk.Plugins(),
+		Cmd:              cmd,
+		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
+		AutoMTLS:         true,
+		SkipHostEnv:      true,
+		StartTimeout:     m.options.StartTimeout,
+		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
+	})
+	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
+	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
+	if err != nil {
+		client.Kill()
+		return nil, err
+	}
+	return loaded, nil
+}
+
+// handshake serves host only once the plugin has described itself under the
+// name host is bound to.
+func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, timeout time.Duration) (*entry, error) {
+	name := host.plugin
+	protocol, err := client.Client()
+	if err != nil {
+		return nil, fmt.Errorf("start: %w", err)
+	}
+	raw, err := protocol.Dispense(pluginsdk.PluginKey)
+	if err != nil {
+		return nil, fmt.Errorf("dispense: %w", err)
+	}
+	plugin, ok := raw.(*pluginsdk.Client)
+	if !ok {
+		return nil, fmt.Errorf("unexpected plugin client %T", raw)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	descriptor, err := plugin.Plugin.Describe(ctx, &pluginv1.DescribeRequest{})
+	if err != nil {
+		return nil, fmt.Errorf("describe: %w", err)
+	}
+	if descriptor.GetName() != name {
+		return nil, fmt.Errorf("the plugin describes itself as %q, not as its file name", descriptor.GetName())
+	}
+	brokerID := plugin.Broker.NextId()
+	go plugin.Broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
+		server := grpc.NewServer(options...)
+		pluginv1.RegisterHostServer(server, host)
+		return server
+	})
+	token := rand.Text()
+	response, err := plugin.Plugin.Initialize(ctx, &pluginv1.InitializeRequest{HostBrokerId: brokerID, UiToken: token})
+	if err != nil {
+		return nil, fmt.Errorf("initialize: %w", err)
+	}
+	if response.GetUiPort() > 65535 {
+		return nil, fmt.Errorf("initialize: UI port %d is not a TCP port", response.GetUiPort())
+	}
+	return &entry{
+		plugin: Plugin{
+			Name:        descriptor.GetName(),
+			Version:     descriptor.GetVersion(),
+			DisplayName: descriptor.GetDisplayName(),
+			Description: descriptor.GetDescription(),
+			HasUI:       response.GetUiPort() != 0,
+		},
+		client: client,
+		target: Target{Port: response.GetUiPort(), Token: token},
+	}, nil
+}
