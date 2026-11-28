@@ -28,7 +28,8 @@ var (
 	ErrUnavailable = errors.New("plugin unavailable")
 )
 
-// Options configure a Manager. Logger is required.
+// Options configure a Manager. Logger is required. Settings backs the Host
+// service; SecretsEnabled reports that its secret methods have a key.
 type Options struct {
 	Dir             string
 	StartTimeout    time.Duration
@@ -36,6 +37,8 @@ type Options struct {
 	MemLimit        string
 	LogLevel        slog.Level
 	Logger          *slog.Logger
+	Settings        Settings
+	SecretsEnabled  bool
 }
 
 // Plugin describes a loaded plugin.
@@ -287,7 +290,8 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 		StartTimeout:     m.options.StartTimeout,
 		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
 	})
-	loaded, err := handshake(ctx, client, found.name, m.options.StartTimeout)
+	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
+	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
 	if err != nil {
 		client.Kill()
 		return nil, err
@@ -295,7 +299,10 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 	return loaded, nil
 }
 
-func handshake(ctx context.Context, client *goplugin.Client, name string, timeout time.Duration) (*entry, error) {
+// handshake serves host only once the plugin has described itself under the
+// name host is bound to.
+func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, timeout time.Duration) (*entry, error) {
+	name := host.plugin
 	protocol, err := client.Client()
 	if err != nil {
 		return nil, fmt.Errorf("start: %w", err)
@@ -320,7 +327,7 @@ func handshake(ctx context.Context, client *goplugin.Client, name string, timeou
 	brokerID := plugin.Broker.NextId()
 	go plugin.Broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
 		server := grpc.NewServer(options...)
-		pluginv1.RegisterHostServer(server, &hostServer{})
+		pluginv1.RegisterHostServer(server, host)
 		return server
 	})
 	token := rand.Text()

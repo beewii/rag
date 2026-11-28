@@ -33,6 +33,7 @@ type Bundle struct {
 	tags    []language.Tag
 	names   map[language.Tag]string
 	matcher language.Matcher
+	keys    map[string]struct{}
 }
 
 // Load reads the embedded catalogs.
@@ -50,7 +51,7 @@ func load(locales fs.FS) (*Bundle, error) {
 		return nil, fmt.Errorf("list locales: %w", err)
 	}
 	catalogs := make(map[language.Tag]map[string]any, len(paths))
-	bundle := &Bundle{catalog: catalog.NewBuilder(), names: map[language.Tag]string{}}
+	bundle := &Bundle{catalog: catalog.NewBuilder(), names: map[language.Tag]string{}, keys: map[string]struct{}{}}
 	for _, name := range paths {
 		tag, err := language.Parse(strings.TrimSuffix(name, ".json"))
 		if err != nil || tag.String()+".json" != name {
@@ -76,6 +77,9 @@ func load(locales fs.FS) (*Bundle, error) {
 	if !ok {
 		return nil, fmt.Errorf("locale %s is required", Source)
 	}
+	for key := range source {
+		bundle.keys[key] = struct{}{}
+	}
 	for tag, messages := range catalogs {
 		// A key missing from a translation renders in the source language
 		// rather than as the bare key.
@@ -100,6 +104,14 @@ func load(locales fs.FS) (*Bundle, error) {
 	})
 	bundle.matcher = language.NewMatcher(bundle.tags)
 	return bundle, nil
+}
+
+// Has reports whether the source catalog defines key. A printer renders a
+// missing key as itself, so only Has tells an optional key apart, such as the
+// plugin.<name>.title of a plugin that may have none.
+func (b *Bundle) Has(key string) bool {
+	_, ok := b.keys[key]
+	return ok
 }
 
 func compile(value any) catalog.Message {
