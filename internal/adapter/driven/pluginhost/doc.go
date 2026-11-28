@@ -24,9 +24,13 @@
 // After Describe, the host serves the Host service on the broker connection
 // of that plugin, so a call is bound to the plugin that makes it, and passes
 // its broker ID with a random UI token, regenerated on every start, to
-// Initialize. The Host service answers Unimplemented until plugin settings
-// are stored. Every plugin is trusted with the data of every tenant; the
-// operator controls the directory.
+// Initialize. The Host service validates each request (canonical tenant UUID,
+// secret key format, 64 KiB payloads) before Settings sees it, and refuses
+// secret calls with FailedPrecondition when no key is configured. Store errors
+// map to NotFound for an unknown tenant, FailedPrecondition for a tenant
+// pending deletion and Internal, logged without values, otherwise. Every
+// plugin is trusted with the data of every tenant; the operator controls the
+// directory.
 //
 // Every directory relied on and every plugin must be owned by root or by the
 // account running the host. The plugins directory itself must not be

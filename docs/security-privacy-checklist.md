@@ -68,6 +68,18 @@ purpose rather than retaining personal data indefinitely.
 The points below are engineering recommendations to evaluate against the actual
 purposes, data, people, and jurisdictions.
 
+## Plugin settings
+
+Plugin configuration and secrets (`plugin_configs`, `plugin_secrets`) are not
+part of the provisioning export or of any data subject request tooling. They
+must never hold personal data: a plugin stores only its own technical
+settings, such as a greeting text or an API token. A secret is write-only in
+the plugin pages: they show whether one is stored, never its value, and leave
+the input blank. Secrets are sealed with
+`RAG_PLUGINS_SECRET_KEY`; keep that key out of Git and images, and plan
+for its loss, since rotation is not supported and a new key makes every
+stored secret unreadable.
+
 ## Provisioning export data
 
 `provision export --output <new-file>` is an explicit operator export of account
