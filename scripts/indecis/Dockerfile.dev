@@ -1,0 +1,31 @@
+# indecis-serve of local development: the embedding endpoint the indexing
+# worker calls, with the model of the first indexing profile. The binary
+# comes from a pinned indecis release and the model from a pinned Hugging
+# Face revision, each checked against its SHA-256 before use. Production runs
+# its own indecis-serve: see docs/implementation/05-indexing.md.
+FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS fetch
+ARG INDECIS_VERSION=0.10.0
+ARG INDECIS_SHA256=9ca1df01dae6d8775408c906c89681e6786aeb4bd83e262993fdf2bbad3aeec7
+ARG MODEL_REPOSITORY=hotchpotch/bekko-embedding-v1-a25m
+ARG MODEL_REVISION=44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /fetch
+RUN curl -fsSL -o indecis.tar.gz "https://github.com/bornholm/indecis/releases/download/v${INDECIS_VERSION}/indecis_${INDECIS_VERSION}_linux_amd64.tar.gz" \
+    && echo "${INDECIS_SHA256}  indecis.tar.gz" | sha256sum -c - \
+    && tar xzf indecis.tar.gz indecis-serve LICENSE
+# Only the sentence-transformers files indecis reads; the ONNX and OpenVINO
+# exports of the repository are left out.
+COPY model.sha256 /fetch/model.sha256
+RUN mkdir -p model/1_Pooling \
+    && cut -d' ' -f3 model.sha256 | while read -r file; do \
+        curl -fsSL -o "model/${file}" "https://huggingface.co/${MODEL_REPOSITORY}/resolve/${MODEL_REVISION}/${file}" || exit 1; \
+    done \
+    && (cd model && sha256sum -c ../model.sha256)
+
+FROM busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+COPY --from=fetch /fetch/indecis-serve /usr/local/bin/indecis-serve
+COPY --from=fetch /fetch/LICENSE /usr/share/indecis/LICENSE
+COPY --from=fetch /fetch/model /models/bekko-embedding-v1-a25m
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/indecis-serve", "-model", "bekko-embedding-v1-a25m=/models/bekko-embedding-v1-a25m", "-addr", "0.0.0.0:8080", "-max-len", "512"]

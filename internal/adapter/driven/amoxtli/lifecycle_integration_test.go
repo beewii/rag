@@ -56,7 +56,7 @@ func (f *indexFixture) purge(kind, tenantID, id string) error {
 // collection links and document metadata.
 func (f *indexFixture) stored(t *testing.T, tenantID, organizationID string) (chunks, links, metadata int) {
 	t.Helper()
-	schema, err := SchemaName(tenantID)
+	schema, err := SchemaName(tenantID, testProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,20 +71,12 @@ func (f *indexFixture) stored(t *testing.T, tenantID, organizationID string) (ch
 	return chunks, links, metadata
 }
 
-// seed indexes one document for the organization and gives it a metadata
-// row, which amoxtli writes only for a document that carries metadata.
+// seed indexes one document for the organization; its entry key gives it a
+// metadata row.
 func (f *indexFixture) seed(t *testing.T, scope domain.Scope, text string) {
 	t.Helper()
-	ctx := context.Background()
 	document := domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: text}}}
-	if err := f.adapter.Replace(ctx, scope, document); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := SchemaName(scope.TenantID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.app.Exec(ctx, fmt.Sprintf(`INSERT INTO %s.amoxtli_document_metadata (source, metadata) VALUES ($1, '{}')`, schema), source(scope.OrganizationID(), document.ID).String()); err != nil {
+	if err := f.adapter.Replace(context.Background(), scope, testProfile, vectored(document)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -106,10 +98,10 @@ func TestIndexRefusesWritesForADeletedOrAbsentOwner(t *testing.T) {
 		fixture.scheduleDeletion(t, "organization", tenantID, deleted.OrganizationID())
 		fixture.scheduleDeletion(t, "tenant", frozenTenant, frozenTenant)
 		for name, scope := range map[string]domain.Scope{"deleted organization": deleted, "absent organization": absent, "deleted tenant": frozen} {
-			if err := fixture.adapter.Replace(ctx, scope, document); !errors.Is(err, domain.ErrOwnerDeleted) {
+			if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); !errors.Is(err, domain.ErrOwnerDeleted) {
 				t.Fatalf("replace for a %s = %v, want ErrOwnerDeleted", name, err)
 			}
-			if err := fixture.adapter.Delete(ctx, scope, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
+			if err := fixture.adapter.Delete(ctx, scope, testProfile, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
 				t.Fatalf("delete for a %s = %v, want ErrOwnerDeleted", name, err)
 			}
 		}
@@ -127,7 +119,7 @@ func TestIndexRefusesWritesForADeletedOrAbsentOwner(t *testing.T) {
 			t.Fatalf("open tenants = %d, want both", len(fixture.adapter.tenants))
 		}
 
-		if err := fixture.adapter.Replace(ctx, neighbour, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, neighbour, testProfile, vectored(document)); err != nil {
 			t.Fatalf("replace for the live neighbour: %v", err)
 		}
 		if chunks, _, _ := fixture.stored(t, tenantID, neighbour.OrganizationID()); chunks != 2 {
@@ -174,7 +166,7 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 		intact("the other tenant", other)
 		// The purge leaves the tenant-wide BM25 statistics alone. That holds
 		// only while they are empty, as they are with BM25 off.
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,7 +174,7 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 		if err := fixture.owner.QueryRow(ctx, fmt.Sprintf(`SELECT (SELECT count(*) FROM %[1]s.amoxtli_lexeme_stats) + (SELECT count(*) FROM %[1]s.amoxtli_lexeme_stats_meta)`, schema)).Scan(&lexemes); err != nil || lexemes != 0 {
 			t.Fatalf("BM25 statistics hold %d rows, err=%v: decide what an organization purge does with them", lexemes, err)
 		}
-		if err := fixture.adapter.Replace(ctx, purged, domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "A turquoise atlas."}}}); !errors.Is(err, domain.ErrOwnerDeleted) {
+		if err := fixture.adapter.Replace(ctx, purged, testProfile, vectored(domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "A turquoise atlas."}}})); !errors.Is(err, domain.ErrOwnerDeleted) {
 			t.Fatalf("replace for a purged organization = %v, want ErrOwnerDeleted", err)
 		}
 
@@ -207,15 +199,15 @@ func TestIndexPurgeRemovesTheStorageOfItsOwner(t *testing.T) {
 		// never opened it refuse a write the same way.
 		document := domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "A turquoise atlas."}}}
 		for _, replica := range []string{"with the pool of the tenant", "without it"} {
-			if err := fixture.adapter.Replace(ctx, neighbour, document); !errors.Is(err, domain.ErrOwnerDeleted) {
+			if err := fixture.adapter.Replace(ctx, neighbour, testProfile, vectored(document)); !errors.Is(err, domain.ErrOwnerDeleted) {
 				t.Fatalf("replace in a purged tenant, %s = %v, want ErrOwnerDeleted", replica, err)
 			}
-			if err := fixture.adapter.Delete(ctx, neighbour, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
+			if err := fixture.adapter.Delete(ctx, neighbour, testProfile, document.ID); !errors.Is(err, domain.ErrOwnerDeleted) {
 				t.Fatalf("delete in a purged tenant, %s = %v, want ErrOwnerDeleted", replica, err)
 			}
 			fixture.adapter.RetireTenant(tenantID)
 		}
-		if _, err := fixture.adapter.Search(ctx, neighbour, "turquoise", 10); !errors.Is(err, domain.ErrStorageUnavailable) {
+		if _, err := fixture.adapter.Search(ctx, neighbour, testProfile, "turquoise", 10, indexed(t, fixture.adapter, neighbour, testProfile)); !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("search in a purged tenant = %v, want ErrStorageUnavailable", err)
 		}
 	})
@@ -230,7 +222,7 @@ func TestIndexPurgeRollsBackWhenTheHookFails(t *testing.T) {
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
 		fixture.seed(t, scope, "An ochre lantern.")
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -332,7 +324,7 @@ func TestIndexDeletionWaitsForAWriteInFlight(t *testing.T) {
 		if ids := searchDocuments(t, fixture.adapter, scope, "crimson"); len(ids) != 0 {
 			t.Fatalf("results = %v", ids)
 		}
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +347,7 @@ func TestIndexDeletionWaitsForAWriteInFlight(t *testing.T) {
 		t.Cleanup(unlock)
 
 		written := make(chan error, 1)
-		go func() { written <- fixture.adapter.Replace(ctx, scope, document) }()
+		go func() { written <- fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)) }()
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			var waiting int
@@ -404,7 +396,7 @@ func TestIndexDeletionWaitsForAWriteInFlight(t *testing.T) {
 		if chunks, _, _ := fixture.stored(t, tenantID, organizationID); chunks != 1 {
 			t.Fatalf("the write in flight left %d chunks, want 1", chunks)
 		}
-		if err := fixture.adapter.Replace(ctx, scope, document); !errors.Is(err, domain.ErrOwnerDeleted) {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); !errors.Is(err, domain.ErrOwnerDeleted) {
 			t.Fatalf("replace after the deletion = %v, want ErrOwnerDeleted", err)
 		}
 	})

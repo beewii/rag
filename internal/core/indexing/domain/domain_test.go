@@ -114,3 +114,46 @@ func TestValidateSearch(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateSearchDocumentsRefusesAnEmptyOrOversizedFilter(t *testing.T) {
+	if err := ValidateSearchDocuments([]string{"a1111111-2222-4333-8444-555555555555"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateSearchDocuments(nil); !errors.Is(err, ErrInvalidSearch) {
+		t.Fatalf("empty filter = %v", err)
+	}
+	if err := ValidateSearchDocuments([]string{"not an identifier"}); !errors.Is(err, ErrInvalidSearch) {
+		t.Fatalf("malformed filter = %v", err)
+	}
+	if err := ValidateSearchDocuments(make([]string, MaxSearchDocuments+1)); !errors.Is(err, ErrTooManyDocuments) {
+		t.Fatalf("oversized filter = %v", err)
+	}
+}
+
+func TestValidateSearchBoundsTheQuery(t *testing.T) {
+	for name, query := range map[string]string{
+		"full length": strings.Repeat("é", MaxQueryLength),
+		"full words":  strings.TrimSpace(strings.Repeat("word ", MaxQueryWords)),
+		"operators":   `"annual report" -draft & (q1 | q2)`,
+	} {
+		if err := ValidateSearch(query, 10); err != nil {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	const secret = "confidential-marker"
+	for name, query := range map[string]string{
+		"too long":        strings.Repeat("é", MaxQueryLength+1),
+		"too many words":  strings.Repeat("w ", MaxQueryWords+1),
+		"invalid UTF-8":   secret + "\xff",
+		"control":         secret + "\x00",
+		"separators only": `"" & | ( )`,
+		"blank":           " \t",
+	} {
+		err := ValidateSearch(query, 10)
+		if !errors.Is(err, ErrInvalidSearch) {
+			t.Errorf("%s = %v", name, err)
+		} else if strings.Contains(err.Error(), secret) {
+			t.Errorf("%s quotes the query: %v", name, err)
+		}
+	}
+}

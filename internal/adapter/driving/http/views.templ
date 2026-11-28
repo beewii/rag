@@ -3,45 +3,35 @@ package httpadapter
 import (
 	"time"
 
+	"github.com/axadrn/shadcn-templ/v2/components"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
-	"github.com/beewii/rag/internal/adapter/driving/http/components/localeswitch"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
 templ layout(title string) {
-	<!doctype html>
-	<html lang={ lang(ctx) }>
+	<!DOCTYPE html>
+	<html
+		lang={ lang(ctx) }
+		if dataTheme(ctx) != "" {
+			data-theme={ dataTheme(ctx) }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<meta name="color-scheme" content="light dark"/>
+			<meta name="color-scheme" content={ colorScheme(ctx) }/>
 			<title>{ title }</title>
 			<link rel="stylesheet" href="/assets/css/output.css"/>
 			<script defer src="/assets/vendor/htmx.min.js"></script>
+			@components.Scripts()
 		</head>
 		<body class="min-h-screen style-nova" hx-boost="true">
-			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-zinc-950 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2">{ t(ctx, "layout.skip_to_content") }</a>
+			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">{ t(ctx, "layout.skip_to_content") }</a>
 			{ children... }
 		</body>
 	</html>
-}
-
-templ applicationHeader(administrative bool) {
-	<header class="border-b border-zinc-200 bg-white">
-		<div class="mx-auto flex min-h-16 max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
-			<a href="/" class="font-semibold tracking-tight outline-none hover:text-zinc-600 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4">RAG</a>
-			<div class="flex items-center gap-3">
-				<a href="/organizations" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "nav.organizations") }</a>
-				if administrative {
-					<a href="/admin" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ t(ctx, "nav.tenant_console") }</a>
-				}
-				@localeswitch.LocaleSwitch(localeSwitch(ctx))
-				<form method="post" action="/sign-out" hx-boost="false">
-					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.sign_out") } }
-				</form>
-			</div>
-		</div>
-	</header>
 }
 
 templ organizationsPage(state organizationsState) {
@@ -49,20 +39,40 @@ templ organizationsPage(state organizationsState) {
 		@organizationsMain(state)
 	}
 }
+
 templ organizationsMain(state organizationsState) {
 	<title>{ t(ctx, "nav.organizations") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "organizations.heading") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "organizations.intro") }</p>
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
-				for _, organization := range state.Organizations {
-					<li><a href={ "/o/" + organization.Slug + "/" } class="block px-4 py-4 outline-none hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"><span class="block font-medium">{ organization.Name }</span><span class="mt-1 block text-sm text-zinc-500">{ organization.Slug }</span></a></li>
+	@centeredScreen() {
+		<div class="grid gap-1">
+			<h1 class="text-lg leading-[26px] font-semibold">{ t(ctx, "organizations.heading") }</h1>
+			<p class="text-sm text-muted-foreground">{ t(ctx, "organizations.intro") }</p>
+		</div>
+		<ul class="-mx-6 divide-y divide-border border-y border-border">
+			for _, organization := range state.Organizations {
+				<li>
+					<a href={ "/o/" + organization.Slug + "/" } class="flex items-center gap-3 px-6 py-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+						@nameTile(organization.Name, "rounded-lg")
+						<span class="grid min-w-0 flex-1">
+							<span class="truncate font-medium">{ organization.Name }</span>
+							<span class="truncate font-mono text-xs text-muted-foreground">{ organization.Slug }</span>
+						</span>
+						@icon.ChevronRight(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					</a>
+				</li>
+			}
+		</ul>
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<form method="post" action="/sign-out" hx-boost="false">
+				@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeSm}) {
+					@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ t(ctx, "action.sign_out") }
 				}
-			</ul>
-		</main>
-	</div>
+			</form>
+			if state.Administrative {
+				<a href="/admin" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "nav.tenant_console") }</a>
+			}
+		</div>
+	}
 }
 
 templ organizationPage(state organizationState) {
@@ -70,103 +80,235 @@ templ organizationPage(state organizationState) {
 		@organizationMain(state)
 	}
 }
+
 templ organizationMain(state organizationState) {
 	<title>{ state.Access.Organization.Name }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-16">
-			<div class="max-w-2xl">
-				<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{ t(ctx, "organization.heading") }</h1>
-				<p class="mt-3 text-base leading-7 text-zinc-600">{ t(ctx, "organization.intro", state.Access.Organization.Name, t(ctx, "role."+string(state.Access.Role))) }</p>
-				if state.CanManage {
-					<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/members" }>{ t(ctx, "organization.manage_members") }</a></p>
+	@appshell.Shell(state.Shell) {
+		@pageHeader(state.Greeting(ctx), t(ctx, "organization.intro", state.Access.Organization.Name, t(ctx, "role."+string(state.Access.Role)))) {
+			if state.CollectionsPath != "" {
+				<a href={ templ.SafeURL(state.CollectionsPath + "/new") } class="bw-button-soft">
+					@icon.Library(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ t(ctx, "collections.new.title") }
+				</a>
+			}
+			if state.SourcesPath != "" {
+				@button.Button(button.Props{Href: state.SourcesPath + "/new", Attributes: templ.Attributes{"role": "link"}}) {
+					@icon.Plus(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ t(ctx, "sources.new.title") }
 				}
-				if state.CanManageTeams {
-					<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/teams" }>{ t(ctx, "organization.manage_teams") }</a></p>
-				}
-			</div>
-			<ol aria-label={ t(ctx, "setup.label") } class="mt-10 border-y border-zinc-200">
-				@setupStep("1", t(ctx, "setup.install.title"), "make setup", t(ctx, "setup.install.description"))
-				@setupStep("2", t(ctx, "setup.verify.title"), "make verify", t(ctx, "setup.verify.description"))
-				@setupStep("3", t(ctx, "setup.dev.title"), "make dev", t(ctx, "setup.dev.description"))
-			</ol>
-		</main>
-	</div>
-}
-
-templ setupStep(number, title, command, description string) {
-	<li class="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-4 border-b border-zinc-200 py-6 last:border-b-0 sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(16rem,20rem)] sm:items-center sm:gap-x-6">
-		<span aria-hidden="true" class="font-mono text-sm text-zinc-400">{ number }.</span>
-		<div><h2 class="font-semibold">{ title }</h2><p class="mt-1 text-sm leading-6 text-zinc-600">{ description }</p></div>
-		<code class="col-start-2 block break-all rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm leading-6 text-zinc-800 sm:col-start-3">{ command }</code>
-	</li>
-}
-
-templ consoleNav(current string) {
-	<nav aria-label={ t(ctx, "nav.tenant_console") } class="mt-6 flex flex-wrap gap-4 border-b border-zinc-200 pb-3 text-sm">
-		@consoleNavLink("/admin", t(ctx, "nav.organizations"), current)
-		@consoleNavLink("/admin/accounts", t(ctx, "console.accounts"), current)
-		@consoleNavLink("/admin/audit", t(ctx, "console.audit"), current)
-	</nav>
-}
-templ consoleNavLink(href, label, current string) {
-	if href == current {
-		<span aria-current="page" class="font-medium text-zinc-950">{ label }</span>
-	} else {
-		<a href={ templ.SafeURL(href) } class="text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ label }</a>
+			}
+		}
+		if state.Administrative() {
+			@homeOverview(state)
+		} else {
+			@homeReader(state)
+		}
 	}
 }
 
-templ readOnlyNotice() {
-	<p class="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">{ t(ctx, "console.read_only") }</p>
+// homeOverview is the home of a member who manages the knowledge of the
+// organization: its figures, what needs an action, and its sources.
+templ homeOverview(state organizationState) {
+	<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+		if state.SourcesRead {
+			@statTile(state.SourcesPath, t(ctx, "sources.title"), number(ctx, len(state.Sources)), t(ctx, "home.stat.sources_active", state.ActiveSources()), false)
+		}
+		if state.IndexingRead {
+			@statTile(state.IndexingPath, t(ctx, "home.stat.indexed"), number(ctx, state.Indexing.Serving.Indexed), t(ctx, "home.stat.indexed_share", state.IndexedPercent(), state.IndexTotal()), false)
+		}
+		if state.CollectionsRead {
+			@statTile(state.CollectionsPath, t(ctx, "collections.title"), number(ctx, state.Collections), t(ctx, "home.stat.collections"), false)
+		}
+		if state.IndexingRead {
+			@statTile(state.IndexingPath, t(ctx, "home.stat.failed"), number(ctx, state.Indexing.Serving.Failed), t(ctx, "home.stat.failed_detail"), state.Indexing.Serving.Failed > 0)
+		}
+	</div>
+	<div class="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+		<div class="grid min-w-0 gap-5">
+			if state.IndexingRead && state.IndexTotal() > 0 {
+				@panel("home-indexing", t(ctx, "home.indexing.title")) {
+					<div class="grid gap-3 px-4 pt-3 pb-4">
+						<progress class="bw-progress" max={ itoa(state.IndexTotal()) } value={ itoa(state.Indexing.Serving.Indexed) } aria-label={ t(ctx, "home.stat.indexed") }>{ itoa(state.IndexedPercent()) }%</progress>
+						<dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+							@homeCount(t(ctx, "indexing.state.indexed"), state.Indexing.Serving.Indexed)
+							@homeCount(t(ctx, "indexing.state.indexing"), state.Indexing.Serving.Indexing)
+							@homeCount(t(ctx, "indexing.state.pending"), state.Indexing.Serving.Pending)
+							@homeCount(t(ctx, "indexing.state.failed"), state.Indexing.Serving.Failed)
+						</dl>
+					</div>
+				}
+			}
+			<section aria-labelledby="home-attention" class="grid gap-3">
+				<h2 id="home-attention" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "home.attention.title") }</h2>
+				if items := state.Attention(ctx); len(items) > 0 {
+					<ul class="bw-panel divide-y divide-border overflow-hidden">
+						for _, item := range items {
+							<li class="flex flex-wrap items-center gap-3 px-4 py-3">
+								<span aria-hidden="true" class={ "inline-flex size-7 flex-none items-center justify-center rounded-full border", attentionTone(item.Tone) }>
+									switch item.Tone {
+										case "destructive":
+											@icon.CircleAlert(icon.Props{Size: 15})
+										case "warning":
+											@icon.TriangleAlert(icon.Props{Size: 15})
+										default:
+											@icon.LoaderCircle(icon.Props{Size: 15})
+									}
+								</span>
+								<span class="grid min-w-0 flex-1 gap-0.5">
+									<span class="font-medium">{ item.Title }</span>
+									<span class="text-[13px] leading-[18px] text-muted-foreground">{ item.Detail }</span>
+								</span>
+								<a href={ templ.SafeURL(item.Href) } class="bw-button-outline">{ item.Action }</a>
+							</li>
+						}
+					</ul>
+				} else {
+					<p class="bw-panel flex items-center gap-2.5 px-4 py-3 text-sm text-muted-foreground">
+						@icon.CircleCheck(icon.Props{Size: 16, Class: "text-success", Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ t(ctx, "home.attention.none") }
+					</p>
+				}
+			</section>
+		</div>
+		if state.SourcesRead {
+			@panel("home-sources", t(ctx, "sources.title")) {
+				if len(state.Sources) == 0 {
+					<p class="px-4 pt-2 pb-4 text-sm text-muted-foreground">{ t(ctx, "home.sources.empty") }</p>
+				} else {
+					<ul class="mt-3 divide-y divide-border border-t border-border">
+						for _, item := range state.Sources {
+							<li>
+								<a href={ templ.SafeURL(sourcePath(state.Access.Organization, item.ID)) } class="flex items-center gap-3 px-4 py-3 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+									@providerTile(item.Provider)
+									<span class="grid min-w-0 flex-1">
+										<span class="truncate font-medium">{ item.Name }</span>
+										<span class="truncate text-xs text-muted-foreground">{ t(ctx, "sources.provider."+string(item.Provider)) }</span>
+									</span>
+									@sourceStateBadge(item.State)
+								</a>
+							</li>
+						}
+					</ul>
+				}
+			}
+		}
+	</div>
+}
+
+templ homeCount(label string, value int) {
+	<div class="grid gap-0.5">
+		<dt class="text-xs text-muted-foreground">{ label }</dt>
+		<dd class="font-semibold">{ number(ctx, value) }</dd>
+	</div>
+}
+
+func attentionTone(tone string) string {
+	switch tone {
+	case "destructive":
+		return "bw-veil-danger"
+	case "warning":
+		return "bw-veil-warning"
+	default:
+		return "bw-veil-info"
+	}
+}
+
+// homeReader is the home of a member who reads: the search, and the
+// collections with a document they may read.
+templ homeReader(state organizationState) {
+	if state.SearchPath != "" {
+		<form method="get" action={ templ.SafeURL(state.SearchPath) } hx-boost="false" role="search" class="grid gap-2">
+			<label for="home-search" class="sr-only">{ t(ctx, "search.field.keywords") }</label>
+			<div class="flex h-12 items-center gap-2 rounded-2xl border border-input bg-background pr-1.5 pl-4 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring-soft">
+				@icon.Search(icon.Props{Size: 18, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<input id="home-search" type="search" name="q" maxlength="200" placeholder={ t(ctx, "home.search.placeholder") } class="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"/>
+				@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+					{ t(ctx, "search.submit") }
+				}
+			</div>
+			<p class="text-xs text-muted-foreground">{ t(ctx, "home.search.hint") }</p>
+		</form>
+	}
+	if state.ReadableRead {
+		<section aria-labelledby="home-readable" class="mt-8 grid gap-3">
+			<h2 id="home-readable" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "home.readable.title") }</h2>
+			if len(state.Readable) == 0 {
+				<div class="rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
+					<p class="font-semibold">{ t(ctx, "home.readable.empty.title") }</p>
+					<p class="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{ t(ctx, "home.readable.empty.detail") }</p>
+				</div>
+			} else {
+				<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					for _, collection := range state.Readable {
+						<li>
+							<a href={ templ.SafeURL(state.SearchPath + "?collection=" + collection.ID) } class="bw-panel flex items-center gap-3 px-4 py-3.5 outline-none hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring">
+								<span aria-hidden="true" class={ "bw-tile", appshell.Tint(collection.Name) }>
+									@icon.Library(icon.Props{Size: 16})
+								</span>
+								<span class="grid min-w-0 flex-1">
+									<span class="truncate font-medium">{ collection.Name }</span>
+									<span class="text-xs text-muted-foreground">{ t(ctx, "home.readable.search") }</span>
+								</span>
+								@icon.ChevronRight(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							</a>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	}
 }
 
 templ adminOrganizationsPage(state adminOrganizationsState) {
-	@layout(t(ctx, "nav.tenant_console")) {
+	@layout(t(ctx, "nav.organizations")) {
 		@adminOrganizationsMain(state)
 	}
 }
+
 templ adminOrganizationsMain(state adminOrganizationsState) {
-	<title>{ t(ctx, "nav.tenant_console") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(true)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "nav.organizations") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "admin.organizations.intro") }</p>
-			@consoleNav("/admin")
-			if !state.Writable {
-				@readOnlyNotice()
-			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
-				for _, organization := range state.Organizations {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<a class="font-medium underline-offset-4 hover:underline" href={ "/admin/organizations/" + organization.Slug + "/members" }>{ organization.Name }</a>
-							<span class="mt-1 block text-sm text-zinc-500">{ organization.Slug } &middot; { t(ctx, "status."+string(organization.Status)) }</span>
-						</div>
-						if state.Writable && organization.Status != tenantdomain.StatusDeleted {
-							<form method="post" action={ "/admin/organizations/" + organization.Slug + "/status" } hx-boost="false">
-								if organization.Status == tenantdomain.StatusActive {
-									<input type="hidden" name="status" value="suspended"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
-								} else {
-									<input type="hidden" name="status" value="active"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
+	<title>{ t(ctx, "nav.organizations") }</title>
+	@appshell.Shell(state.Shell) {
+		@pageHeader(t(ctx, "nav.organizations"), t(ctx, "admin.organizations.intro"))
+		if !state.Writable {
+			@managedNotice(t(ctx, "managed.organizations"), state.ConsoleURL)
+		}
+		<ul class="bw-panel divide-y divide-border overflow-hidden">
+			for _, organization := range state.Organizations {
+				<li class="flex flex-wrap items-center gap-3 px-4 py-3">
+					@nameTile(organization.Name, "size-8 rounded-lg")
+					<span class="grid min-w-0 flex-1">
+						<a class="truncate font-medium underline-offset-4 hover:underline" href={ templ.SafeURL("/admin/organizations/" + organization.Slug + "/members") }>{ organization.Name }</a>
+						<span class="truncate font-mono text-xs text-muted-foreground">{ organization.Slug }</span>
+					</span>
+					@statusBadge(string(organization.Status))
+					if state.Writable && organization.Status != tenantdomain.StatusDeleted {
+						<form method="post" action={ "/admin/organizations/" + organization.Slug + "/status" } hx-boost="false">
+							if organization.Status == tenantdomain.StatusActive {
+								<input type="hidden" name="status" value="suspended"/>
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									{ t(ctx, "action.suspend") }
 								}
-							</form>
-						}
-					</li>
-				}
-			</ul>
-			if state.Writable {
-				<form method="post" action="/admin/organizations" hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="text" name="slug" required maxlength="63"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="text" name="name" required maxlength="200"/></label>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "admin.organizations.create") } }
-				</form>
+							} else {
+								<input type="hidden" name="status" value="active"/>
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									{ t(ctx, "action.reactivate") }
+								}
+							}
+						</form>
+					}
+				</li>
 			}
-		</main>
-	</div>
+		</ul>
+		if state.Writable {
+			<form method="post" action="/admin/organizations" hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+				<label class="text-sm font-medium">{ t(ctx, "field.slug") }<input class="bw-input mt-1.5" type="text" name="slug" required maxlength="63"/></label>
+				<label class="text-sm font-medium">{ t(ctx, "field.name") }<input class="bw-input mt-1.5" type="text" name="name" required maxlength="200"/></label>
+				@button.Button(button.Props{Type: button.TypeSubmit}) {
+					{ t(ctx, "admin.organizations.create") }
+				}
+			</form>
+		}
+	}
 }
 
 templ adminAccountsPage(state adminAccountsState) {
@@ -174,105 +316,156 @@ templ adminAccountsPage(state adminAccountsState) {
 		@adminAccountsMain(state)
 	}
 }
+
 templ adminAccountsMain(state adminAccountsState) {
 	<title>{ t(ctx, "console.accounts") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(true)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "console.accounts") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "admin.accounts.intro") }</p>
-			@consoleNav("/admin/accounts")
-			if !state.Writable {
-				@readOnlyNotice()
-			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
-				for _, account := range state.Accounts {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<span class="block font-medium">{ account.Email }</span>
-							<span class="mt-1 block text-sm text-zinc-500">
-								{ t(ctx, "admin.accounts.tenant_role", t(ctx, "role."+string(account.TenantRole))) } &middot; { t(ctx, "status."+string(account.Status)) } &middot;
+	@appshell.Shell(state.Shell) {
+		@pageHeader(t(ctx, "console.accounts"), t(ctx, "admin.accounts.intro"))
+		if !state.Writable {
+			@managedNotice(t(ctx, "managed.accounts"), state.ConsoleURL)
+		}
+		<div class="bw-panel overflow-x-auto">
+			<table class="bw-table">
+				<caption class="sr-only">{ t(ctx, "console.accounts") }</caption>
+				<thead><tr><th scope="col">{ t(ctx, "admin.accounts.account") }</th><th scope="col">{ t(ctx, "field.tenant_role") }</th><th scope="col">{ t(ctx, "field.status") }</th><th scope="col">{ t(ctx, "admin.accounts.invitation") }</th><th scope="col"><span class="sr-only">{ t(ctx, "field.actions") }</span></th></tr></thead>
+				<tbody>
+					for _, account := range state.Accounts {
+						<tr>
+							<td>@personCell(account.DisplayName, account.Email)</td>
+							<td>@roleBadge(string(account.TenantRole))</td>
+							<td>@statusBadge(string(account.Status))</td>
+							<td class="text-muted-foreground">
 								if account.FirstLoginCompleted {
 									{ t(ctx, "admin.accounts.accepted") }
 								} else {
 									{ t(ctx, "admin.accounts.invited") }
 								}
-							</span>
-						</div>
-						if state.Writable && account.Status != tenantdomain.StatusDeleted {
-							<div class="flex flex-wrap items-center gap-2">
-								<form method="post" action={ "/admin/accounts/" + account.UserID + "/role" } hx-boost="false">
-									if account.TenantRole == tenantdomain.TenantRoleOwner {
-										<input type="hidden" name="tenant_role" value="member"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "admin.accounts.revoke_owner") } }
-									} else {
-										<input type="hidden" name="tenant_role" value="owner"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "admin.accounts.make_owner") } }
-									}
-								</form>
-								<form method="post" action={ "/admin/accounts/" + account.UserID + "/status" } hx-boost="false">
-									if account.Status == tenantdomain.StatusActive {
-										<input type="hidden" name="status" value="suspended"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
-									} else {
-										<input type="hidden" name="status" value="active"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
-									}
-								</form>
-							</div>
+							</td>
+							<td class="text-right">
+								if state.Writable && account.Status != tenantdomain.StatusDeleted {
+									<div class="flex flex-wrap justify-end gap-2">
+										<form method="post" action={ "/admin/accounts/" + account.UserID + "/role" } hx-boost="false">
+											if account.TenantRole == tenantdomain.TenantRoleOwner {
+												<input type="hidden" name="tenant_role" value="member"/>
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "admin.accounts.revoke_owner") }
+												}
+											} else {
+												<input type="hidden" name="tenant_role" value="owner"/>
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "admin.accounts.make_owner") }
+												}
+											}
+										</form>
+										<form method="post" action={ "/admin/accounts/" + account.UserID + "/status" } hx-boost="false">
+											if account.Status == tenantdomain.StatusActive {
+												<input type="hidden" name="status" value="suspended"/>
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "action.suspend") }
+												}
+											} else {
+												<input type="hidden" name="status" value="active"/>
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ t(ctx, "action.reactivate") }
+												}
+											}
+										</form>
+									</div>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		if state.Writable {
+			<form method="post" action="/admin/accounts" hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+				<label class="text-sm font-medium">{ t(ctx, "field.email") }<input class="bw-input mt-1.5" type="email" name="email" required maxlength="320"/></label>
+				<label class="text-sm font-medium">{ t(ctx, "field.tenant_role") }<select class="bw-input mt-1.5" name="tenant_role"><option value="member">{ t(ctx, "role.member") }</option><option value="owner">{ t(ctx, "role.owner") }</option></select></label>
+				@button.Button(button.Props{Type: button.TypeSubmit}) {
+					{ t(ctx, "admin.accounts.create") }
+				}
+			</form>
+		}
+	}
+}
+
+templ adminPluginsPage(state adminPluginsState) {
+	@layout(t(ctx, "console.plugins")) {
+		@adminPluginsMain(state)
+	}
+}
+
+templ adminPluginsMain(state adminPluginsState) {
+	<title>{ t(ctx, "console.plugins") }</title>
+	@appshell.Shell(state.Shell) {
+		@pageHeader(t(ctx, "console.plugins"), t(ctx, "plugins.intro"))
+		if len(state.Plugins) == 0 {
+			@emptyState(icon.Puzzle, t(ctx, "plugins.empty"))
+		} else {
+			<ul class="bw-panel divide-y divide-border overflow-hidden">
+				for _, plugin := range state.Plugins {
+					<li class="flex flex-wrap items-start gap-3 px-4 py-3">
+						@iconTile("bw-veil-neutral", "size-8 rounded-lg", 16, icon.Puzzle)
+						<span class="grid min-w-0 flex-1 gap-0.5">
+							<span class="font-medium">{ pluginTitle(ctx, plugin) }</span>
+							if description := pluginDescription(ctx, plugin); description != "" {
+								<span class="text-sm text-muted-foreground">{ description }</span>
+							}
+							<span class="flex gap-3 font-mono text-xs text-muted-foreground"><span>{ plugin.Name }</span><span>{ t(ctx, "plugins.version", plugin.Version) }</span></span>
+						</span>
+						if plugin.HasUI {
+							// A plugin page is its own document, so the host and the plugin are
+							// crossed by a full navigation: htmx would also leave a 404,
+							// 502 or 503 notice unswapped.
+							@button.Button(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
+								{ t(ctx, "plugins.open") }
+							}
+						} else {
+							<span class="text-sm text-muted-foreground">{ t(ctx, "plugins.no_ui") }</span>
 						}
 					</li>
 				}
 			</ul>
-			if state.Writable {
-				<form method="post" action="/admin/accounts" hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "field.email") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="email" name="email" required maxlength="320"/></label>
-					<label class="text-sm font-medium">{ t(ctx, "field.tenant_role") }<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="tenant_role"><option value="member">{ t(ctx, "role.member") }</option><option value="owner">{ t(ctx, "role.owner") }</option></select></label>
-					@button.Button(button.Props{Type:button.TypeSubmit, Size:button.SizeSm}) { { t(ctx, "admin.accounts.create") } }
-				</form>
-			}
-		</main>
-	</div>
-}
-
-templ adminAuditPage(events []tenantdomain.Event) {
-	@layout(t(ctx, "console.audit")) {
-		@adminAuditMain(events)
+		}
 	}
 }
-templ adminAuditMain(events []tenantdomain.Event) {
+
+templ adminAuditPage(state adminAuditState) {
+	@layout(t(ctx, "console.audit")) {
+		@adminAuditMain(state)
+	}
+}
+
+templ adminAuditMain(state adminAuditState) {
 	<title>{ t(ctx, "console.audit") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(true)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ t(ctx, "console.audit") }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "audit.intro") }</p>
-			@consoleNav("/admin/audit")
-			<div class="mt-8 overflow-x-auto border-y border-zinc-200 bg-white">
-				<table class="min-w-full text-left text-sm">
-					<thead class="border-b border-zinc-200 text-zinc-500">
-						<tr><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.when") }</th><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.actor") }</th><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.action") }</th><th scope="col" class="px-4 py-3 font-medium">{ t(ctx, "audit.subject") }</th></tr>
-					</thead>
-					<tbody class="divide-y divide-zinc-200">
-						for _, event := range events {
-							<tr>
-								<td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{ event.OccurredAt.UTC().Format(time.RFC3339) }</td>
-								<td class="px-4 py-3 font-mono text-xs">
- if event.ActorURI != "" {
- { event.ActorURI }
- } else {
- { event.ActorUserID }
- }
- </td>
-								<td class="px-4 py-3">{ string(event.Action) }</td>
-								<td class="px-4 py-3 font-mono text-xs">{ string(event.SubjectType) }:{ event.SubjectID }</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</main>
-	</div>
+	@appshell.Shell(state.Shell) {
+		@pageHeader(t(ctx, "console.audit"), t(ctx, "audit.intro"))
+		<div class="bw-panel overflow-x-auto">
+			<table class="bw-table">
+				<caption class="sr-only">{ t(ctx, "console.audit") }</caption>
+				<thead>
+					<tr><th scope="col">{ t(ctx, "audit.when") }</th><th scope="col">{ t(ctx, "audit.actor") }</th><th scope="col">{ t(ctx, "audit.action") }</th><th scope="col">{ t(ctx, "audit.subject") }</th></tr>
+				</thead>
+				<tbody>
+					for _, event := range state.Events {
+						<tr>
+							<td class="whitespace-nowrap font-mono text-xs text-muted-foreground"><time datetime={ event.OccurredAt.UTC().Format(time.RFC3339) }>{ event.OccurredAt.UTC().Format(time.RFC3339) }</time></td>
+							<td class="font-mono text-xs">
+								if event.ActorURI != "" {
+									{ event.ActorURI }
+								} else {
+									{ event.ActorUserID }
+								}
+							</td>
+							<td><span class="bw-badge bw-veil-neutral font-mono">{ string(event.Action) }</span></td>
+							<td class="font-mono text-xs text-muted-foreground">{ string(event.SubjectType) }:{ event.SubjectID }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
 }
 
 templ membersPage(state membersState) {
@@ -280,61 +473,78 @@ templ membersPage(state membersState) {
 		@membersMain(state)
 	}
 }
+
 templ membersMain(state membersState) {
 	<title>{ t(ctx, "members.title") }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Organization.Name }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">{ t(ctx, "members.intro", state.Organization.Slug) }</p>
-			if state.Administrative {
-				@consoleNav("/admin")
-			}
-			if !state.Writable {
-				@readOnlyNotice()
-			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+	@appshell.Shell(state.Shell) {
+		@membersContent(state)
+	}
+}
+
+templ membersContent(state membersState) {
+	@pageHeader(t(ctx, "members.title"), t(ctx, "members.intro", state.Organization.Name))
+	if !state.Writable {
+		@managedNotice(t(ctx, "managed.members"), state.ConsoleURL)
+	}
+	<div class="bw-panel overflow-x-auto">
+		<table class="bw-table">
+			<caption class="sr-only">{ t(ctx, "members.caption", state.Organization.Name) }</caption>
+			<thead><tr><th scope="col">{ t(ctx, "members.member") }</th><th scope="col">{ t(ctx, "field.role") }</th><th scope="col">{ t(ctx, "field.status") }</th><th scope="col"><span class="sr-only">{ t(ctx, "field.actions") }</span></th></tr></thead>
+			<tbody>
 				for _, member := range state.Members {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<span class="block font-medium">{ member.Email }</span>
-							<span class="mt-1 block text-sm text-zinc-500">{ t(ctx, "members.organization_role", t(ctx, "role."+string(member.Role))) } &middot; { t(ctx, "status."+string(member.Status)) }</span>
-						</div>
-						if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
-							<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="flex flex-wrap items-center gap-2">
-								<input type="hidden" name="user_id" value={ member.UserID }/>
-								<input type="hidden" name="role" value={ string(member.Role) }/>
-								if member.Status == tenantdomain.StatusActive {
-									<input type="hidden" name="status" value="suspended"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.suspend") } }
-								} else {
-									<input type="hidden" name="status" value="active"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { t(ctx, "action.reactivate") } }
-								}
-							</form>
-						}
-					</li>
-				}
-			</ul>
-			if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
-				<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-					<label class="text-sm font-medium">{ t(ctx, "members.account_id") }<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 font-mono text-sm" type="text" name="user_id" required maxlength="36"/></label>
-					<label class="text-sm font-medium">
-						{ t(ctx, "field.role") }
-						<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="role">
-							<option value="member">{ t(ctx, "role.member") }</option>
-							<option value="admin">{ t(ctx, "role.admin") }</option>
-							if state.ManageOwners {
-								<option value="owner">{ t(ctx, "role.owner") }</option>
+					<tr>
+						<td>@personCell(member.DisplayName, member.Email)</td>
+						<td>@roleBadge(string(member.Role))</td>
+						<td>@statusBadge(string(member.Status))</td>
+						<td class="text-right">
+							if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
+								<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="inline-flex">
+									<input type="hidden" name="user_id" value={ member.UserID }/>
+									<input type="hidden" name="role" value={ string(member.Role) }/>
+									if member.Status == tenantdomain.StatusActive {
+										<input type="hidden" name="status" value="suspended"/>
+										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+											{ t(ctx, "action.suspend") }
+										}
+									} else {
+										<input type="hidden" name="status" value="active"/>
+										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+											{ t(ctx, "action.reactivate") }
+										}
+									}
+								</form>
 							}
-						</select>
-					</label>
-					<input type="hidden" name="status" value="active"/>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { { t(ctx, "members.save") } }
-				</form>
-			}
-		</main>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
 	</div>
+	<p class="mt-3 text-[13px] text-muted-foreground">{ t(ctx, "members.count", len(state.Members)) }</p>
+	if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
+		<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="bw-panel mt-6 grid gap-3 p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+			<label class="text-sm font-medium">{ t(ctx, "members.account_id") }<input class="bw-input mt-1.5 font-mono" type="text" name="user_id" required maxlength="36"/></label>
+			<label class="text-sm font-medium">
+				{ t(ctx, "field.role") }
+				<select class="bw-input mt-1.5" name="role">
+					<option value="member">{ t(ctx, "role.member") }</option>
+					<option value="admin">{ t(ctx, "role.admin") }</option>
+					if state.ManageOwners {
+						<option value="owner">{ t(ctx, "role.owner") }</option>
+					}
+				</select>
+			</label>
+			<input type="hidden" name="status" value="active"/>
+			@button.Button(button.Props{Type: button.TypeSubmit}) {
+				{ t(ctx, "members.save") }
+			}
+		</form>
+	}
+}
+
+// roleBadge shows a tenant or organization role; the owner stands out in ink.
+templ roleBadge(role string) {
+	<span class={ "bw-badge", templ.KV("border-transparent bg-primary text-primary-foreground", role == "owner"), templ.KV("border-border-strong", role != "owner") }>{ t(ctx, "role."+role) }</span>
 }
 
 // The notice templates take message keys and translate them at render time.
@@ -343,12 +553,14 @@ templ noticePage(titleKey, headingKey, messageKey string) {
 		@noticeMain(titleKey, headingKey, messageKey)
 	}
 }
+
 templ noticeMain(titleKey, headingKey, messageKey string) {
 	<title>{ t(ctx, titleKey) }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, headingKey) }</h1>
-		<p class="mt-3 leading-7 text-zinc-600">{ t(ctx, messageKey) }</p>
+		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, messageKey) }</p>
 		<p class="mt-8 text-sm"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p>
+		@sourceCodeLink("mt-10 block w-fit")
 	</main>
 }
 
@@ -357,14 +569,18 @@ templ forbiddenPage() {
 		@forbiddenMain()
 	}
 }
+
 templ forbiddenMain() {
 	<title>{ t(ctx, "forbidden.title") }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, "forbidden.heading") }</h1>
-		<p class="mt-3 leading-7 text-zinc-600">{ t(ctx, "forbidden.message") }</p>
+		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, "forbidden.message") }</p>
 		<form class="mt-8" method="post" action="/sign-out" hx-boost="false">
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) { { t(ctx, "action.sign_out") } }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+				{ t(ctx, "action.sign_out") }
+			}
 		</form>
+		@sourceCodeLink("mt-10 block w-fit")
 	</main>
 }
 
@@ -373,7 +589,12 @@ templ notFoundPage() {
 		@notFoundMain()
 	}
 }
+
 templ notFoundMain() {
 	<title>{ t(ctx, "not_found.title") }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8"><h1 class="text-2xl font-semibold">{ t(ctx, "not_found.title") }</h1><p class="mt-3 text-zinc-600"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p></main>
+	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
+		<h1 class="text-2xl font-semibold">{ t(ctx, "not_found.title") }</h1>
+		<p class="mt-3 text-muted-foreground"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p>
+		@sourceCodeLink("mt-10 block w-fit")
+	</main>
 }

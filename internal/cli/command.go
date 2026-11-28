@@ -31,6 +31,9 @@ type Options struct {
 	Worker     func(context.Context, config.Config, *slog.Logger) error
 	// RotateCredentials re-encrypts source credentials under the current key.
 	RotateCredentials func(context.Context, config.Config) (persistence.RotationSummary, error)
+	// RetireProfile drops the index schemas of an indexing profile and
+	// returns how many.
+	RetireProfile func(context.Context, config.Config, string) (int, error)
 }
 
 func New(options Options) *cobra.Command {
@@ -66,6 +69,9 @@ func New(options Options) *cobra.Command {
 	if options.RotateCredentials == nil {
 		options.RotateCredentials = rotateSourceCredentials
 	}
+	if options.RetireProfile == nil {
+		options.RetireProfile = retireIndexProfile
+	}
 	options.Serve = wrapWithAutoMigrate(options.Migrate, options.Serve)
 	options.Worker = wrapWithAutoMigrate(options.Migrate, options.Worker)
 
@@ -82,6 +88,7 @@ func New(options Options) *cobra.Command {
 	root.AddCommand(newProvisionCommand(options))
 	root.AddCommand(newWorkerCommand(options))
 	root.AddCommand(newSourceCredentialsCommand(options))
+	root.AddCommand(newIndexCommand(options))
 	root.AddCommand(newVersionCommand(options))
 	return root
 }

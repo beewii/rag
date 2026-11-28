@@ -16,6 +16,9 @@ import (
 
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	catalogdomain "github.com/beewii/rag/internal/core/sources/catalog"
+	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/synchronization"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
@@ -46,12 +49,12 @@ func TestPagesRenderInTheNegotiatedLanguage(t *testing.T) {
 		cookie               *http.Cookie
 		lang, heading        string
 	}{
-		{name: "default", lang: "en", heading: "Set up your application"},
-		{name: "french header", acceptLanguage: "fr-CA,fr;q=0.9", lang: "fr", heading: "Configurer votre application"},
-		{name: "spanish header", acceptLanguage: "es-419", lang: "es", heading: "Configurar su aplicación"},
-		{name: "unsupported header", acceptLanguage: "de", lang: "en", heading: "Set up your application"},
-		{name: "cookie wins", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "es"}, lang: "es", heading: "Configurar su aplicación"},
-		{name: "invalid cookie ignored", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "de"}, lang: "fr", heading: "Configurer votre application"},
+		{name: "default", lang: "en", heading: "You are working in Main"},
+		{name: "french header", acceptLanguage: "fr-CA,fr;q=0.9", lang: "fr", heading: "Vous travaillez dans Main"},
+		{name: "spanish header", acceptLanguage: "es-419", lang: "es", heading: "Está trabajando en Main"},
+		{name: "unsupported header", acceptLanguage: "de", lang: "en", heading: "You are working in Main"},
+		{name: "cookie wins", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "es"}, lang: "es", heading: "Está trabajando en Main"},
+		{name: "invalid cookie ignored", acceptLanguage: "fr", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "de"}, lang: "fr", heading: "Vous travaillez dans Main"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cookies := []*http.Cookie{session}
@@ -95,7 +98,7 @@ func TestSignInAndErrorPagesAreLocalized(t *testing.T) {
 	handler := newTestHandler(auth, tenancy, true)
 	signIn := localizedRequest(t, handler, "http://demo.localhost/sign-in", "es", false)
 	body := signIn.Body.String()
-	for _, want := range []string{"Iniciar sesión", "Continuar con Example", `name="locale"`, `value="fr" lang="fr">Français`, `value="/sign-in"`} {
+	for _, want := range []string{"Iniciar sesión", "Continuar con Example", `name="locale"`, `value="fr" lang="fr"`, `<span class="sr-only">Français</span>`, `value="/sign-in"`, `action="/theme"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("sign-in missing %q: %s", want, body)
 		}
@@ -184,7 +187,7 @@ func TestLocaleSwitchReturnsToTheCurrentPage(t *testing.T) {
 }
 
 // A key ending with a dot is a prefix completed at runtime and is skipped.
-var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in)\.[a-z0-9_.]*[a-z0-9_])"`)
+var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|sign_in|sources|sync|indexing|collections|search)\.[a-z0-9_.]*[a-z0-9_])"`)
 
 // TestMessageKeysExistInTheSourceCatalog keeps literal keys in sync with
 // locales/en.json. Keys built at runtime use the status., role. and
@@ -202,7 +205,12 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Bundled plugins render the same catalogs.
+	pluginSources, _ := filepath.Glob(filepath.Join("..", "..", "..", "..", "plugins", "*", "*.templ"))
+	sources = append(sources, pluginSources...)
 	goSources, _ := filepath.Glob("*.go")
+	pluginGoSources, _ := filepath.Glob(filepath.Join("..", "..", "..", "..", "plugins", "*", "*.go"))
+	goSources = append(goSources, pluginGoSources...)
 	for _, source := range goSources {
 		if !strings.HasSuffix(source, "_test.go") && !strings.HasSuffix(source, "_templ.go") {
 			sources = append(sources, source)
@@ -222,10 +230,23 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 			}
 		}
 	}
-	// locale. keys belong to the selector and email. keys to the SMTP adapter.
+	// The console builds plugin.<name>.title and .description at runtime, and
+	// each bundled plugin must define both.
+	plugins, _ := filepath.Glob(filepath.Join("..", "..", "..", "..", "plugins", "*", "main.go"))
+	for _, plugin := range plugins {
+		name := filepath.Base(filepath.Dir(plugin))
+		for _, key := range []string{"plugin." + name + ".title", "plugin." + name + ".description"} {
+			if _, ok := catalog[key]; !ok {
+				t.Errorf("bundled plugin %q has no %q key", name, key)
+			}
+			used[key] = true
+		}
+	}
+	// locale. keys belong to the selector, theme. keys to the theme switch,
+	// and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "email."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "theme.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason.", "indexing.reason.", "indexing.retry.", "indexing.reindex."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {
@@ -240,6 +261,53 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	for _, role := range []string{string(tenantdomain.TenantRoleOwner), string(tenantdomain.TenantRoleMember), string(tenantdomain.OrganizationRoleOwner), string(tenantdomain.OrganizationRoleAdmin), string(tenantdomain.OrganizationRoleMember)} {
 		if _, ok := catalog["role."+role]; !ok {
 			t.Errorf("missing role %q", role)
+		}
+	}
+	for _, provider := range sourcedomain.Providers() {
+		for _, prefix := range []string{"sources.provider.", "sources.provider_hint."} {
+			if _, ok := catalog[prefix+string(provider)]; !ok {
+				t.Errorf("missing source provider key %q", prefix+string(provider))
+			}
+		}
+	}
+	for _, state := range []sourcedomain.State{sourcedomain.StateActive, sourcedomain.StateDisabled} {
+		if _, ok := catalog["sources.state."+string(state)]; !ok {
+			t.Errorf("missing source state %q", state)
+		}
+	}
+	for _, outcome := range sourcedomain.TestOutcomes() {
+		if _, ok := catalog["sources.outcome."+string(outcome)]; !ok {
+			t.Errorf("missing source test outcome %q", outcome)
+		}
+	}
+	for _, state := range catalogdomain.ContentStates() {
+		if _, ok := catalog["sync.content."+string(state)]; !ok {
+			t.Errorf("missing content state %q", state)
+		}
+	}
+	for _, state := range catalogdomain.ExtractionStates() {
+		if _, ok := catalog["sync.extraction.state."+string(state)]; !ok {
+			t.Errorf("missing extraction state %q", state)
+		}
+	}
+	for _, reason := range catalogdomain.ExtractionReasons() {
+		if _, ok := catalog["sync.extraction.reason."+string(reason)]; !ok {
+			t.Errorf("missing extraction reason %q", reason)
+		}
+	}
+	for _, reason := range synchronization.Reasons() {
+		if _, ok := catalog["sync.reason."+string(reason)]; !ok {
+			t.Errorf("missing run reason %q", reason)
+		}
+	}
+	for _, state := range synchronization.RunStates() {
+		if _, ok := catalog["sync.state."+string(state)]; !ok {
+			t.Errorf("missing run state %q", state)
+		}
+	}
+	for _, trigger := range []synchronization.Trigger{synchronization.TriggerScheduled, synchronization.TriggerManual} {
+		if _, ok := catalog["sync.trigger."+string(trigger)]; !ok {
+			t.Errorf("missing run trigger %q", trigger)
 		}
 	}
 	for _, status := range []string{"pending", "processing", "sent", "failed", "not_queued"} {

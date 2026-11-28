@@ -1,0 +1,340 @@
+package appshell
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/breadcrumb"
+	"github.com/axadrn/shadcn-templ/v2/components/dropdownmenu"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/axadrn/shadcn-templ/v2/components/sidebar"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/preferences"
+)
+
+// tints lives in the template so the Tailwind build sees every class.
+var tints = []string{
+	"bg-tint-blue-soft text-tint-blue-strong",
+	"bg-tint-teal-soft text-tint-teal-strong",
+	"bg-tint-amber-soft text-tint-amber-strong",
+	"bg-tint-rose-soft text-tint-rose-strong",
+	"bg-tint-violet-soft text-tint-violet-strong",
+	"bg-tint-slate-soft text-tint-slate-strong",
+}
+
+// Shell renders the page content inside the one main element, next to the
+// side navigation.
+templ Shell(p Props) {
+	@sidebar.Provider(sidebar.ProviderProps{ID: p.SidebarID, DisableDefaultOpen: p.Collapsed}) {
+		@mobileLabels(p.Labels.MobileTitle, p.Labels.MobileDescription) {
+			@sidebar.Sidebar(sidebar.Props{Collapsible: sidebar.CollapsibleIcon}) {
+				@sidebar.Header(sidebar.HeaderProps{Class: "min-h-[52px] justify-center"}) {
+					@switcher(p)
+				}
+				@sidebar.Content() {
+					<nav aria-label={ p.Labels.Navigation }>
+						for _, group := range p.Groups {
+							if len(group.Items) > 0 {
+								@sidebar.Group() {
+									if group.Label != "" {
+										@sidebar.GroupLabel() {
+											{ group.Label }
+										}
+									}
+									@sidebar.Menu() {
+										for _, item := range group.Items {
+											@navItem(item, p.Labels.Managed)
+										}
+									}
+								}
+							}
+						}
+					</nav>
+				}
+				@sidebar.Footer(sidebar.FooterProps{Class: "border-t border-sidebar-border"}) {
+					@accountMenu(p)
+				}
+			}
+		}
+		@sidebar.Inset(sidebar.InsetProps{ID: "main-content", Class: "min-w-0 bg-background"}) {
+			@topBar(p)
+			<noscript>
+				@fallback(p)
+			</noscript>
+			<div class="mx-auto w-full max-w-[1200px] flex-1 px-4 pt-6 pb-16 sm:px-8 sm:pt-7">
+				{ children... }
+			</div>
+		}
+	}
+}
+
+templ switcher(p Props) {
+	@sidebar.Menu() {
+		@sidebar.MenuItem() {
+			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: p.SidebarID + "-switcher"}) {
+				@sidebar.MenuButton(sidebar.MenuButtonProps{Size: sidebar.MenuButtonSizeLg, Attributes: dropdownmenu.Trigger(ctx)}) {
+					@appTile(AppRAG, "size-[26px] rounded-md")
+					<span class="grid flex-1 text-left leading-tight">
+						<span class="truncate text-sm font-semibold">{ p.Product }</span>
+						<span class="truncate text-xs text-muted-foreground">{ p.Switcher.Current }</span>
+					</span>
+					<span class="sr-only">{ p.Labels.Switcher }</span>
+					@icon.ChevronsUpDown(icon.Props{Class: "ml-auto text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				}
+				@dropdownmenu.Content(dropdownmenu.ContentProps{Class: "w-80"}) {
+					if otherApps(p.Switcher.Apps) {
+						@dropdownmenu.Group() {
+							@dropdownmenu.Label() {
+								{ p.Labels.Applications }
+							}
+							<div class="grid grid-cols-3 gap-1 p-0.5">
+								for _, app := range p.Switcher.Apps {
+									@appEntry(app, p.Labels.NewTab)
+								}
+							</div>
+						}
+						@dropdownmenu.Separator()
+					}
+					@dropdownmenu.Group() {
+						@dropdownmenu.Label() {
+							{ p.Labels.SwitcherHeading }
+						}
+						for _, organization := range p.Switcher.Organizations {
+							@dropdownmenu.Item(dropdownmenu.ItemProps{Href: organization.Href, Attributes: currentItem(organization.Current)}) {
+								@tile(organization.Name, "size-6 rounded-md text-[10px]")
+								<span class="grid min-w-0 flex-1 leading-tight">
+									<span class="truncate">{ organization.Name }</span>
+									if organization.Role != "" {
+										<span class="truncate text-xs text-muted-foreground">{ organization.Role }</span>
+									}
+								</span>
+								if organization.Current {
+									@icon.Check(icon.Props{Size: 16, Class: "text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+									<span class="sr-only">{ p.Labels.CurrentOrganization }</span>
+								}
+							}
+						}
+					}
+					@dropdownmenu.Separator()
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: p.Switcher.AllHref}) {
+						@icon.Building2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ p.Labels.AllOrganizations }
+					}
+				}
+			}
+		}
+	}
+}
+
+// appEntry is one tile of the application grid: the current application is
+// selected, the others open in a new tab.
+templ appEntry(app App, newTab string) {
+	if app.Current {
+		@dropdownmenu.Item(dropdownmenu.ItemProps{Href: app.Href, Class: appEntryClass + " bg-brand-soft text-brand-strong shadow-[inset_0_0_0_1px_var(--brand-border)]", Attributes: templ.Attributes{"aria-current": "true"}}) {
+			@appTile(app.Kind, "size-8 rounded-lg")
+			<span>{ app.Name }</span>
+		}
+	} else {
+		@dropdownmenu.Item(dropdownmenu.ItemProps{Href: app.Href, Target: "_blank", Class: appEntryClass, Attributes: templ.Attributes{"rel": "noopener"}}) {
+			@appTile(app.Kind, "size-8 rounded-lg")
+			<span>{ app.Name }</span>
+			<span class="sr-only">{ newTab }</span>
+		}
+	}
+}
+
+const appEntryClass = "flex-col justify-center gap-1.5 px-1 py-2.5 text-xs font-medium"
+
+templ appTile(kind AppKind, class string) {
+	<span aria-hidden="true" class={ "inline-flex flex-none items-center justify-center shadow-[inset_0_0_0_1px_var(--border)]", appTint(kind), class }>
+		switch kind {
+			case AppChat:
+				@icon.MessageSquare(icon.Props{Size: 16})
+			case AppConsole:
+				@icon.LayoutGrid(icon.Props{Size: 16})
+			default:
+				@icon.Library(icon.Props{Size: 16})
+		}
+	</span>
+}
+
+func appTint(kind AppKind) string {
+	switch kind {
+	case AppChat:
+		return "bg-tint-blue-soft text-tint-blue-strong"
+	case AppConsole:
+		return "bg-tint-slate-soft text-tint-slate-strong"
+	default:
+		return "bg-tint-teal-soft text-tint-teal-strong"
+	}
+}
+
+templ navItem(item Item, managed string) {
+	@sidebar.MenuItem() {
+		@sidebar.MenuButton(sidebar.MenuButtonProps{Href: item.Href, IsActive: item.Current, Tooltip: item.Label, Attributes: current(item.Current)}) {
+			if item.Icon != nil {
+				@item.Icon(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+			<span class="flex-1 truncate">{ item.Label }</span>
+			if item.Managed {
+				@icon.Lock(icon.Props{Size: 13, Class: "ml-auto text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<span class="sr-only">{ managed }</span>
+			}
+		}
+	}
+}
+
+templ accountMenu(p Props) {
+	@sidebar.Menu() {
+		@sidebar.MenuItem() {
+			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: p.SidebarID + "-account"}) {
+				@sidebar.MenuButton(sidebar.MenuButtonProps{Size: sidebar.MenuButtonSizeLg, Attributes: dropdownmenu.Trigger(ctx)}) {
+					@avatar(accountName(p.Account), "size-7 text-[11px]")
+					<span class="grid flex-1 text-left leading-tight">
+						<span class="truncate text-sm font-medium">{ accountName(p.Account) }</span>
+						if p.Account.Name != "" && p.Account.Email != "" {
+							<span class="truncate text-xs text-muted-foreground">{ p.Account.Email }</span>
+						}
+					</span>
+					<span class="sr-only">{ p.Labels.Account }</span>
+					@icon.ChevronsUpDown(icon.Props{Class: "ml-auto text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				}
+				@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Class: "w-72"}) {
+					<div class="flex items-center gap-2.5 px-2 pt-2 pb-2.5">
+						@avatar(accountName(p.Account), "size-10 text-sm")
+						<span class="grid min-w-0 leading-tight">
+							<span class="truncate text-sm font-semibold">{ accountName(p.Account) }</span>
+							if p.Account.Name != "" && p.Account.Email != "" {
+								<span class="truncate text-xs text-muted-foreground">{ p.Account.Email }</span>
+							}
+						</span>
+					</div>
+					<div class="grid gap-2.5 px-1.5 pb-2">
+						@preferences.Theme(p.Theme)
+						@preferences.Locale(p.Locale)
+					</div>
+					@dropdownmenu.Separator()
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: p.Account.OrganizationsHref}) {
+						@icon.Building2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ p.Labels.Organizations }
+					}
+					if p.Account.ConsoleHref != "" {
+						@dropdownmenu.Item(dropdownmenu.ItemProps{Href: p.Account.ConsoleHref, Target: "_blank", Attributes: templ.Attributes{"rel": "noopener"}}) {
+							@icon.Settings(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+							<span class="flex-1">{ p.Labels.TenantConsole }</span>
+							@icon.ExternalLink(icon.Props{Size: 14, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							<span class="sr-only">{ p.Labels.NewTab }</span>
+						}
+					}
+					@dropdownmenu.Separator()
+					<form method="post" action="/sign-out" hx-boost="false" role="none">
+						<button type="submit" role="menuitem" tabindex="-1" data-slot="dropdown-menu-item" data-variant="default" class="cn-dropdown-menu-item group/dropdown-menu-item relative flex w-full cursor-default items-center outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0">
+							@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+							{ p.Labels.SignOut }
+						</button>
+					</form>
+				}
+			}
+		}
+	}
+}
+
+templ topBar(p Props) {
+	<header class="sticky top-0 z-20 flex min-h-[52px] shrink-0 items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur sm:px-4">
+		@sidebar.Trigger(sidebar.TriggerProps{Target: p.SidebarID, Attributes: templ.Attributes{"aria-label": p.Labels.ToggleSidebar}})
+		<span aria-hidden="true" class="h-[18px] w-px bg-border"></span>
+		if len(p.Crumbs) > 0 {
+			<nav aria-label={ p.Labels.Breadcrumb } data-slot="breadcrumb" class="cn-breadcrumb min-w-0 flex-1">
+				@breadcrumb.List() {
+					for i, crumb := range p.Crumbs {
+						if i > 0 {
+							@breadcrumb.Separator(breadcrumb.SeparatorProps{Class: crumbClass(i, len(p.Crumbs))})
+						}
+						@breadcrumb.Item(breadcrumb.ItemProps{Class: crumbClass(i+1, len(p.Crumbs))}) {
+							if i == len(p.Crumbs)-1 || crumb.Href == "" {
+								@breadcrumb.Page() {
+									{ crumb.Label }
+								}
+							} else {
+								@breadcrumb.Link(breadcrumb.LinkProps{Href: crumb.Href}) {
+									{ crumb.Label }
+								}
+							}
+						}
+					}
+				}
+			</nav>
+		}
+		if p.SearchHref != "" || p.SourceCodeHref != "" {
+			<div class="ml-auto flex flex-none items-center gap-3">
+				if p.SearchHref != "" {
+					<a href={ templ.SafeURL(p.SearchHref) } class="inline-flex h-8 flex-none items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-sm text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-w-[200px]">
+						@icon.Search(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+						<span class="sr-only sm:not-sr-only">{ p.Labels.Search }</span>
+					</a>
+				}
+				if p.SourceCodeHref != "" {
+					<a href={ templ.SafeURL(p.SourceCodeHref) } rel="noopener" hx-boost="false" class="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{ p.Labels.SourceCode }</a>
+				}
+			</div>
+		}
+	</header>
+}
+
+// crumbClass hides the steps before the last one below the sm breakpoint,
+// where the bar keeps the current page only. Steps are numbered from one.
+func crumbClass(step, steps int) string {
+	if step < steps {
+		return "max-sm:hidden"
+	}
+	return ""
+}
+
+// fallback is the navigation of a browser without JavaScript, where the
+// mobile sidebar and the menus cannot open.
+templ fallback(p Props) {
+	<nav aria-label={ p.Labels.Fallback } class="grid gap-3 border-b bg-surface px-4 py-3 sm:px-8">
+		<ul class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+			for _, group := range p.Groups {
+				for _, item := range group.Items {
+					<li><a class="underline-offset-4 hover:underline" href={ templ.SafeURL(item.Href) } { current(item.Current)... }>{ item.Label }</a></li>
+				}
+			}
+			<li><a class="underline-offset-4 hover:underline" href={ templ.SafeURL(p.Switcher.AllHref) }>{ p.Labels.AllOrganizations }</a></li>
+			<li>
+				<form method="post" action="/sign-out" hx-boost="false">
+					<button type="submit" class="underline-offset-4 hover:underline">{ p.Labels.SignOut }</button>
+				</form>
+			</li>
+		</ul>
+		<div class="flex flex-wrap gap-4">
+			@preferences.Theme(fallbackSwitch(p.Theme))
+			@preferences.Locale(fallbackSwitch(p.Locale))
+		</div>
+	</nav>
+}
+
+templ tile(name, class string) {
+	<span aria-hidden="true" class={ "bw-tile", Tint(name), class }>{ Initials(name) }</span>
+}
+
+templ avatar(name, class string) {
+	<span aria-hidden="true" class={ "inline-flex flex-none items-center justify-center rounded-full font-semibold tracking-wide", Tint(name), class }>{ Initials(name) }</span>
+}
+
+func accountName(account Account) string {
+	if account.Name != "" {
+		return account.Name
+	}
+	return account.Email
+}
+
+func current(active bool) templ.Attributes {
+	if active {
+		return templ.Attributes{"aria-current": "page"}
+	}
+	return nil
+}
+
+func currentItem(active bool) templ.Attributes {
+	if active {
+		return templ.Attributes{"aria-current": "true"}
+	}
+	return nil
+}

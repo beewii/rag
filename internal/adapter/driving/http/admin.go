@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
@@ -49,6 +50,25 @@ func (h *handler) requirePermission(permission tenantdomain.Permission, next htt
 // membership-scoped lookup every organization route uses. A tenant owner
 // without a membership therefore gets the ordinary 404, not an exception.
 func (h *handler) requireOrganizationPermission(permission tenantdomain.Permission, next http.HandlerFunc) http.HandlerFunc {
+	return h.requireOrganization(func(w http.ResponseWriter, r *http.Request, access tenantdomain.OrganizationAccess) bool {
+		if !access.Role.Permits(permission) {
+			h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
+			return false
+		}
+		return true
+	}, next)
+}
+
+// requireOrganizationMember opens a route to every member of the
+// organization, resolved as requireOrganizationPermission resolves it, with
+// no permission: the route itself shows only what the member may read.
+func (h *handler) requireOrganizationMember(next http.HandlerFunc) http.HandlerFunc {
+	return h.requireOrganization(func(http.ResponseWriter, *http.Request, tenantdomain.OrganizationAccess) bool { return true }, next)
+}
+
+// requireOrganization authenticates the request, resolves the organization
+// of its path among those of the member, and lets allow refuse it.
+func (h *handler) requireOrganization(allow func(http.ResponseWriter, *http.Request, tenantdomain.OrganizationAccess) bool, next http.HandlerFunc) http.HandlerFunc {
 	return h.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		tenant, identity := tenantFromRequest(r), identityFromRequest(r)
 		access, err := h.tenancy.ResolveAccessibleOrganization(r.Context(), tenant.ID, identity.ID, r.PathValue("organizationSlug"))
@@ -56,10 +76,10 @@ func (h *handler) requireOrganizationPermission(permission tenantdomain.Permissi
 			h.tenancyFailure(w, r, "resolve organization", err)
 			return
 		}
-		if !access.Role.Permits(permission) {
-			h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
+		if !allow(w, r, access) {
 			return
 		}
+		h.rememberOrganization(w, r, access.Organization.Slug)
 		next(w, r.WithContext(context.WithValue(r.Context(), organizationAccessKey, access)))
 	})
 }
@@ -83,7 +103,8 @@ func (h *handler) adminOverview(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list tenant organizations", err)
 		return
 	}
-	state := adminOrganizationsState{Organizations: organizations, Writable: h.localResource("organization")}
+	state := adminOrganizationsState{Organizations: organizations, Writable: h.localResource("organization"), ConsoleURL: h.consoleURL}
+	state.Shell = h.tenantShell(r, sectionOrganizations, appshell.Crumb{Label: t(r.Context(), "nav.organizations")})
 	h.renderPageOrFragment(w, r, http.StatusOK, adminOrganizationsPage(state), adminOrganizationsMain(state))
 }
 
@@ -93,7 +114,8 @@ func (h *handler) adminAccounts(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list tenant accounts", err)
 		return
 	}
-	state := adminAccountsState{Accounts: accounts, Writable: h.localResource("member")}
+	state := adminAccountsState{Accounts: accounts, Writable: h.localResource("member"), ConsoleURL: h.consoleURL}
+	state.Shell = h.tenantShell(r, sectionAccounts, appshell.Crumb{Label: t(r.Context(), "console.accounts")})
 	h.renderPageOrFragment(w, r, http.StatusOK, adminAccountsPage(state), adminAccountsMain(state))
 }
 
@@ -120,7 +142,8 @@ func (h *handler) adminAudit(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list audit events", err)
 		return
 	}
-	h.renderPageOrFragment(w, r, http.StatusOK, adminAuditPage(events), adminAuditMain(events))
+	state := adminAuditState{Events: events, Shell: h.tenantShell(r, sectionAudit, appshell.Crumb{Label: t(r.Context(), "console.audit")})}
+	h.renderPageOrFragment(w, r, http.StatusOK, adminAuditPage(state), adminAuditMain(state))
 }
 
 func (h *handler) adminOrganizationMembers(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +152,8 @@ func (h *handler) adminOrganizationMembers(w http.ResponseWriter, r *http.Reques
 		h.tenancyFailure(w, r, "list tenant organization members", err)
 		return
 	}
-	state := membersState{Organization: organization, Members: members, Writable: h.localResource("organization_membership"), Administrative: true}
+	state := membersState{Organization: organization, Members: members, Writable: h.localResource("organization_membership"), Administrative: true, ConsoleURL: h.consoleURL}
+	state.Shell = h.tenantShell(r, sectionOrganizations, appshell.Crumb{Label: t(r.Context(), "nav.organizations"), Href: "/admin"}, appshell.Crumb{Label: organization.Name})
 	h.renderPageOrFragment(w, r, http.StatusOK, membersPage(state), membersMain(state))
 }
 
@@ -215,7 +239,9 @@ func (h *handler) organizationMembers(w http.ResponseWriter, r *http.Request) {
 		Members:      members,
 		Writable:     h.localResource("organization_membership"),
 		ManageOwners: access.Role.Permits(tenantdomain.PermissionManageOrganizationOwners),
+		ConsoleURL:   h.consoleURL,
 	}
+	state.Shell = h.organizationShell(r, access, sectionMembers, appshell.Crumb{Label: t(r.Context(), "members.title")})
 	h.renderPageOrFragment(w, r, http.StatusOK, membersPage(state), membersMain(state))
 }
 

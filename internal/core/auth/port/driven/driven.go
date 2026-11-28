@@ -23,6 +23,21 @@ type PrincipalStore interface {
 	ListPrincipalTenants(context.Context, string) ([]domain.TenantAccess, error)
 }
 
+// AccessTokenVerifier checks a delegated access token of the retrieval API
+// and returns its identity claims, or domain.ErrInvalidAccessToken.
+type AccessTokenVerifier interface {
+	VerifyAccessToken(ctx context.Context, raw string) (domain.Claims, error)
+}
+
+// APIMemberStore resolves the member of a delegated access token in one
+// organization of a tenant, with the identity rules of a provider callback
+// but none of its other effects: it never reads or writes the platform role,
+// records no sign-in, creates no session, and writes nothing when it refuses
+// with domain.ErrAPIMemberRefused.
+type APIMemberStore interface {
+	ResolveAPIMember(ctx context.Context, claims domain.Claims, tenantID, organizationID string, at time.Time) (domain.APIMember, error)
+}
+
 type HostSessionStore interface {
 	RevokePrincipalSessions(context.Context, domain.LogoutClaims) error
 	IdentityByHostTokenHash(context.Context, string, string, []byte, time.Time) (domain.Identity, error)

@@ -1,0 +1,11 @@
+# Bundled plugins
+
+Each subdirectory is one bundled plugin: an AGPL `package main` program of the
+root module, built by `make plugins` into `bin/plugins/<name>` and by the image
+into `/plugins/<name>`. The directory name is the plugin name.
+
+`example` serves one page at `/plugins/example/` for the tenant owner: a
+greeting kept in its tenant configuration and a write-only token kept as a
+secret, which needs `RAG_PLUGINS_SECRET_KEY`. This file keeps
+the directory in Git when no plugin is bundled. See
+[docs/plugins.md](../docs/plugins.md).

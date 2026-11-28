@@ -1,0 +1,238 @@
+package httpadapter
+
+import (
+	"strconv"
+
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/preferences"
+	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
+)
+
+// The blocks below compose the Apps BeeWii v2 page patterns that the
+// shadcn-templ primitives do not cover: the page header, the managed notice,
+// the stat tile, the panel, and the name cell of a person.
+
+// brandName is the BeeWii wordmark, always lowercase; the product names stay
+// in the interface font.
+const brandName = "beewii"
+
+// centeredScreen is a page outside the shell: sign-in, the choice of a
+// tenant or an organization. The theme and language switches sit under it.
+templ centeredScreen() {
+	<main id="main-content" class="flex min-h-screen items-center justify-center bg-surface px-4 py-10 text-foreground">
+		<div class="grid w-full max-w-md gap-5">
+			<div class="flex items-center justify-center gap-2.5">
+				<span class="font-brand text-[22px] leading-none font-semibold tracking-[-0.03em] text-brand-ink lowercase">{ brandName }</span>
+				<span aria-hidden="true" class="h-5 w-px bg-border-strong"></span>
+				<span class="inline-flex items-center gap-2 text-base font-semibold">
+					<span aria-hidden="true" class="inline-flex size-[26px] items-center justify-center rounded-md bg-tint-teal-soft text-tint-teal-strong shadow-[inset_0_0_0_1px_var(--border)]">
+						@icon.Library(icon.Props{Size: 15})
+					</span>
+					RAG
+				</span>
+			</div>
+			<div class="grid gap-4 rounded-2xl bg-card p-6 shadow-md">
+				{ children... }
+			</div>
+			<div class="grid gap-3 sm:grid-cols-2">
+				@preferences.Theme(themeSwitch(ctx))
+				@preferences.Locale(localeSwitch(ctx))
+			</div>
+			@sourceCodeLink("mx-auto block w-fit")
+		</div>
+	</main>
+}
+
+// sourceCodeLink is the AGPLv3 section 13 source offer of the pages outside
+// the shell, whose top bar carries its own. It sits in each page rather than
+// in the layout, because an HTMX fragment carries no layout; an empty URL
+// renders nothing.
+templ sourceCodeLink(class string) {
+	if href := sourceCodeURL(ctx); href != "" {
+		<a href={ templ.SafeURL(href) } rel="noopener" hx-boost="false" class={ "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", class }>{ t(ctx, "layout.source_code") }</a>
+	}
+}
+
+// pageHeader is the head of a page: its title and one sentence, with the
+// page actions as children, the primary one last.
+templ pageHeader(title, description string) {
+	<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+		<div class="min-w-0">
+			<h1 class="bw-page-title">{ title }</h1>
+			if description != "" {
+				<p class="bw-page-desc">{ description }</p>
+			}
+		</div>
+		<div class="flex flex-wrap items-center gap-2 empty:hidden">
+			{ children... }
+		</div>
+	</div>
+}
+
+// backLink returns to the list a detail page belongs to.
+templ backLink(href, label string) {
+	<a href={ templ.SafeURL(href) } class="mb-4 inline-flex w-fit items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground">
+		@icon.ArrowLeft(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+		{ label }
+	</a>
+}
+
+// objectHeader is the head of the page of one object: its tile, its name,
+// a line of facts under it, and the page actions as children.
+templ objectHeader(tile templ.Component, title string, meta templ.Component) {
+	<div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+		<div class="flex min-w-0 items-center gap-3.5">
+			@tile
+			<div class="min-w-0">
+				<h1 class="bw-page-title break-words">{ title }</h1>
+				if meta != nil {
+					<div class="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+						@meta
+					</div>
+				}
+			</div>
+		</div>
+		<div class="flex flex-wrap items-center gap-2 empty:hidden">
+			{ children... }
+		</div>
+	</div>
+}
+
+// tabNav is the line of sub-pages of one object: real links, the current one
+// marked with aria-current and the brand indicator.
+templ tabNav(label string, tabs []tab) {
+	<nav aria-label={ label } class="mb-6 flex gap-5 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]">
+		for _, item := range tabs {
+			<a
+				href={ templ.SafeURL(item.Href) }
+				class={ "relative inline-flex h-10 flex-none items-center gap-1.5 text-sm font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", templ.KV("text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t-sm after:bg-brand", item.Current), templ.KV("text-muted-foreground", !item.Current) }
+				if item.Current {
+					aria-current="page"
+				}
+			>
+				{ item.Label }
+				if item.Count != "" {
+					<span class={ "rounded-full px-1.5 text-[11px] leading-4 tabular-nums", templ.KV("bg-brand-soft text-brand-strong", item.Current), templ.KV("bg-secondary text-muted-foreground", !item.Current) }>{ item.Count }</span>
+				}
+			</a>
+		}
+	</nav>
+}
+
+// iconTile is a tinted tile holding a glyph.
+templ iconTile(tint, class string, size int, glyph func(...icon.Props) templ.Component) {
+	<span aria-hidden="true" class={ "inline-flex flex-none items-center justify-center shadow-[inset_0_0_0_1px_var(--border)]", tint, class }>
+		@glyph(icon.Props{Size: size})
+	</span>
+}
+
+// emptyState is an empty list: a glyph, what is missing, and the action as
+// children.
+templ emptyState(glyph func(...icon.Props) templ.Component, message string) {
+	<div class="grid justify-items-center gap-2.5 rounded-xl border border-dashed border-border-strong px-6 py-10 text-center">
+		<span aria-hidden="true" class="inline-flex size-11 items-center justify-center rounded-xl bg-card text-muted-foreground shadow-sm ring-1 ring-border">
+			@glyph(icon.Props{Size: 20})
+		</span>
+		<p class="max-w-md text-sm text-muted-foreground">{ message }</p>
+		{ children... }
+	</div>
+}
+
+// managedNotice says that the control plane owns what the page shows, with
+// a link to Console when the deployment names one.
+templ managedNotice(message, consoleURL string) {
+	<div role="note" class="mb-6 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-0.5 rounded-xl border bw-veil-info px-3.5 py-3 text-sm sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+		@icon.Info(icon.Props{Size: 16, Class: "mt-0.5 row-span-2", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		<p class="font-semibold">{ t(ctx, "managed.title") }</p>
+		<p class="col-start-2">{ message }</p>
+		if consoleURL != "" {
+			<a href={ templ.SafeURL(consoleURL) } target="_blank" rel="noopener" class="col-start-2 mt-2 inline-flex h-7 w-fit items-center gap-1.5 rounded-md bg-info-soft px-2.5 text-[13px] font-medium hover:bg-hover sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:self-center">
+				{ t(ctx, "managed.open_console") }
+				@icon.ExternalLink(icon.Props{Size: 13, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<span class="sr-only">{ t(ctx, "shell.new_tab") }</span>
+			</a>
+		}
+	</div>
+}
+
+// statTile is one figure of an overview, linked to the screen behind it.
+templ statTile(href, label, value, detail string, warn bool) {
+	<a href={ templ.SafeURL(href) } class="grid gap-0.5 rounded-xl border border-border bg-card px-4 py-3.5 shadow-xs outline-none hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring">
+		<span class="text-[13px] text-muted-foreground">{ label }</span>
+		<span class={ "text-[26px] leading-[34px] font-semibold tracking-[-0.02em]", templ.KV("text-warning-strong", warn) }>{ value }</span>
+		<span class="text-xs text-muted-foreground">{ detail }</span>
+	</a>
+}
+
+// panel is a titled card of an overview.
+templ panel(id, title string) {
+	<section class="bw-panel" aria-labelledby={ id }>
+		<h2 id={ id } class="px-4 pt-3.5 text-[15px] leading-[22px] font-semibold">{ title }</h2>
+		{ children... }
+	</section>
+}
+
+// personCell names a person in a table: a tinted avatar, the name, and the
+// email under it, or the email alone.
+templ personCell(name, email string) {
+	<span class="flex min-w-0 items-center gap-2.5">
+		<span aria-hidden="true" class={ "inline-flex size-8 flex-none items-center justify-center rounded-full text-xs font-semibold", appshell.Tint(personName(name, email)) }>{ appshell.Initials(personName(name, email)) }</span>
+		<span class="grid min-w-0">
+			<span class="truncate font-medium">{ personName(name, email) }</span>
+			if name != "" && email != "" {
+				<span class="truncate text-xs text-muted-foreground">{ email }</span>
+			}
+		</span>
+	</span>
+}
+
+// nameTile is the tinted tile of a named thing: a team, an organization.
+templ nameTile(name, class string) {
+	<span aria-hidden="true" class={ "bw-tile", appshell.Tint(name), class }>{ appshell.Initials(name) }</span>
+}
+
+// providerTile is the tile of a source provider: object storage or a file
+// share.
+templ providerTile(provider sourcedomain.Provider) {
+	@providerTileSized(provider, "size-7 rounded-lg", 15)
+}
+
+templ providerTileSized(provider sourcedomain.Provider, class string, size int) {
+	if provider == sourcedomain.ProviderSMB {
+		@iconTile("bg-tint-violet-soft text-tint-violet-strong", class, size, icon.Network)
+	} else {
+		@iconTile("bg-tint-amber-soft text-tint-amber-strong", class, size, icon.Cloud)
+	}
+}
+
+// collectionTile is the tile of a collection, tinted by its name.
+templ collectionTile(name, class string, size int) {
+	@iconTile(appshell.Tint(name), class, size, icon.Library)
+}
+
+// statusBadge shows a lifecycle status with its dot: active in green,
+// suspended in amber, anything else neutral.
+templ statusBadge(status string) {
+	<span class={ "bw-badge", statusTone(status) }><span aria-hidden="true" class="size-1.5 rounded-full bg-current"></span>{ t(ctx, "status."+status) }</span>
+}
+
+func statusTone(status string) string {
+	switch status {
+	case "active":
+		return "bw-veil-success"
+	case "suspended":
+		return "bw-veil-warning"
+	default:
+		return "bw-veil-neutral"
+	}
+}
+
+func personName(name, email string) string {
+	if name != "" {
+		return name
+	}
+	return email
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

@@ -395,6 +395,19 @@ type Item struct {
 // MaxPageLength bounds the items one discovery page may ask for.
 const MaxPageLength = 1000
 
+// ErrCursorRefused reports a discovery cursor the provider no longer
+// accepts, or one that was issued for another location: the caller restarts
+// the listing from its first page.
+var ErrCursorRefused = errors.New("discovery cursor refused")
+
+// Classified is implemented by the provider failures a connector returns:
+// the class of the failure, in the classes of a connection test, without the
+// message of the provider.
+type Classified interface {
+	error
+	Outcome() TestOutcome
+}
+
 // Page is one page of discovery. An empty Next ends the listing.
 type Page struct {
 	Items []Item

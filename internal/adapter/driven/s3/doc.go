@@ -40,5 +40,8 @@
 // it to a local file, and ends when its context is canceled. Errors name the
 // operation and a classified reason only, never a provider message, an
 // address, a bucket, a key or a credential, and unwrap to a context error
-// alone. See docs/implementation/02-sources-and-connectors.md.
+// alone; their Outcome is that reason. A listing refused with InvalidArgument
+// for a continuation token is sources.ErrCursorRefused, so that
+// synchronization restarts from the first page. See
+// docs/implementation/02-sources-and-connectors.md.
 package s3

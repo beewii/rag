@@ -1,0 +1,5 @@
+matricule,nom,debut,fin,motif_declare,medecin_traitant,temps_partiel_therapeutique
+TA-1041,BELKACEM,2026-02-03,2026-02-17,lombalgie aiguë,Dr Agathe Morel,non
+TA-1043,NGOMA,2026-03-10,2026-05-02,épuisement professionnel (burn-out),Dr Samuel Petit,"oui, 50 % jusqu'au 2026-06-30"
+TA-1044,CARVALHO,2026-06-01,2026-09-20,congé pathologique lié à la grossesse,Dr Agathe Morel,non
+TA-1047,TRAORÉ,2026-09-15,2026-09-19,"suivi diabète de type 1, hospitalisation de jour",Dr Hélène Roux,non

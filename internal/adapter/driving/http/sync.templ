@@ -1,0 +1,397 @@
+package httpadapter
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/alert"
+	"github.com/axadrn/shadcn-templ/v2/components/badge"
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/axadrn/shadcn-templ/v2/components/table"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+	"github.com/beewii/rag/internal/core/sources/catalog"
+	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
+	"github.com/beewii/rag/internal/core/sources/synchronization"
+)
+
+// sourceSyncSection is the synchronization part of the page of a source:
+// the request itself is the page action, and the catalog and the runs are
+// its tabs.
+templ sourceSyncSection(state sourceState) {
+	<section class="bw-panel p-5" aria-labelledby="source-sync-heading">
+		<h2 id="source-sync-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sync.section.title") }</h2>
+		<p class="mt-1 text-[13px] leading-[18px] text-muted-foreground">{ t(ctx, "sync.section.help") }</p>
+		if state.Source.State != sourcedomain.StateActive {
+			<p class="mt-3 text-sm text-muted-foreground">{ t(ctx, "sync.disabled") }</p>
+		}
+	</section>
+}
+
+templ syncNotice(key string) {
+	@alert.Alert(alert.Props{Class: "mb-5"}) {
+		@alert.Description() {
+			{ t(ctx, key) }
+		}
+	}
+}
+
+templ catalogPage(state catalogState) {
+	@layout(t(ctx, "sync.catalog.title")) {
+		@catalogMain(state)
+	}
+}
+
+templ catalogMain(state catalogState) {
+	<title>{ t(ctx, "sync.catalog.title") }</title>
+	@appshell.Shell(state.Shell) {
+		@sourceHeader(state.Organization, state.Source, sourceTabCatalog, true)
+		<p class="mb-4 text-sm text-muted-foreground">{ t(ctx, "sync.catalog.intro") }</p>
+		if state.Restarted {
+			@syncNotice("sync.page_restarted")
+		}
+		<form method="get" action={ templ.SafeURL(state.Path()) } class="bw-panel flex flex-wrap items-end gap-3 p-3" role="search" aria-label={ t(ctx, "sync.catalog.filter") }>
+			<label class="text-sm font-medium">
+				{ t(ctx, "sync.catalog.field.state") }
+				<select class="bw-input mt-1.5 w-auto" name="state">
+					<option value="" selected?={ state.Filter.State == "" }>{ t(ctx, "sync.catalog.any_state") }</option>
+					for _, value := range catalog.ContentStates() {
+						<option value={ string(value) } selected?={ state.Filter.State == string(value) }>{ t(ctx, "sync.content."+string(value)) }</option>
+					}
+				</select>
+			</label>
+			<label class="text-sm font-medium">
+				{ t(ctx, "sync.catalog.field.missed") }
+				<select class="bw-input mt-1.5 w-auto" name="missed">
+					<option value="" selected?={ state.Filter.Missed == "" }>{ t(ctx, "sync.catalog.missed.any") }</option>
+					<option value="yes" selected?={ state.Filter.Missed == "yes" }>{ t(ctx, "sync.catalog.missed.yes") }</option>
+					<option value="no" selected?={ state.Filter.Missed == "no" }>{ t(ctx, "sync.catalog.missed.no") }</option>
+				</select>
+			</label>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				{ t(ctx, "sync.catalog.apply") }
+			}
+		</form>
+		if len(state.Page.Entries) == 0 {
+			<p class="mt-5 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">
+				if state.Filter.State != "" || state.Filter.Missed != "" {
+					{ t(ctx, "sync.catalog.empty_filtered") }
+				} else {
+					{ t(ctx, "sync.catalog.empty") }
+				}
+			</p>
+		} else {
+			<div class="bw-panel mt-5 overflow-hidden">
+				@table.Table() {
+					@table.Caption(table.CaptionProps{Class: "sr-only"}) {
+						{ t(ctx, "sync.catalog.caption", state.Source.Name) }
+					}
+					@table.Header() {
+						@table.Row() {
+							@table.Head() {
+								{ t(ctx, "sync.catalog.field.document") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.catalog.field.size") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.catalog.field.type") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.catalog.field.modified") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.catalog.field.state") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.catalog.field.extraction") }
+							}
+						}
+					}
+					@table.Body() {
+						for _, entry := range state.Page.Entries {
+							@table.Row() {
+								@table.Cell(table.CellProps{Class: "min-w-48 max-w-96 whitespace-normal break-all"}) {
+									<span class="block font-medium">{ entry.Name }</span>
+									<span class="block font-mono text-xs text-muted-foreground">{ entry.Path }</span>
+								}
+								@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+									{ size(ctx, entry.Size) }
+								}
+								@table.Cell(table.CellProps{Class: "max-w-48 truncate"}) {
+									if entry.ContentType == "" {
+										<span class="text-muted-foreground">{ t(ctx, "sync.catalog.type_unknown") }</span>
+									} else {
+										{ entry.ContentType }
+									}
+								}
+								@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+									<time datetime={ isoTime(entry.ModifiedAt) }>{ sourceTime(entry.ModifiedAt) }</time>
+								}
+								@table.Cell() {
+									<span class="flex flex-wrap gap-1">
+										@contentStateBadge(entry.State)
+										if entry.Missed {
+											@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+												{ t(ctx, "sync.catalog.missed") }
+											}
+										}
+									</span>
+								}
+								@table.Cell(table.CellProps{Class: "min-w-40 whitespace-normal"}) {
+									@extractionOutcome(entry.Extraction)
+								}
+							}
+						}
+					}
+				}
+			</div>
+		}
+		@syncPager(state.Paged, state.Path()+state.Filter.query(""), state.Path()+state.Filter.query(state.Page.Next), state.Page.Next != "")
+	}
+}
+
+// The state is always written out, so it never depends on a colour.
+templ contentStateBadge(state catalog.ContentState) {
+	switch state {
+		case catalog.ContentFailed:
+			@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
+				{ t(ctx, "sync.content."+string(state)) }
+			}
+		case catalog.ContentUnchanged:
+			@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+				{ t(ctx, "sync.content."+string(state)) }
+			}
+		default:
+			@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+				{ t(ctx, "sync.content."+string(state)) }
+			}
+	}
+}
+
+// extractionOutcome shows where the extraction of a document stands, in
+// words: the state, the reason of an unsupported or failed one, and the OCR
+// badge of a text read by OCR, which a screen reader announces in full.
+templ extractionOutcome(outcome catalog.Extraction) {
+	<span class="flex flex-wrap items-center gap-1">
+		switch outcome.State {
+			case catalog.ExtractionFailed:
+				@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
+					{ t(ctx, "sync.extraction.state."+string(outcome.State)) }
+				}
+			case catalog.ExtractionExtracted:
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+					{ t(ctx, "sync.extraction.state."+string(outcome.State)) }
+				}
+			default:
+				@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+					{ t(ctx, "sync.extraction.state."+string(outcome.State)) }
+				}
+		}
+		if outcome.OCR {
+			@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+				<span aria-hidden="true">{ t(ctx, "sync.extraction.ocr") }</span>
+				<span class="sr-only">{ t(ctx, "sync.extraction.ocr_detail") }</span>
+			}
+		}
+	</span>
+	if outcome.Reason != "" {
+		<span class="mt-1 block text-xs text-muted-foreground">{ t(ctx, "sync.extraction.reason."+string(outcome.Reason)) }</span>
+	}
+}
+
+// syncPager links back to the first page and on to the next one.
+templ syncPager(paged bool, first, next string, more bool) {
+	if paged || more {
+		<nav class="mt-4 flex flex-wrap gap-3" aria-label={ t(ctx, "sync.pages") }>
+			if paged {
+				@button.Button(button.Props{ID: "first-page", Href: first, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link"}}) {
+					{ t(ctx, "sync.first_page") }
+				}
+			}
+			if more {
+				@button.Button(button.Props{ID: "next-page", Href: next, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"role": "link", "rel": "next"}}) {
+					{ t(ctx, "sync.next_page") }
+				}
+			}
+		</nav>
+	}
+}
+
+templ runsPage(state runsState) {
+	@layout(t(ctx, "sync.runs.title")) {
+		@runsMain(state)
+	}
+}
+
+templ runsMain(state runsState) {
+	<title>{ t(ctx, "sync.runs.title") }</title>
+	@appshell.Shell(state.Shell) {
+		@sourceHeader(state.Organization, state.Source, sourceTabRuns, true) {
+			if state.Source.State == sourcedomain.StateActive {
+				<form method="post" action={ templ.SafeURL(sourcePath(state.Organization, state.Source.ID) + "/sync") } hx-boost="false">
+					@button.Button(button.Props{Type: button.TypeSubmit}) {
+						@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ t(ctx, "sync.request") }
+					}
+				</form>
+			}
+		}
+		<p class="mb-4 text-sm text-muted-foreground">{ t(ctx, "sync.runs.intro") }</p>
+		if state.Requested {
+			@syncNotice("sync.requested")
+		}
+		if state.Restarted {
+			@syncNotice("sync.page_restarted")
+		}
+		if state.Source.State != sourcedomain.StateActive {
+			<p class="mb-4 text-sm text-muted-foreground">{ t(ctx, "sync.disabled") }</p>
+		}
+		if len(state.Page.Runs) == 0 {
+			<p class="mt-5 rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground">{ t(ctx, "sync.runs.empty") }</p>
+		} else {
+			<div class="bw-panel mt-5 overflow-hidden">
+				@table.Table() {
+					@table.Caption(table.CaptionProps{Class: "sr-only"}) {
+						{ t(ctx, "sync.runs.caption", state.Source.Name) }
+					}
+					@table.Header() {
+						@table.Row() {
+							@table.Head() {
+								{ t(ctx, "sync.run.started") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.run.trigger") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.run.state") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.run.duration") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.run.seen") }
+							}
+							@table.Head() {
+								{ t(ctx, "sync.run.reason") }
+							}
+						}
+					}
+					@table.Body() {
+						for _, run := range state.Page.Runs {
+							@table.Row() {
+								@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+									<a class="font-medium underline-offset-4 hover:underline" href={ templ.SafeURL(runPath(state.Organization, state.Source.ID, run.ID)) }>
+										<time datetime={ isoTime(run.StartedAt) }>{ sourceTime(run.StartedAt) }</time>
+									</a>
+								}
+								@table.Cell() {
+									{ t(ctx, "sync.trigger."+string(run.Trigger)) }
+								}
+								@table.Cell() {
+									@runStateBadge(run.State)
+								}
+								@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+									{ duration(ctx, run.Duration()) }
+								}
+								@table.Cell() {
+									{ t(ctx, "sync.count", run.Counters.Seen) }
+								}
+								@table.Cell() {
+									@runReason(run)
+								}
+							}
+						}
+					}
+				}
+			</div>
+		}
+		@syncPager(state.Paged, state.Path(), state.Path()+"?after="+state.Page.Next, state.Page.Next != "")
+	}
+}
+
+templ runStateBadge(state synchronization.RunState) {
+	switch state {
+		case synchronization.RunFailed:
+			@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
+				{ t(ctx, "sync.state."+string(state)) }
+			}
+		case synchronization.RunSucceeded:
+			@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+				{ t(ctx, "sync.state."+string(state)) }
+			}
+		default:
+			@badge.Badge(badge.Props{Variant: badge.VariantOutline}) {
+				{ t(ctx, "sync.state."+string(state)) }
+			}
+	}
+}
+
+// runReason writes the classified reason of a failed run, never a provider
+// message: the run holds none.
+templ runReason(run synchronization.RunRecord) {
+	if run.Reason == "" {
+		<span class="text-muted-foreground">{ t(ctx, "sync.reason.none") }</span>
+	} else {
+		{ t(ctx, "sync.reason."+string(run.Reason)) }
+	}
+}
+
+templ runPage(state runState) {
+	@layout(t(ctx, "sync.run.title")) {
+		@runMain(state)
+	}
+}
+
+templ runMain(state runState) {
+	<title>{ t(ctx, "sync.run.title") }</title>
+	@appshell.Shell(state.Shell) {
+		@backLink(runsPath(state.Organization, state.Source.ID), t(ctx, "sync.runs.all"))
+		@objectHeader(iconTile("bg-tint-slate-soft text-tint-slate-strong", "size-11 rounded-xl", 20, icon.RefreshCw), t(ctx, "sync.run.title"), runMeta(state))
+		if state.Run.State == synchronization.RunFailed {
+			@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Class: "mt-6"}) {
+				@alert.Description() {
+					{ t(ctx, "sync.run.failed", t(ctx, "sync.reason."+string(state.Run.Reason))) }
+				}
+			}
+		}
+		<dl class="bw-panel grid gap-x-6 gap-y-3 p-5 text-sm sm:grid-cols-[max-content_1fr]">
+			<dt class="text-muted-foreground">{ t(ctx, "sync.run.trigger") }</dt>
+			<dd>{ t(ctx, "sync.trigger."+string(state.Run.Trigger)) }</dd>
+			<dt class="text-muted-foreground">{ t(ctx, "sync.run.started") }</dt>
+			<dd><time datetime={ isoTime(state.Run.StartedAt) }>{ sourceTime(state.Run.StartedAt) }</time></dd>
+			<dt class="text-muted-foreground">{ t(ctx, "sync.run.ended") }</dt>
+			<dd>
+				if state.Run.EndedAt.IsZero() {
+					{ t(ctx, "sync.run.in_progress", sourceTime(state.Run.HeartbeatAt)) }
+				} else {
+					<time datetime={ isoTime(state.Run.EndedAt) }>{ sourceTime(state.Run.EndedAt) }</time>
+				}
+			</dd>
+			<dt class="text-muted-foreground">{ t(ctx, "sync.run.duration") }</dt>
+			<dd>{ duration(ctx, state.Run.Duration()) }</dd>
+			<dt class="text-muted-foreground">{ t(ctx, "sync.run.reason") }</dt>
+			<dd>
+				@runReason(state.Run)
+			</dd>
+		</dl>
+		<h2 class="mt-8 text-[15px] leading-[22px] font-semibold">{ t(ctx, "sync.run.counters") }</h2>
+		<dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+			@runCounter("sync.run.seen", state.Run.Counters.Seen)
+			@runCounter("sync.run.new", state.Run.Counters.New)
+			@runCounter("sync.run.changed", state.Run.Counters.Changed)
+			@runCounter("sync.run.unchanged", state.Run.Counters.Unchanged)
+			@runCounter("sync.run.newly_missed", state.Run.Counters.NewlyMissed)
+			@runCounter("sync.run.removed", state.Run.Counters.Removed)
+		</dl>
+	}
+}
+
+templ runCounter(labelKey string, value int64) {
+	<div class="bw-panel px-3.5 py-3">
+		<dt class="text-[13px] text-muted-foreground">{ t(ctx, labelKey) }</dt>
+		<dd class="mt-0.5 text-xl font-semibold">{ t(ctx, "sync.count", value) }</dd>
+	</div>
+}
+
+templ runMeta(state runState) {
+	@runStateBadge(state.Run.State)
+	<a href={ templ.SafeURL(sourcePath(state.Organization, state.Source.ID)) } class="underline-offset-4 hover:underline">{ state.Source.Name }</a>
+}

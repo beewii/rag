@@ -5,7 +5,10 @@
 // graceful shutdown of both listeners. Options.Build supplies the application
 // version exposed by the provisioning manifest. The composition root also
 // loads the persistent provisioning cursor key and feed UUID, and injects both
-// resource and change read services into the managed listener.
+// resource and change read services into the managed listener. Every command
+// that loads the configuration fails outside development without
+// RAG_SOURCE_URL, the source code offer serve passes to the HTTP adapter as
+// Options.SourceCodeURL.
 // provision ensure supplies the reserved urn:rag:cli:provision actor and one
 // generated request ID for all of its resource writes.
 // The worker always drains access emails and performs their maintenance. When
@@ -29,9 +32,40 @@
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.
+// A fourth loop synchronizes sources as rag_app, in both modes: it shares the
+// connectors and the credential keyring with serve, and deletes the index
+// content of removed sources through the tenant indexes.
+// A fifth loop indexes the catalog as rag_app, in both modes: it composes the
+// extraction step of the sources context with the native extractors and
+// indecis-ocr, the indecis-serve embedder, the index and the task store into
+// the pipeline of the indexing context, through a bridge that copies the
+// extracted text, since neither core imports the other. Without an embedding
+// endpoint it claims nothing until it stops. Beside it, the reconciliation
+// of the reindex context follows RAG_INDEX_PROFILE every minute.
+// index retire-profile drops the index of a profile no organization serves
+// or builds, through the owner connection, and refuses the target of
+// RAG_INDEX_PROFILE.
+// serve composes the sources use cases: the S3 and SMB connectors over the
+// network policy of RAG_SOURCE_ALLOWED_NETWORKS, the credential keyring when
+// a key is configured, and the source store, before any listener starts. It
+// composes the console of the Indexing screen from the task store alone, and
+// the search of the Search screen and the retrieval of the retrieval API on
+// one effective access service, one catalog store and one index adapter,
+// used for searches and passage reads only: a keyword search embeds no
+// query, and retrieval embeds its query through indecis-serve when
+// RAG_EMBEDDING_URL is set; opening a tenant index still runs the first-use
+// setup of amoxtli. The retrieval API verifies its tokens with the generic
+// OpenID Connect provider only, and bounds a request to 25 seconds, below
+// the write timeout. serve closes the embedding client and the index before
+// the application pool.
 // source-credentials rotate builds the credential keyring from the RAG_*
 // keys and re-encrypts every source credential under the current one through
 // the owner connection, one credential per transaction. It prints counts
 // only, never a key or a credential, and fails while any credential remains
 // under another key.
+// When RAG_PLUGINS_DIR is set, serve builds the plugin manager from the
+// configuration, like the pools, and starts it just before the servers run.
+// Its Shutdown is deferred after every pool and the index, so plugins stop
+// once requests have drained and before the pools and the index close. The
+// worker starts no plugin.
 package cli

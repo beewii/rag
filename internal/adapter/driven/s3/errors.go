@@ -25,6 +25,11 @@ type failureError struct {
 func (e *failureError) Error() string { return "s3 " + e.operation + ": " + string(e.class) }
 func (e *failureError) Unwrap() error { return e.cause }
 
+// Outcome is the class of the failure.
+func (e *failureError) Outcome() domain.TestOutcome { return e.class }
+
+var _ domain.Classified = (*failureError)(nil)
+
 func failure(operation string, err error) error {
 	result := &failureError{operation: operation, class: classify(err)}
 	switch {
@@ -82,4 +87,11 @@ func classify(err error) domain.TestOutcome {
 func notFound(err error) bool {
 	var apiErr smithy.APIError
 	return errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NotFound" || apiErr.ErrorCode() == "NoSuchKey")
+}
+
+// refusedToken reports a listing refused for its continuation token: S3
+// answers InvalidArgument to a token it did not issue for this listing.
+func refusedToken(err error) bool {
+	var apiErr smithy.APIError
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "InvalidArgument"
 }

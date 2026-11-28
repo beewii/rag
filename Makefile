@@ -1,6 +1,12 @@
 SHELL := /bin/bash
 
 GOCACHE ?= $(CURDIR)/.tmp/go-build
+# indecis-ocr is a private module, fetched over SSH with the key of the
+# developer or of CI (GIT_SSH_COMMAND), never through the public proxy.
+export GOPRIVATE := github.com/beewii/indecis-ocr
+export GIT_CONFIG_COUNT := 1
+export GIT_CONFIG_KEY_0 := url.ssh://git@github.com/beewii/indecis-ocr.insteadOf
+export GIT_CONFIG_VALUE_0 := https://github.com/beewii/indecis-ocr
 STATICCHECK_CACHE ?= $(CURDIR)/.tmp/staticcheck
 GO := env GOCACHE=$(GOCACHE) go
 BINARY := bin/rag
@@ -9,7 +15,13 @@ SHADCN_TEMPL := tools/shadcn-templ/bin/shadcn-templ
 MODD := tools/modd/bin/modd
 STATICCHECK := tools/staticcheck/bin/staticcheck
 GOVULNCHECK := tools/govulncheck/bin/govulncheck
-GO_TOOLS := $(TEMPL) $(SHADCN_TEMPL) $(MODD) $(STATICCHECK) $(GOVULNCHECK)
+BUF := tools/buf/bin/buf
+PROTOC_GEN_GO := tools/protoc-gen-go/bin/protoc-gen-go
+PROTOC_GEN_GO_GRPC := tools/protoc-gen-go-grpc/bin/protoc-gen-go-grpc
+GO_TOOLS := $(TEMPL) $(SHADCN_TEMPL) $(MODD) $(STATICCHECK) $(GOVULNCHECK) $(BUF) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC)
+# The plugin SDK is a nested module, outside ./... of the root module.
+SDK := pkg/pluginsdk
+PROTO_PATH := $(CURDIR)/$(dir $(PROTOC_GEN_GO)):$(CURDIR)/$(dir $(PROTOC_GEN_GO_GRPC)):$(PATH)
 VERSION ?= dev
 COMMIT ?= unknown
 BUILD_DATE ?= unknown
@@ -18,7 +30,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools dev up down roles run-with-env generate assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
+.PHONY: setup tools dev up down roles ocr-models run-with-env generate proto proto-check plugins assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
 
 setup: .env
 	$(GO) mod download
@@ -47,6 +59,18 @@ $(GOVULNCHECK): go.mod go.sum Makefile
 	mkdir -p $(dir $@)
 	env GOBIN=$(CURDIR)/$(dir $@) GOCACHE=$(GOCACHE) go install golang.org/x/vuln/cmd/govulncheck
 
+$(BUF): go.mod go.sum Makefile
+	mkdir -p $(dir $@)
+	env GOBIN=$(CURDIR)/$(dir $@) GOCACHE=$(GOCACHE) go install github.com/bufbuild/buf/cmd/buf
+
+$(PROTOC_GEN_GO): go.mod go.sum Makefile
+	mkdir -p $(dir $@)
+	env GOBIN=$(CURDIR)/$(dir $@) GOCACHE=$(GOCACHE) go install google.golang.org/protobuf/cmd/protoc-gen-go
+
+$(PROTOC_GEN_GO_GRPC): go.mod go.sum Makefile
+	mkdir -p $(dir $@)
+	env GOBIN=$(CURDIR)/$(dir $@) GOCACHE=$(GOCACHE) go install google.golang.org/grpc/cmd/protoc-gen-go-grpc
+
 .env:
 	cp .env.dist .env
 
@@ -60,6 +84,12 @@ dev: $(MODD)
 
 up:
 	$(MAKE) run-with-env CMD="docker compose up -d --wait"
+
+# OCR models of the pinned indecis-ocr release, for the local stack.
+OCR_MODELS_DIR ?= $(CURDIR)/.tmp/indecis-ocr-models
+
+ocr-models:
+	scripts/dev/ocr-models.sh "$(OCR_MODELS_DIR)"
 
 down:
 	$(MAKE) run-with-env CMD="docker compose down"
@@ -78,6 +108,22 @@ run-with-env: .env
 generate: $(TEMPL)
 	env GOCACHE=$(GOCACHE) $(TEMPL) generate
 
+proto: $(BUF) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC)
+	@cd $(SDK) && env PATH="$(PROTO_PATH)" $(CURDIR)/$(BUF) lint
+	@cd $(SDK) && env PATH="$(PROTO_PATH)" $(CURDIR)/$(BUF) generate
+
+# Generates into a temporary directory and compares, so a stale, missing,
+# extra or hand-edited *.pb.go file fails without rewriting the tree.
+proto-check: $(BUF) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC)
+	@set -euo pipefail; \
+	generated="$$(mktemp -d)"; \
+	trap 'rm -rf "$$generated"' EXIT; \
+	cd $(SDK); \
+	env PATH="$(PROTO_PATH)" $(CURDIR)/$(BUF) lint; \
+	env PATH="$(PROTO_PATH)" $(CURDIR)/$(BUF) generate -o "$$generated"; \
+	diff -r <(cd "$$generated" && find . -name '*.pb.go' | sort) <(find . -name '*.pb.go' | sort); \
+	while IFS= read -r file; do diff -u "$$generated/$$file" "$$file"; done < <(cd "$$generated" && find . -name '*.pb.go')
+
 assets:
 	env GOCACHE=$(GOCACHE) ./scripts/vendor-templui-assets.sh
 	npm run assets:vendor
@@ -85,18 +131,23 @@ assets:
 
 fmt:
 	$(GO) fmt ./...
+	cd $(SDK) && $(GO) fmt ./...
 
 vet:
 	$(GO) vet ./...
+	cd $(SDK) && $(GO) vet ./...
 
 lint: $(STATICCHECK)
 	env GOCACHE=$(GOCACHE) STATICCHECK_CACHE=$(STATICCHECK_CACHE) $(STATICCHECK) ./...
+	cd $(SDK) && env GOCACHE=$(GOCACHE) STATICCHECK_CACHE=$(STATICCHECK_CACHE) $(CURDIR)/$(STATICCHECK) ./...
 
 architecture:
 	env GOCACHE=$(GOCACHE) ./scripts/check-core-dependencies.sh
+	env GOCACHE=$(GOCACHE) ./scripts/check-pluginsdk.sh
 
 vuln: $(GOVULNCHECK)
 	env GOCACHE=$(GOCACHE) $(GOVULNCHECK) ./...
+	cd $(SDK) && env GOCACHE=$(GOCACHE) $(CURDIR)/$(GOVULNCHECK) ./...
 
 shadcn-templ-latest:
 	@update=$$($(GO) list -m -u -f '{{with .Update}}{{.Version}}{{end}}' github.com/axadrn/shadcn-templ/v2); \
@@ -104,6 +155,7 @@ shadcn-templ-latest:
 
 test:
 	$(GO) test ./...
+	cd $(SDK) && $(GO) test ./...
 
 # -count=1 because the result depends on servers the Go test cache cannot see,
 # -p 1 because the database packages use the same two clusters.
@@ -124,7 +176,7 @@ test-integration:
 	RAG_TEST_RESTRICTED_DATABASE_URL="postgres://rag:rag@localhost:$${restricted_port}/rag?sslmode=disable" \
 	RAG_TEST_S3_ENDPOINT="http://127.0.0.1:$${s3_port}" \
 	RAG_TEST_SMB_ADDRESS="127.0.0.1:$${smb_port}" \
-		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli ./internal/adapter/driven/s3 ./internal/adapter/driven/smb
+		$(GO) test -count=1 -p 1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/amoxtli ./internal/adapter/driven/s3 ./internal/adapter/driven/smb ./internal/adapter/driven/pluginhost ./internal/cli
 
 COVENANT_DIR ?= ../app-covenant
 
@@ -133,17 +185,38 @@ test-contract: assets generate
 
 build: assets generate
 	$(MAKE) build-server
+	$(MAKE) plugins
+
+PLUGINS := $(patsubst plugins/%/main.go,%,$(wildcard plugins/*/main.go))
+
+# Also removes built plugins whose source is gone, which serve would still run.
+plugins: $(addprefix plugin-,$(PLUGINS))
+	@for binary in bin/plugins/*; do \
+		[ -e "$$binary" ] || continue; \
+		case " $(PLUGINS) " in *" $${binary##*/} "*) ;; *) rm -f -- "$$binary" || exit 1;; esac; \
+	done
+
+# Plugins may render templ components, which generate writes.
+plugin-%: generate
+	mkdir -p bin/plugins && chmod 0755 bin/plugins
+	CGO_ENABLED=0 $(GO) build -trimpath -o bin/plugins/$* ./plugins/$*
+	chmod 0755 bin/plugins/$*
 
 build-server:
 	mkdir -p $(dir $(BINARY))
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/rag
 
+# The build fetches indecis-ocr over SSH: the agent of the caller by default,
+# or a key, DOCKER_SSH=default=$$HOME/.ssh/id_ed25519.
+DOCKER_SSH ?= default
 docker-build:
 	docker build \
+		--ssh $(DOCKER_SSH) \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT=$(COMMIT) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
 		-t rag:local .
 
-verify: assets generate fmt vet lint architecture vuln test test-integration
+verify: assets generate proto-check fmt vet lint architecture vuln test test-integration
 	$(MAKE) build-server
+	$(MAKE) plugins

@@ -68,6 +68,11 @@ func (s *TenancyStore) DeleteMembership(ctx context.Context, actor domain.Provis
 		if err := revokeTeamMemberships(ctx, tx, provisioningTeamActor(actor), tenantID, organizationID, memberID); err != nil {
 			return err
 		}
+		// A grant never outlives its subject: recreating the membership
+		// restores no access.
+		if _, err := removeCollectionGrants(ctx, tx, tenantID, organizationID, grantActor{uri: actor.URI, requestID: actor.RequestID}, `user_id = $3`, memberID); err != nil {
+			return err
+		}
 		if err := RecordResourceEvent(ctx, tx, ResourceEvent{TenantID: tenantID, ActorURI: actor.URI, RequestID: actor.RequestID, Action: "organization_membership.deleted", ResourceType: "organization_membership", SubjectID: organizationID + ":" + memberID}); err != nil {
 			return err
 		}

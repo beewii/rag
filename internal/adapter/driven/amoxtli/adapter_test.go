@@ -21,17 +21,31 @@ const (
 	otherOrganization = "11111111-2222-4333-8444-555555555555"
 )
 
+var testKey = indexKey{testTenant, 1}
+
 func TestSchemaName(t *testing.T) {
-	name, err := SchemaName(testTenant)
+	name, err := SchemaName(testTenant, testProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10"; name != want {
+	if want := "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10_p1"; name != want {
 		t.Fatalf("schema = %s, want %s", name, want)
 	}
+	largest := testProfile
+	largest.Storage = domain.MaxStorageNumber
+	if name, err := SchemaName(testTenant, largest); err != nil || len(name) > 63 {
+		t.Fatalf("schema of the largest storage number = %q (%d bytes), %v", name, len(name), err)
+	}
+	for _, storage := range []int{0, -1, domain.MaxStorageNumber + 1} {
+		profile := testProfile
+		profile.Storage = storage
+		if _, err := SchemaName(testTenant, profile); !errors.Is(err, domain.ErrInvalidProfile) {
+			t.Fatalf("storage %d: error = %v, want ErrInvalidProfile", storage, err)
+		}
+	}
 	for _, invalid := range []string{"", strings.ToUpper(testTenant), testTenant + "; DROP SCHEMA public", "public"} {
-		if _, err := SchemaName(invalid); !errors.Is(err, domain.ErrInvalidScope) {
-			t.Fatalf("SchemaName(%q) error = %v, want ErrInvalidScope", invalid, err)
+		if _, err := SchemaName(invalid, testProfile); !errors.Is(err, domain.ErrInvalidScope) {
+			t.Fatalf("SchemaName(%q, testProfile) error = %v, want ErrInvalidScope", invalid, err)
 		}
 	}
 }
@@ -157,7 +171,7 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	// Each publish ends an open in flight.
 	begin := func() chan struct{} {
 		opening := make(chan struct{})
-		adapter.opening[testTenant] = opening
+		adapter.opening[testKey] = opening
 		return opening
 	}
 
@@ -165,7 +179,7 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	unrelated := newIndex()
 	before := adapter.retirements[testTenant]
 	adapter.RetireTenant(otherOrganization)
-	if published, err := adapter.publish(testTenant, begin(), unrelated, before); err != nil || published != unrelated {
+	if published, err := adapter.publish(testKey, begin(), unrelated, before); err != nil || published != unrelated {
 		t.Fatalf("publish across the retirement of another tenant = %v, %v", published, err)
 	}
 	adapter.RetireTenant(testTenant)
@@ -176,7 +190,7 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	stale := newIndex()
 	before = adapter.retirements[testTenant]
 	adapter.RetireTenant(testTenant)
-	published, err := adapter.publish(testTenant, begin(), stale, before)
+	published, err := adapter.publish(testKey, begin(), stale, before)
 	if err != nil || published != nil {
 		t.Fatalf("publish across a retirement = %v, %v, want nothing published", published, err)
 	}
@@ -185,7 +199,7 @@ func TestRetirementInvalidatesAnIndexStillOpening(t *testing.T) {
 	}
 
 	fresh := newIndex()
-	published, err = adapter.publish(testTenant, begin(), fresh, adapter.retirements[testTenant])
+	published, err = adapter.publish(testKey, begin(), fresh, adapter.retirements[testTenant])
 	if err != nil || published != fresh {
 		t.Fatalf("publish = %v, %v, want the opened index", published, err)
 	}
@@ -206,7 +220,7 @@ func TestFirstUsersWaitForTheOpenInFlight(t *testing.T) {
 	wait := func(ctx context.Context) chan outcome {
 		done := make(chan outcome, 1)
 		go func() {
-			tenant, err := adapter.tenant(ctx, testTenant)
+			tenant, err := adapter.tenant(ctx, testKey, testProfile)
 			done <- outcome{tenant, err}
 		}()
 		return done
@@ -222,7 +236,7 @@ func TestFirstUsersWaitForTheOpenInFlight(t *testing.T) {
 	begin := func() chan struct{} {
 		opening := make(chan struct{})
 		adapter.mu.Lock()
-		adapter.opening[testTenant] = opening
+		adapter.opening[testKey] = opening
 		adapter.mu.Unlock()
 		return opening
 	}
@@ -243,7 +257,7 @@ func TestFirstUsersWaitForTheOpenInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	opened := &tenantIndex{pool: pool}
-	if _, err := adapter.publish(testTenant, opening, opened, adapter.retirements[testTenant]); err != nil {
+	if _, err := adapter.publish(testKey, opening, opened, adapter.retirements[testTenant]); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-patient; got.err != nil || got.tenant != opened {
@@ -257,7 +271,7 @@ func TestFirstUsersWaitForTheOpenInFlight(t *testing.T) {
 	retrying := wait(ctx)
 	stillWaiting(retrying)
 	adapter.mu.Lock()
-	adapter.endOpening(testTenant, opening)
+	adapter.endOpening(testKey, opening)
 	adapter.mu.Unlock()
 	if got := <-retrying; got.err == nil || errors.Is(got.err, context.Canceled) {
 		t.Fatalf("a first user after a failed open = %v, want its own open error", got.err)
@@ -275,6 +289,11 @@ func TestTenantPoolIsSmallWhateverTheApplicationPool(t *testing.T) {
 	config := tenantPoolConfig(base, "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10")
 	if config.MaxConns != tenantPoolMaxConns || config.MinConns != 0 || config.MinIdleConns != 0 || config.MaxConnIdleTime != tenantPoolIdleTime {
 		t.Fatalf("tenant pool: max=%d min=%d min idle=%d idle time=%s", config.MaxConns, config.MinConns, config.MinIdleConns, config.MaxConnIdleTime)
+	}
+	// The vector ranking never goes through the HNSW index, which filters
+	// after its scan.
+	if config.ConnConfig.RuntimeParams["enable_indexscan"] != "off" {
+		t.Fatalf("tenant pool runtime parameters = %v", config.ConnConfig.RuntimeParams)
 	}
 	if got, want := config.ConnConfig.RuntimeParams["search_path"], "idx_0b9f6d1e5a524d0a9d3e6f1f0a3c2b10,public"; got != want {
 		t.Fatalf("search_path = %q, want %q", got, want)
@@ -294,26 +313,26 @@ func TestInvalidInputIsRefusedBeforeAnyConnection(t *testing.T) {
 	const secret = "confidential passage text"
 	document := domain.Document{ID: "doc-1", Passages: []domain.Passage{{ID: "p1", Text: secret}}}
 
-	if err := adapter.Replace(ctx, domain.Scope{}, document); !errors.Is(err, domain.ErrInvalidScope) {
+	if err := adapter.Replace(ctx, domain.Scope{}, testProfile, vectored(document)); !errors.Is(err, domain.ErrInvalidScope) {
 		t.Fatalf("replace without scope: %v", err)
 	}
-	if err := adapter.Delete(ctx, domain.Scope{}, "doc-1"); !errors.Is(err, domain.ErrInvalidScope) {
+	if err := adapter.Delete(ctx, domain.Scope{}, testProfile, "doc-1"); !errors.Is(err, domain.ErrInvalidScope) {
 		t.Fatalf("delete without scope: %v", err)
 	}
-	if _, err := adapter.Search(ctx, domain.Scope{}, "aurora", 10); !errors.Is(err, domain.ErrInvalidScope) {
+	if _, err := adapter.Search(ctx, domain.Scope{}, testProfile, "aurora", 10, []string{"doc"}); !errors.Is(err, domain.ErrInvalidScope) {
 		t.Fatalf("search without scope: %v", err)
 	}
 	invalid := domain.Document{ID: "doc-1", Passages: []domain.Passage{{ID: "p1", Text: secret}, {ID: "p1", Text: secret}}}
-	if err := adapter.Replace(ctx, scope, invalid); !errors.Is(err, domain.ErrInvalidDocument) || strings.Contains(err.Error(), secret) {
+	if err := adapter.Replace(ctx, scope, testProfile, vectored(invalid)); !errors.Is(err, domain.ErrInvalidDocument) || strings.Contains(err.Error(), secret) {
 		t.Fatalf("replace an invalid document: %v", err)
 	}
-	if err := adapter.Delete(ctx, scope, "a/b"); !errors.Is(err, domain.ErrInvalidDocument) {
+	if err := adapter.Delete(ctx, scope, testProfile, "a/b"); !errors.Is(err, domain.ErrInvalidDocument) {
 		t.Fatalf("delete an invalid identifier: %v", err)
 	}
-	if _, err := adapter.Search(ctx, scope, " ", 10); !errors.Is(err, domain.ErrInvalidSearch) {
+	if _, err := adapter.Search(ctx, scope, testProfile, " ", 10, []string{"doc"}); !errors.Is(err, domain.ErrInvalidSearch) {
 		t.Fatalf("search a blank query: %v", err)
 	}
-	if _, err := adapter.Search(ctx, scope, "aurora", 0); !errors.Is(err, domain.ErrInvalidSearch) {
+	if _, err := adapter.Search(ctx, scope, testProfile, "aurora", 0, []string{"doc"}); !errors.Is(err, domain.ErrInvalidSearch) {
 		t.Fatalf("search without limit: %v", err)
 	}
 }
@@ -326,7 +345,7 @@ func TestClosedAdapterRefusesOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.Search(context.Background(), scope, "aurora", 10); !errors.Is(err, errClosed) {
+	if _, err := adapter.Search(context.Background(), scope, testProfile, "aurora", 10, []string{"doc"}); !errors.Is(err, errClosed) {
 		t.Fatalf("search on a closed adapter: %v", err)
 	}
 }

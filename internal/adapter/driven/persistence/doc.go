@@ -182,4 +182,167 @@
 // owner. SourceCredentialRotation runs on the owner connection, tenant by
 // tenant, and re-encrypts one credential per transaction, skipping rows a
 // concurrent write holds. Rollback refuses while a credential exists.
+// Migration 000025 adds catalog_entries, the document catalog of sources under
+// forced row-level security, read and written by rag_app only: one row per
+// source and provider identifier, compared and ordered bytewise, holding
+// metadata only. It has a foreign key on the organization without cascade and
+// none on the source: CatalogStore locks the source row FOR KEY SHARE in every
+// write and refuses an absent source, and every read checks the source in the
+// repeatable-read snapshot it reads the entries from, so the entries a
+// removed source leaves wait for its cleanup. SourceStore locks
+// its rows FOR NO KEY UPDATE, so a source edit never waits for a catalog
+// write while a removal does. A page is one upsert that keeps entry UUIDs,
+// records the run and clears the missed marker, and records no audit fact.
+// The guard of sources freezes the catalog of a deleted owner, and
+// purge_product_resources deletes the entries of a purged tenant or
+// organization before its sources. Rollback refuses while an entry exists,
+// then restores the 000023 hook.
+// Migration 000026 adds source_schedules, one row per source without
+// row-level security, holding identifiers, the due time, a pending manual
+// trigger, the failure count and a lease, and source_runs under forced
+// row-level security, which keep their cursor while running only. Existing
+// sources are due at once. SourceStore.Create schedules a source, and
+// SourceStore.Delete deletes its runs and turns its schedule into a cleanup,
+// taking the lease back. SynchronizationStore claims a due source with FOR
+// UPDATE SKIP LOCKED, counting the unexpired leases of its tenant again under
+// an advisory lock on that tenant; every other write runs under the tenant
+// context and the lifecycle barrier, locks the schedule row, and refuses a
+// lease that expired or changed hands. A page, the cursor after it and the
+// run counters commit in one transaction, the last page ending the run with
+// them; a failure ending a run rechecks the source and its owner, and ends
+// it cancelled when either is no longer active. The order of locks is the
+// barrier, the source row, the schedule row, then runs and entries. The purge
+// hook deletes runs and schedules first. Rollback discards run history and
+// refuses while a cleanup is pending.
+// Migration 000027 adds source_runs.discovered. The last page of a run sets
+// it instead of ending the run; the sweep then removes, one fenced
+// transaction per batch, only the entries missed earlier and still unseen by
+// the run, after the worker deleted their index content, and Complete marks
+// the unseen ones missed and ends the run in one transaction. Rollback drops
+// the column: a run in progress resumed afterwards walks its source again.
+// Migration 000028 adds the content revision and the extraction outcome of
+// catalog entries, never extracted text. A page that synchronization sees
+// change advances the revision and resets the outcome to pending in its own
+// transaction; CatalogStore.RecordExtraction writes an outcome under the
+// write barrier and the source lock, for the current revision only.
+// Rollback drops the outcomes, which extraction obtains again.
+// Migration 000029 adds index_profiles, the global registry of indexing
+// profiles, which rag_app reads and only migrations write: an identifier, a
+// storage number and a dimension, the code holding the rest of each
+// definition, and registers bekko-a25m-384-v1 under storage 1. Each tenant
+// then has one index schema per profile not retired, named by
+// index_schema_name(tenant, storage): idx_, the 32 digits of the tenant and
+// _p and the storage number. The tenant trigger creates the schema of every
+// such profile, and registering a profile creates its schema for every
+// tenant, both with the grants of 000021. The profile-less schema of 000021
+// is dropped when its chunk, link and metadata tables are absent or empty
+// and it holds no table amoxtli does not create; the migration aborts
+// otherwise. purge_index_resources covers every profile
+// schema of its tenant, through purge_index_organization, which keeps the
+// checks of 000022. Rollback refuses while a profile schema holds a table,
+// then restores the 000021 and 000022 functions and the empty profile-less
+// schemas. ListIndexProfiles reads the registry. See
+// docs/implementation/05-indexing.md#index-storage-per-profile.
+// Migration 000030 adds indexing_tasks, one task per catalog entry and
+// profile: identifiers, revision, state, classified reason, attempts, due
+// time and lease, never text. Like source_schedules it has no row-level
+// security and belongs to rag_app; its foreign key on the entry has no
+// cascade, so every path that deletes an entry deletes its tasks first, and
+// purge_product_resources deletes the tasks of its owner. Each committed
+// catalog page queues the tasks of its entries under every profile not
+// retired, a newer revision making a task pending again, and keeps the
+// content state indexing recorded for an entry whose content did not change.
+// IndexingStore claims a due task as SynchronizationStore claims a source,
+// under the tenant cap, and every later write locks the entry, then the task,
+// and checks its lease and revision. Removable, Remove, Forget and the removal
+// of a source delete the tasks before the index content. Rollback discards
+// the tasks.
+// Migration 000031 adds organization_index_profiles, the profile each
+// organization serves and the one being built for it, and index_target, the
+// target the indexing worker records; identifiers only, without row-level
+// security. Every organization that has a source serves the first profile,
+// and a first catalog page gives a new one the target. A page locks the
+// state of its organization FOR SHARE before its entries and queues the
+// served and the built profiles only; the content state follows the served
+// one. ReindexStore starts, cancels and switches builds under the state row
+// lock, in the order source, state, entries, tasks; the switch waits for
+// every build task of an enabled source to be final, a source outage being
+// queued again, and records the content state from the new profile.
+// RetireIndexProfile, run as the migration owner, locks the state table and
+// refuses a profile in use. Rollback is refused while another profile than
+// the first is served or built. For the Indexing screen, Failures reads the
+// failed tasks of the served and the built profile with the name and the
+// path of their entries, under the tenant, paged by path, and Retry makes
+// pending again those tasks only, under the state lock.
+// Migration 000032 adds collections, local to RAG like sources: a name unique
+// within its organization without case, a description, and a composite key
+// that later document links and grants reference. The table runs under
+// forced row-level security, its foreign key on the organization has no
+// cascade, and a trigger freezes the collections of an owner pending
+// deletion; purge_product_resources deletes them first. CollectionStore
+// writes under the lifecycle barrier and records one identifier-only fact per
+// creation, edit and removal, an identical edit recording none. Rollback is
+// refused while a collection exists, and restores the 000031 hook. See
+// docs/implementation/06-collections-and-access.md.
+// Migration 000033 adds collection_documents, the links between catalog
+// entries and collections, keyed by tenant, organization, collection and
+// entry, with composite foreign keys on both sides that prove both belong to
+// the same organization, and no cascade. CollectionStore links a selection
+// all or none after locking the collection, then the sources and the entries
+// of the selection in identifier order, so a removal of any of them waits
+// for the links or refuses them. Every removal of a collection, a source, or
+// catalog entries locks them, then removes their links through
+// removeCollectionLinks in the same transaction, before the purge hook does
+// for a purged owner. A link change records one fact for the member who asked
+// for it; links that leave with the entries synchronization removes record
+// none, as the entries do, since the data plane role may name only a member
+// as an actor. Rollback is refused while a link exists, and restores the
+// 000032 hook.
+// Migration 000034 adds collection_grants: one row gives a collection to a
+// member, by the composite key of its organization membership, or to a team,
+// exactly one of the two, with composite foreign keys that prove both belong
+// to the organization of the collection, and no cascade. rag_provisioner may
+// read and delete them, since removing a membership or a team in the same
+// transaction removes its grants, with one fact each for the actor of the
+// removal; removing a collection does too, and the purge hook removes them
+// first, for a member purge as well. Grant facts carry the member or team in
+// their key, so a member purge erases them. CollectionStore reads effective
+// access in one read-only statement whose every join names the tenant and
+// the organization, over active tenants, organizations, accounts,
+// memberships, teams and team memberships. Rollback is refused while a grant
+// exists, and restores the 000033 hook. Migration 000035 queues the task
+// of every indexed document again, so that it is written with its entry key;
+// its rollback changes nothing.
+// SearchStore reads the catalog for the search context in read-only tenant
+// transactions: the readable set of the member is a bound uuid[] parameter of
+// its WHERE clause, beside the filters, before the ordering by path and the
+// limit, and the collection labels of a result are restricted to readable
+// collections. Paths are stored COLLATE "C" and folded under the default
+// collation of the database, which must be Unicode-aware, as the UTF-8
+// clusters of the local stack and CI are, for a non-ASCII path to match
+// without case. It relies on the primary and unique keys of catalog entries:
+// an index the planner may prefer on freshly written rows, before their
+// statistics, would turn a search over the readable set into a scan per
+// entry.
+//
+// RetrievalStore names, for the retrieval service, the collection of a
+// retrieval and the documents of its passages with their sources, in one
+// read-only tenant transaction whose every join names the tenant and the
+// organization; a document no longer in the collection is not named.
+//
+// UserStore.ResolveAPIMember resolves the member of a retrieval API token in
+// one transaction: the identity rules of ResolvePrincipal without the
+// platform role, then resolve_active_principal_account outside a tenant
+// context, then the membership of an active organization under the tenant
+// context; a refusal at any step rolls the whole transaction back. Concurrent
+// first requests of one member converge: the principal and the identity are
+// inserted with ON CONFLICT DO NOTHING and read back, and only an identity
+// linked to another principal refuses.
+//
+// Migration 000036 adds plugin_configs and plugin_secrets under forced RLS,
+// granted to the application role only, cascading from tenants and frozen
+// while the tenant is pending deletion; its rollback refuses while rows
+// remain. PluginSettingsStore seals secrets with AES-256-GCM, the nonce
+// prefixed, and the additional data tenant|plugin|key; it records no audit
+// fact, since plugin settings are not tenancy facts.
 package persistence

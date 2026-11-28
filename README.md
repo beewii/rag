@@ -5,18 +5,24 @@ Organizations connect external document sources, keep a document catalog in
 sync, index content, and group documents into collections that carry access.
 People find documents with a catalog and keyword search. Chat performs
 retrieval-augmented generation: when a prompt is linked to a collection, it
-asks RAG, through its API or MCP server and with the member's delegated
-token, for the passages that member may read. Embeddings come from the Xolo
-model gateway, and Console provisions tenants, members, and teams. Source
-files stay where they are: RAG keeps only metadata and derived indexes. See
+asks RAG, through its retrieval API and with the member's delegated token,
+for the passages that member may read. An MCP server exposes the same
+capabilities. Embeddings come from indecis-serve, and Console provisions
+tenants, members, and teams. Source files stay where they are: RAG keeps
+only metadata and derived indexes. See
 [Product vision](docs/product-vision.md) for the goal, invariants, and MVP
 boundaries.
 
 The current code is the foundation those capabilities build on: a Cobra CLI,
 PostgreSQL row-level security, tenant and organization provisioning, direct
 OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS, HTTP
-safety middleware, and one explicit CI pipeline. No document capability is
-implemented yet.
+safety middleware, and one explicit CI pipeline. On top of it, the code
+implements S3 and SMB sources with their synchronized catalog, transient
+extraction with OCR, indexing through versioned profiles, collections with
+member and team grants, catalog and keyword search with snippets, the hybrid
+retrieval service and its REST API. The MCP server and the Chat integration
+are decided in the [epic 8 review](docs/implementation/08-exposure.md) and
+not built yet.
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and
@@ -39,7 +45,8 @@ make setup
 make dev
 ```
 
-`make dev` recreates generated assets, starts PostgreSQL and Mailpit, ensures
+`make dev` recreates generated assets, starts PostgreSQL, Mailpit, the
+development S3 and SMB servers and indecis-serve, ensures
 the four development database roles, applies migrations, and starts the HTTP
 server, Tailwind watcher, and access-email worker. It deliberately provisions
 no tenant: the first standalone journey uses the platform console. Set
@@ -61,11 +68,56 @@ browsers and operating systems.
 | Shared application and OIDC callbacks | <http://localhost:8080> |
 | Mailpit | <http://localhost:8025> |
 
+The Sources screens can connect the two development servers, which start with
+sample files. RAG dials them on loopback, which `.env.dist` lists in
+`RAG_SOURCE_ALLOWED_NETWORKS`, and a credential needs a key: set
+`RAG_SOURCE_CREDENTIAL_KEY` in `.env` to the output of
+`printf 'dev:%s\n' "$(openssl rand -base64 32)"`. The values below are
+development-only.
+
+| Source | Location | Credential |
+|---|---|---|
+| S3-compatible (versitygw) | endpoint `http://127.0.0.1:7070`, bucket `documents` | `rag-dev-access` / `rag-dev-secret` |
+| SMB file share (Samba) | server `127.0.0.1`, port `1445`, share `documents` | `rag-dev` / `rag-dev-password` |
+
+Both start with fictional sample documents, from `scripts/samples/s3` and
+`scripts/samples/smb`: HR files, interviews, minutes, invoices, procedures and
+care protocols, as text, Markdown, CSV, DOCX, ODT, PDF (with a text layer, or
+scanned without one), PNG, JPEG, and a few unsupported formats (DOC, XLSX).
+Several hold personal data, some of special categories (health, union
+membership, political opinions), to exercise extraction and its privacy
+rules; every person, company and identifier in them is invented, emails use
+`example.com` and `example.org`, and phone numbers the ranges reserved for
+fiction. `scripts/samples/generate.py` rebuilds them with LibreOffice, poppler
+and ImageMagick. Their files live in the `s3_data` and `smb_data` volumes:
+each version of the samples is copied once, without replacing a file already
+there, and `docker compose down -v` resets them.
+
 For GitHub development, register exactly
 `http://localhost:8080/oauth/github/callback`. Google uses
 `/oidc/google/callback`; generic OIDC uses `/oidc/callback`. Direct GitHub and
 Google providers are rejected in production. See
 [Authentication](docs/authentication.md).
+
+The indexing worker embeds through the indecis-serve of the stack, at
+`http://127.0.0.1:8089` with the development key `rag-dev-embedding-key`, as
+`.env.dist` sets `RAG_EMBEDDING_URL` and `RAG_EMBEDDING_API_KEY`; without
+them indexing is off and the Indexing screen only shows queued work. Its
+image is built at the first `make dev` from indecis `v0.10.0` and the
+`bekko-embedding-v1-a25m` model at a pinned Hugging Face revision, each
+checked against its SHA-256 (`scripts/indecis`): the build downloads about
+500 MB once.
+
+OCR needs the models of the indecis-ocr release, which RAG does not ship:
+`make ocr-models` downloads them with `gh`, from an account that reads
+`beewii/indecis-ocr`, checks them against the release `SHA256SUMS`, unpacks
+them into `.tmp/indecis-ocr-models`, and sets `RAG_OCR_MODELS` in `.env`
+when it is empty. Without them, a scanned page or an image fails with
+`ocr_unavailable`.
+
+`make dev` reads `.env` again each time it restarts the server and the
+worker, so a change of `.env` applies at once; a variable removed from it
+keeps its earlier value until `make dev` is restarted.
 
 `make setup` and `make dev` create `.env` from `.env.dist` only when it is
 missing. The Go process never reads `.env`; outside Make, inject `RAG_*`
@@ -89,6 +141,7 @@ go run ./cmd/rag provision ensure \
   --organization-slug main --organization-name "Main organization"
 
 go run ./cmd/rag source-credentials rotate
+go run ./cmd/rag index retire-profile <profile>
 go run ./cmd/rag version
 ```
 
@@ -107,6 +160,10 @@ make up
 make roles
 make down
 make generate
+make proto
+make proto-check
+make plugins
+make plugin-example
 make assets
 make fmt
 make vet
@@ -120,6 +177,33 @@ make docker-build
 make verify
 ```
 
+`make proto` regenerates the plugin SDK gRPC code in `pkg/pluginsdk/pluginv1`
+with buf and the pinned protoc plugins; no system `protoc` is needed.
+`make proto-check`, part of `make verify`, fails when the committed code is
+stale. The SDK is a nested module, so `fmt`, `vet`, `lint`, `vuln` and `test`
+run in it too, and `make architecture` also runs `scripts/check-pluginsdk.sh`:
+the SDK depends on no root package, shares the root Go version and plugin
+stack, carries the Apache-2.0 SPDX header on every hand-written source, its
+proto declares no option such as `go_package`, and its generated code names
+no module path.
+
+`make plugins` builds every bundled plugin under `plugins/` into
+`bin/plugins/`; `make build` and `make verify` run it, and `make dev` rebuilds
+the plugins and restarts `serve` after any Go, module or `pkg/pluginsdk/`
+change, since bundled plugins may import `internal/`. `make plugins` also
+removes every other file from `bin/plugins`, which holds bundled plugins only.
+`.env.dist` points `RAG_PLUGINS_DIR` at `bin/plugins`; an existing `.env`
+needs `RAG_PLUGINS_DIR=./bin/plugins` added by hand. A Dependabot update of
+the protobuf generators needs `make proto` committed on its branch. The image
+builds the same plugins into `/plugins`, owned by root and read-only
+(`0555`), and sets `RAG_PLUGINS_DIR=/plugins`: the `nonroot` user runs them
+but cannot change them. Set `RAG_PLUGINS_DIR` to an empty value to disable
+them. Only `serve` starts plugins; the worker starts none. The tenant console
+lists the loaded plugins at `/admin/plugins`, and a plugin with pages opens at
+`/plugins/<name>/` for the tenant owner; the bundled `example` shows a greeting
+setting and a write-only token, which needs `RAG_PLUGINS_SECRET_KEY`. See
+[Plugins](docs/plugins.md).
+
 `make test-integration` owns four isolated Compose services with tmpfs data
 directories and fixed test-only credentials, and always removes them. In
 `postgres-test`, `rag` is the bootstrap superuser, which the main suite
@@ -130,13 +214,15 @@ provisioning of tenant index schemas. `s3-test` is a versitygw S3-compatible
 server on loopback, with versioning, which the S3 connector tests reach
 through `RAG_TEST_S3_ENDPOINT`. `smb-test` is a Samba server on loopback,
 configured by `scripts/smb/`, which the SMB connector tests reach through
-`RAG_TEST_SMB_ADDRESS`.
+`RAG_TEST_SMB_ADDRESS`. The same target runs the plugin manager tests against
+real plugin processes, and a `serve` end-to-end test that reads the
+environment of its plugin from `/proc` (Linux only).
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.
 
 CI keeps one cache per job for the Go modules, `.tmp/go-build` and
-`.tmp/staticcheck`, keyed on the Go version and `go.sum`, and the BuildKit
+`.tmp/staticcheck`, keyed on the Go version and both `go.sum` files, and the BuildKit
 layers of the image in the GitHub Actions cache. Tests that depend on something
 outside the Go test cache, such as a database, must pass `-count=1` to keep
 running against a restored cache.
@@ -149,22 +235,33 @@ internal/core/auth/                           tenant accounts, provider flows, h
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
-internal/core/indexing/                       search index port, scoped by tenant and organization
-internal/core/sources/                        organization sources and the connector contract
+internal/core/indexing/                       search index port, scoped by tenant and organization, and hybrid retrieval
+internal/core/sources/                        organization sources, their document catalog, its synchronization and extraction, and the connector contract
+internal/core/collections/                    organization collections, their documents and grants, and effective access
+internal/core/search/                         catalog search within effective access
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
-internal/adapter/driven/amoxtli/              full-text index on amoxtli, one schema and pool per tenant
+internal/adapter/driven/amoxtli/              passage index on amoxtli, one schema and pool per tenant and profile
 internal/adapter/driven/netguard/             network policy and guarded dialer of source connectors
 internal/adapter/driven/s3/                   S3-compatible object storage connector
 internal/adapter/driven/smb/                  SMB file share connector
+internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT extractors, in pure Go
+internal/adapter/driven/indecisocr/           PDF and image extraction with indecis-ocr and pdftoppm
+internal/adapter/driven/indecisserve/         embeddings through the OpenAI-compatible API of indecis-serve
+internal/adapter/driven/collectionaccess/     the indexing access port, served by the collections access service
+internal/adapter/driven/pluginhost/           plugin processes started by serve
+internal/architecture/                        tests of cross-package rules, such as the read path guard
 internal/adapter/driving/http/                public host routing and server-rendered pages
+internal/adapter/driving/retrievalapi/        retrieval REST API under /api/v1 on tenant hosts
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              RAG_* configuration
 internal/i18n/                                embedded message catalogs and language negotiation
-assets/                                       embedded CSS and HTMX
+pkg/pluginsdk/                                plugin SDK, a nested Apache-2.0 module
+plugins/                                      bundled plugins, AGPL package main
+assets/                                       embedded CSS, fonts, HTMX, and the shadcn-templ bundle
 docs/                                         extension and operational guidance
 ```
 
@@ -183,8 +280,143 @@ contract each provider adapter implements, as
 [the epic 2 review](docs/implementation/02-sources-and-connectors.md) decided;
 `internal/adapter/driven/netguard` is the dialer every connector uses, and
 `internal/adapter/driven/s3` and `internal/adapter/driven/smb` are the
-connectors of the first batch. The screens land with the following issues,
-so sources have no command-line wiring yet either.
+connectors of the first batch. `serve` composes them with the source store
+and the credential keyring, and the HTTP adapter serves the Sources screens,
+with the Catalog and Sync runs screens of each source. The Catalog screen
+shows the extraction outcome of each document, its reason and its OCR flag.
+The Indexing screen of an organization, under the same permission, shows
+the totals of its served profile, the progress of a profile being built
+and the failed documents with their reason, refreshed in place while work
+runs, and offers, after a confirmation, to retry the failed documents or
+to reindex the organization under its served profile.
+The document catalog and its synchronization by the worker follow
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md).
+`internal/core/sources/catalog` holds the catalog entry and its content
+states, and the persistence adapter stores it.
+`internal/core/sources/synchronization` is the worker loop that keeps it up to
+date: it claims a due source under a lease, walks its discovery page by page,
+commits each page with its cursor, and cleans up the catalog and the index
+content of removed sources. It decides the content state of each entry from
+the change indicators of its connector, and applies the removal rule: an
+entry leaves the catalog, with its index content, after two complete
+discoveries omit it.
+`internal/core/sources/extraction` is the extraction step that
+[the epic 4 review](docs/implementation/04-extraction.md) settles: it streams
+a document from its connector, in memory and within bounds, routes it to the
+extractor of its format, records the outcome on the catalog entry, and
+returns the text without storing it. `internal/adapter/driven/extractors`
+extracts plain text, Markdown, CSV, DOCX and ODT, and
+`internal/adapter/driven/indecisocr` PDF files, from their text layer or by
+OCR, and PNG and JPEG images; the indexing pipeline calls it.
+Indexing follows [the epic 5 review](docs/implementation/05-indexing.md).
+The embedding port of `internal/core/indexing` turns texts into the vectors
+of a model of an exact dimension, and `internal/adapter/driven/indecisserve`
+implements it over the OpenAI-compatible API of indecis-serve, with
+batching, a shared concurrency bound, and retries of the failures that can
+clear on their own. `internal/core/indexing/pipeline` is the indexing loop
+of the worker: it claims a task under a lease, extracts the revision of its
+entry, chunks the text by headings within the bounds of the profile, embeds
+each distinct passage once, writes the passages fenced by the task, and
+records the task indexed or failed, with the content state of the entry.
+Each committed catalog page queues, in its transaction, a task per entry
+and profile at the current revision, and a removal deletes the tasks before
+the index content. Without `RAG_EMBEDDING_URL` the loop claims nothing and
+the tasks wait. `internal/core/indexing/reindex` follows
+`RAG_INDEX_PROFILE` for every organization, independently of any source
+change: the worker reconciles each minute, builds the target beside the
+served profile while content changes go to both, switches an organization
+in one transaction once its build is final, and cancels a build when the
+served profile is named again. Its search reads the served profile only.
+`rag index retire-profile` drops the index of a profile no organization
+serves or builds. Indexing profiles
+are defined in `internal/core/indexing/domain` and registered by migration
+`000029`: every index operation names its profile, and passages carry their
+vectors, refused when their dimension is not the profile's. The worker
+checks `RAG_INDEX_PROFILE` and the registered profiles against the
+definitions of the binary at startup, and deletes the index content of a
+removed document under every profile in use.
+Collections and their access follow
+[the epic 6 review](docs/implementation/06-collections-and-access.md): a
+collection holds catalog entries by explicit link, a grant gives it for
+reading to a member or a team of its organization, and one effective access
+service, read on every request, filters every search before ranking.
+`internal/core/collections` holds the collections, their document links,
+their grants and the effective access service, and the HTTP adapter serves
+the Collections, Collection documents and Collection access screens.
+`reindex.Searcher` is the one read path into the index: it reads the
+documents a member may read through the indexing access port, which
+`internal/adapter/driven/collectionaccess` wires to that service, and
+searches only among them. `internal/architecture` fails the build of any
+other caller of effective access, of the index search or of retrieval.
+
+Retrieval follows [the epic 8 review](docs/implementation/08-exposure.md):
+`internal/core/indexing/retrieval` returns, for a member, a query and one
+collection, the best passages of that collection the member may read, each
+with its text, fused score, document, source and collection.
+`reindex.Searcher.RetrievePassages` validates the query (1 to 2000 code
+points, no word bound), reads the readable documents of the collection on
+every call, embeds the query with the model of the served profile through
+indecis-serve, and runs `HybridSearch` of the amoxtli adapter: the
+full-text and the vector rankings, both filtered by the readable documents
+before their fusion by reciprocal rank and the limit of 6 passages, 8 at
+most. `persistence.RetrievalStore` names the documents, sources and
+collection. A collection the member may not read is not found, and one with
+no readable document returns nothing without calling indecis-serve or the
+index. The retrieval API calls it, and the MCP server (#53) will.
+
+The retrieval API, `internal/adapter/driving/retrievalapi`, serves it to a
+client acting for a member, under `/api/v1` on tenant hosts only: the base
+origin answers 404.
+
+| Route | Answer |
+|---|---|
+| `GET /api/v1/organizations/{organization_id}/collections` | `{"collections": [{"id", "name"}]}`, the collections the member may read, by name |
+| `POST /api/v1/organizations/{organization_id}/retrieve` | for `{"query", "collection_id", "limit"}`, `{"passages": [{"text", "score", "document": {"id", "name", "path"}, "source": {"id", "name"}, "collection": {"id", "name"}}]}`, best first; no match is `{"passages": []}` |
+
+A request carries the member's delegated access token as `Authorization:
+Bearer`. Only the generic OpenID Connect provider verifies it: a signed JWT of
+`RAG_AUTH_OIDC_ISSUER_URL`, not expired, with a subject and an audience that
+contains `RAG_API_AUDIENCE`; without that provider every request is
+`unauthorized`. The member is resolved on every request with the identity
+rules of the sign-in callback, attaching a provisioned account on the first
+request, but never touches the platform role, records no sign-in, creates no
+session, and writes nothing when it refuses. Requests count against
+`RAG_API_RATE_LIMIT_PER_MEMBER` per `RAG_API_RATE_LIMIT_WINDOW` in each
+process, before the member is resolved. Errors are
+`application/problem+json` with `status`, `title` and a `code`:
+`unauthorized` (401), `forbidden` (403), `collection_not_found` (404),
+`invalid_query` (400), `too_many_documents` (422), `rate_limited` (429),
+`unavailable` (503) and `internal` (500), plus `not_found` and
+`method_not_allowed` for what the API does not serve. Every response carries
+`Cache-Control: no-store`, and no error or log line carries a query, a
+passage, a name, a path or a token. `serve` embeds queries through
+indecis-serve when `RAG_EMBEDDING_URL` is set; otherwise retrieval answers
+`unavailable`. `internal/adapter/driving/retrievalapi/testdata/contract.json`
+fixes the JSON shapes, and `go test ./internal/adapter/driving/retrievalapi
+-run Contract` checks them.
+Search in RAG follows [the epic 7 review](docs/implementation/07-search.md):
+every member searches the catalog metadata and the passage text of the
+collections they may read, filters combine in the
+database with the readable set, keywords are plain terms matched without
+case or accents, under the language amoxtli detects unioned with `simple`,
+and snippets are cut at query time from the passage text the index keeps.
+`internal/core/search` holds the catalog search: it reads the readable
+entries and collections of the member on every request through its access
+port, the entries alone deciding the results, which
+`internal/adapter/driven/collectionaccess` serves from the effective access
+service, and `persistence.SearchStore` applies it in one tenant query with
+the filters, ordered by path and paged by a cursor of 50. With keywords, it
+narrows the readable set by the filters in the catalog, then asks
+`reindex.Searcher.SearchAmong` through `internal/adapter/driven/indexsearch`
+for the best 20 documents among them, reads back the text of their best 3
+matched passages from the index schema, and cuts a snippet of at most 200
+characters from each. The Search screen, `GET /o/{slug}/search`, is open
+to every member of the organization with no permission and is its only
+caller: `serve` composes it with an index adapter of its own, which it uses
+for searches and passage reads only. Without keywords it pages the catalog results;
+with keywords it shows the best 20 documents, unpaged, each with its
+snippets, escaped and with their matches in `<mark>`. Date filters are
+whole days in UTC.
 
 Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
@@ -250,10 +482,12 @@ Tenant routes:
 | `POST /sign-in/{provider}` | create a hostname-bound sign-in start |
 | `GET /auth/complete` | consume a one-minute browser-bound handoff |
 | `POST /sign-out` | delete the tenant session and optionally end the provider session |
+| `POST /theme` | store the light or dark theme of the browser, or clear it for the system setting |
 | `GET /organizations` | choose from active accessible organizations |
-| `GET /o/{organizationSlug}/` | authenticated organization landing page |
+| `GET /o/{organizationSlug}/` | organization home: overview for a manager, search and readable collections for a reader |
 | `GET` and `POST /o/{organizationSlug}/members` | organization member list and changes, for `org:owner` and `org:admin` |
 | `GET` and `POST /o/{organizationSlug}/teams`, `/teams/{teamSlug}`, plus `POST .../status`, `.../delete`, `.../members` and `.../members/{userID}/delete` | flat teams of organization members, for `org:owner` and `org:admin` |
+| `GET` and `POST /o/{organizationSlug}/sources`, `GET .../sources/new`, `GET` and `POST .../sources/{sourceID}`, plus `POST .../credential`, `.../test`, `.../status`, and `GET` and `POST .../delete` | sources of the organization: declare, test, edit, replace the credential, disable, remove, for `org:owner` and `org:admin` |
 | `GET /admin` | tenant console: organizations, for `tenant:owner` |
 | `GET` and `POST /admin/organizations` and `/admin/organizations/{organizationSlug}/status` | create and suspend organizations |
 | `GET` and `POST /admin/organizations/{organizationSlug}/members` | supervise one organization's memberships |
@@ -283,7 +517,37 @@ Sources connect an organization to external document systems. They are local
 to RAG in both modes, and `manage_sources` (held by `org:owner` and
 `org:admin`) manages them; a member sees no source configuration. The sources
 context checks no permission itself: the HTTP adapter does, before any use
-case.
+case. No source route takes the console write gate, so `RAG_RESOURCE_OWNERSHIP`
+never makes them read-only. Adding a source validates the location and the
+credential before any write, then declares the source and attaches the
+credential in two transactions, and tests the connection when asked: a
+credential that fails to attach leaves a saved source whose page asks for it.
+A credential is entered, replaced, never shown again, and no form accepts a
+file. A connection test runs within the request, bounded by
+`RAG_SOURCE_TEST_TIMEOUT`. Without `RAG_SOURCE_CREDENTIAL_KEY` the screens say
+so and refuse to save or use a credential.
+
+Collections group the documents of an organization and are its unit of
+access. Like sources they are local to RAG in both modes, and
+`manage_collections` (held by `org:owner` and `org:admin`) manages them from
+the Collections screens: create, rename, describe and, after a confirmation,
+remove. The permission opens no content. No collection route takes the
+console write gate. A name is unique within its organization without case;
+an edit carries the version it was based on, so a stale form is a conflict.
+The Collection documents screen lists the catalog entries a collection
+holds and adds or removes up to 100 at a time, chosen among the entries of
+the organization filtered by source or by a text its name or path contains.
+A document leaves a collection when it is removed from it, when the
+collection or its source is removed, or when it leaves the catalog; none of
+these reindexes anything.
+The Collection access screen grants a collection, for reading, to a member
+or a team of its organization, and revokes it. A team grants nothing by
+itself; a member reads a collection granted to them or to a team they
+belong to, while the account, the membership, the organization and, for a
+team grant, the team and the team membership are active. A suspension keeps
+the grant, and removing the membership, the team or the collection removes
+it. Every change takes effect on the next request. A search is filtered by
+at most 20,000 readable documents, and a larger set is an error.
 
 An `admin:platform` may supply their own verified principal email as the first
 owner during standalone tenant creation. That exact account is linked at
@@ -301,15 +565,42 @@ status. Every initiating host, including the base origin, consumes its own
 handoff and creates its own hostname-bound session. Redirect origins use
 configuration, never raw `Host`.
 
+The interface follows the Apps BeeWii v2 design system: the theme in
+`assets/css/beewii.css` comes from the same lineage as the one of beewii/console,
+with self-hosted fonts and their SIL Open Font License texts in
+`assets/fonts/`, and its light or dark roles follow the operating system
+setting unless the viewer chooses a theme (`POST /theme`, kept in a cookie and
+rendered as `data-theme`). Organization pages and the tenant console render
+inside the application shell shared with Console and Chat
+(`components/appshell`): the application switcher at the top of the side
+navigation (RAG, then Chat and Console when `RAG_CHAT_URL` and
+`RAG_CONSOLE_URL` name them, then the organizations), the navigation groups
+the viewer may open with a lock on what the control plane owns, the account
+menu at the bottom (appearance, language, organizations, tenant console,
+sign-out), and a top bar with the breadcrumb, the search, and the source code
+link. The organization
+home shows a manager the figures of its sources, indexing and collections with
+what needs an action, and a reader the search and the readable collections.
+Sign-in and the tenant and organization choosers keep a centered layout.
+Every page links to `RAG_SOURCE_URL`, the AGPLv3 section 13 source offer: the
+shell in its top bar, the pages outside it (centered screens, platform,
+notices, not found, authentication failure) in their own content, since an
+HTMX fragment carries no layout.
+Without JavaScript, a fallback navigation keeps every navigation destination,
+the organization chooser, the switches, and the sign-out reachable. The content security policy refuses inline style
+attributes, so the theme supplies the widths the sidebar primitive would set
+in one.
+
 Views compose shadcn-templ primitives imported from
 `github.com/axadrn/shadcn-templ/v2`, which tracks the latest release: upgrade
 it together with `github.com/a-h/templ` through
 `go get github.com/axadrn/shadcn-templ/v2@latest`, and CI warns through
-`make shadcn-templ-latest` when a newer release exists. The imported primitives
-ship no JavaScript, so the layout loads only HTMX. Edit `.templ` and
-`assets/css/globals.css`, then use repository generation targets; do not edit
-generated templ or compiled CSS. `make assets` copies HTMX from the pinned npm
-package into `assets/vendor/`, which is not committed.
+`make shadcn-templ-latest` when a newer release exists. Edit `.templ`,
+`assets/css/globals.css`, and `assets/css/beewii.css`, then use repository
+generation targets; do not edit generated templ or compiled CSS. `make assets`
+copies HTMX from the pinned npm package into `assets/vendor/` and builds the
+component JavaScript bundle of the module into `assets/js/`, neither of which is
+committed. The layout loads both.
 
 ## Database roles and configuration
 
@@ -381,6 +672,80 @@ Migration `000024` stores source credentials sealed with AES-256-GCM under
 `rag source-credentials rotate` moves them under a new key; follow
 [the key runbook](docs/security-maintenance.md#source-credential-keys).
 
+Migration `000025` adds the document catalog: the metadata of the documents of
+each source, never their content. A purge of its tenant or organization
+removes it; see
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md#catalog).
+
+Migration `000026` adds the synchronization schedule of sources, without
+row-level security and holding identifiers and times only, and their runs,
+under forced row-level security. Every existing source is due at once. Removing
+a source turns its schedule into the cleanup of the catalog it leaves. A purge
+removes schedules and runs. Rolling back discards run history and refuses
+while a cleanup is pending; see
+[the epic 3 review](docs/implementation/03-synchronization-and-catalog.md#scheduling).
+
+Migration `000027` records on a run that it walked its whole discovery, so
+that a run interrupted during its sweep resumes with the sweep; see
+[the removal rule](docs/implementation/03-synchronization-and-catalog.md#removal-rule).
+
+Migration `000028` adds to each catalog entry the revision of its content
+and the outcome of its last extraction, never extracted text; rolling back
+drops the outcomes. See
+[the extraction outcome](docs/implementation/04-extraction.md#extraction-outcome).
+
+Migration `000029` registers the indexing profiles in `index_profiles` and
+gives each tenant one index schema per profile, `idx_<tenant>_p<n>`, in
+place of the profile-less schema of `000021`, which it drops only when it
+holds no passage and no table amoxtli does not create, and aborts otherwise. Stop every server and worker before
+it runs: older binaries look for the profile-less schema. A worker refuses to
+start while a migration registered a profile its binary does not define, so
+the release that defines a profile ships with, or before, the migration that
+registers it. Each tenant and
+profile in use opens its own pool of two connections at most. See
+[index storage per profile](docs/implementation/05-indexing.md#index-storage-per-profile).
+
+Migration `000030` adds `indexing_tasks`, the indexing queue: one task per
+catalog entry and profile, with its revision, state, classified reason,
+attempts and lease, never text. It has no row-level security, like the
+schedule of sources, and rag_app alone reads and writes it. The purge hook
+deletes the tasks of its owner, and no entry is deleted before its tasks.
+Rolling it back discards the tasks, which the next synchronization queues
+again.
+
+Migration `000031` adds `organization_index_profiles`, the profile each
+organization serves and the one being built for it, and `index_target`, the
+target the indexing worker records from `RAG_INDEX_PROFILE`. Both hold
+identifiers only, without row-level security, for rag_app. Every
+organization with a source, removed ones included, serves the first
+profile, the only one a release registered before it. Rolling it back is
+refused while an organization serves or builds another profile.
+
+Migration `000032` adds `collections` under forced RLS, with a composite
+foreign key on the organization and no cascade, a trigger that freezes the
+collections of an owner pending deletion, and their deletion in the purge
+hook. Rolling it back is refused while a collection exists.
+
+Migration `000033` adds `collection_documents`, the links between catalog
+entries and collections, under forced RLS, with composite foreign keys on
+both sides and no cascade: every removal of a collection, a source or a
+catalog entry removes its links first, and the purge hook deletes them
+before collections and entries. Rolling it back is refused while a link
+exists.
+
+Migration `000034` adds `collection_grants` under forced RLS: a grant names
+an organization membership or a team, never both, with composite foreign
+keys and no cascade. Removing a collection, a membership or a team removes
+its grants in the same transaction, and the purge hook deletes them first,
+for a member purge too. Rolling it back is refused while a grant exists.
+
+Migration `000035` queues again the task of every indexed document:
+searches filter by the `_rag_entry` metadata each document now carries, and
+a document indexed before it is unreachable until the worker writes it
+again. Stop the
+indexing workers before migrating; access to documents returns as the
+queue drains. Its rollback changes nothing.
+
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
 initialized. Init scripts run only on an empty data directory, so on a
@@ -409,6 +774,14 @@ Important variables:
 | `RAG_SESSION_TTL` | `336h` |
 | `RAG_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
 | `RAG_DEFAULT_LOCALE` | `en`; must name a catalog in `internal/i18n/locales` |
+| `RAG_PLUGINS_DIR` | empty (plugins disabled); `./bin/plugins` in `.env.dist`, `/plugins` in the image |
+| `RAG_PLUGINS_START_TIMEOUT` | `10s`; one second through two minutes |
+| `RAG_PLUGINS_RESTART_COOLDOWN` | `30s`; one second through one hour |
+| `RAG_PLUGINS_MEM_LIMIT` | empty, or a `GOMEMLIMIT` size such as `512MiB` |
+| `RAG_PLUGINS_SECRET_KEY` | empty (plugin secrets refused), or standard base64 of 32 bytes |
+| `RAG_CONSOLE_URL` | empty (Console absent from the application switcher); absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
+| `RAG_CHAT_URL` | empty (Chat absent from the application switcher); same rules as `RAG_CONSOLE_URL` |
+| `RAG_SOURCE_URL` | empty; development only, otherwise an absolute https URL of at most 2048 characters, without credentials or fragment |
 | `RAG_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `RAG_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
 | `RAG_AUTH_REQUEST_TTL` | `10m` |
@@ -417,15 +790,83 @@ Important variables:
 | `RAG_AUTH_PROVIDER_TIMEOUT` | `15s` |
 | `RAG_AUTH_RATE_LIMIT_PER_CLIENT` | `30` per tenant, client, and minute |
 | `RAG_AUTH_RATE_LIMIT_GLOBAL` | `6000` per tenant and minute |
+| `RAG_API_AUDIENCE` | `rag`; one audience of 1 to 255 bytes, no whitespace or comma, that a retrieval API token must contain |
+| `RAG_API_RATE_LIMIT_PER_MEMBER` | `60` retrieval API requests per member and window, in each process |
+| `RAG_API_RATE_LIMIT_WINDOW` | `1m`; between `1s` and `1m` |
+| `RAG_API_MAX_BODY_BYTES` | `64KiB`; between `1KiB` and `1MiB` |
 | `RAG_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
 | `RAG_SOURCE_ALLOWED_NETWORKS` | empty (connectors reach public addresses only; loopback may be listed outside production) |
+| `RAG_SOURCE_TEST_TIMEOUT` | `10s`; positive, at most `20s`, so a connection test fits the 30-second write timeout of the server |
+| `RAG_SOURCE_DIAL_TIMEOUT` | `5s`; positive, at most `RAG_SOURCE_TEST_TIMEOUT` |
 | `RAG_SOURCE_CREDENTIAL_KEY` | empty (credentials can be neither saved nor used); `id:base64` of 32 bytes |
 | `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS` | empty; comma-separated `id:base64` keys that only open credentials during a rotation |
+| `RAG_SYNC_INTERVAL` | `1h`; 5 minutes to 24 hours between two runs of a source |
+| `RAG_SYNC_CONCURRENCY` | `4`; 1 to 64 sources one worker runs at once |
+| `RAG_SYNC_TENANT_CONCURRENCY` | `2`; 1 to `RAG_SYNC_CONCURRENCY` sources of one tenant all workers run at once |
+| `RAG_SYNC_LEASE` | `5m`; 1 to 30 minutes, longer than `RAG_SOURCE_DIAL_TIMEOUT` |
+| `RAG_SYNC_MAX_BACKOFF` | `6h`; 1 minute to 24 hours, the cap of the delay after a failed run |
+| `RAG_SYNC_RUN_RETENTION` | `720h`; 1 hour to 10 years of run history |
+| `RAG_EXTRACTION_MAX_BYTES` | `64MiB`; 1 MiB to 1 GiB read from one document, in memory |
+| `RAG_EXTRACTION_MAX_EXPANDED` | `256MiB`; `RAG_EXTRACTION_MAX_BYTES` to 4 GiB a document may expand to |
+| `RAG_EXTRACTION_TIMEOUT` | `10m`; 1 minute to 1 hour for one document |
+| `RAG_EXTRACTION_CONCURRENCY` | `4`; 1 to 64 documents extracted at once by one worker |
+| `RAG_OCR_MODELS` | empty (OCR unavailable); absolute path of the indecis-ocr models |
+| `RAG_OCR_MAX_PAGES` | `500`; 1 to 5000 pages of one PDF |
+| `RAG_OCR_MAX_PIXELS` | `40000000`; 1 to 200 million pixels of one image or rendered page |
+| `RAG_OCR_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` documents read by OCR at once |
+| `RAG_EMBEDDING_URL` | empty (indexing off); base URL of indecis-serve, without userinfo, query or fragment, `https` except for a loopback host or in development |
+| `RAG_EMBEDDING_API_KEY` | empty; the bearer key of indecis-serve, at most 1 KiB of visible ASCII, never logged; requires `RAG_EMBEDDING_URL` |
+| `RAG_EMBEDDING_TIMEOUT` | `60s`; 1 second to 10 minutes for one request |
+| `RAG_EMBEDDING_BATCH_SIZE` | `32`; 1 to 2048 texts in one request |
+| `RAG_EMBEDDING_CONCURRENCY` | `2`; 1 to 64 requests one worker sends at once |
+| `RAG_INDEX_PROFILE` | `bekko-a25m-384-v1`; a profile the binary defines and the migrations registered, not retired |
+| `RAG_INDEXING_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` tasks one worker runs at once |
+| `RAG_INDEXING_TENANT_CONCURRENCY` | `1`; 1 to `RAG_INDEXING_CONCURRENCY` tasks of one tenant all workers run at once |
+| `RAG_INDEXING_LEASE` | `5m`; 1 to 30 minutes, renewed every third of its length |
+| `RAG_INDEXING_MAX_ATTEMPTS` | `5`; 1 to 20 attempts of a task whose failure can change |
+| `RAG_INDEXING_MAX_BACKOFF` | `1h`; 1 minute to 24 hours, the cap of the delay after a failure or an embedding outage |
+| `RAG_INDEXING_MAX_PASSAGES` | `10000`; 100 to 100,000 passages of one document |
 | `RAG_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `RAG_SMTP_ADDRESS` | `localhost:1025` |
 | `RAG_WORKER_MAX_ATTEMPTS` | `5` |
 | `RAG_ACCESS_EMAIL_RETENTION` | `720h` |
 | `RAG_ORPHAN_PRINCIPAL_RETENTION` | `720h` |
+
+The `RAG_EXTRACTION_*` settings take effect with the processing of epic 5
+(#36), which calls the extraction step. A worker needs up to
+`RAG_EXTRACTION_CONCURRENCY` times the bytes and the expansion of one document
+for it; see [transient processing](docs/implementation/04-extraction.md#transient-processing).
+
+OCR reads the models of an indecis-ocr release, which RAG does not ship.
+Download them with an account that reads `beewii/indecis-ocr`, check them,
+and set `RAG_OCR_MODELS`:
+
+```sh
+mkdir -p /srv/indecis-ocr && cd /srv/indecis-ocr
+gh release download v0.1.0 -R beewii/indecis-ocr -p 'indecis-ocr-models-v0.1.0.tar.gz' -p lm.bin -p SHA256SUMS
+sha256sum -c SHA256SUMS && tar xzf indecis-ocr-models-v0.1.0.tar.gz
+```
+
+`indecis-ocr` is a private Go module. The Makefile fetches it over SSH, with
+your key, and never through the public proxy (`GOPRIVATE`); `make
+docker-build` passes your SSH agent to the build, or a key with
+`DOCKER_SSH=default=$HOME/.ssh/id_ed25519`. CI reads it with the
+`INDECIS_OCR_SSH_KEY` deploy key, read-only; Dependabot pull requests need
+the same secret among the Dependabot secrets:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C 'rag CI, read-only' -f /tmp/indecis-ocr-ci
+gh repo deploy-key add /tmp/indecis-ocr-ci.pub -R beewii/indecis-ocr --title 'rag CI (read-only)'
+gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag < /tmp/indecis-ocr-ci
+gh secret set INDECIS_OCR_SSH_KEY -R beewii/rag --app dependabot < /tmp/indecis-ocr-ci
+rm /tmp/indecis-ocr-ci /tmp/indecis-ocr-ci.pub
+```
+
+The OCR tests that need the models run
+when `RAG_TEST_OCR_MODELS` names their directory, with `pdftoppm` and
+`pdfinfo` installed. In CI, set the repository variable `RAG_TEST_OCR_MODELS`
+to a directory of the self-hosted runner that holds the checked models, and
+the Checks job runs them; left empty, they are skipped.
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for
@@ -466,7 +907,12 @@ not become part of the common contract through this integration.
 
 The [CI workflow](.github/workflows/ci.yaml) runs four independent jobs in parallel:
 `checks`, `integration`, `contract` and `image`, which builds and scans the production
-image. One failure hides no other result. The `contract` job checks out App Covenant at
+image. One failure hides no other result. The jobs run on the labels of the
+`CI_RUNS_ON` organization variable, a JSON array such as
+`["self-hosted","linux","x64","beewii"]`, and on `ubuntu-latest` when it is unset.
+Self-hosted runners on one machine share its Docker daemon, so the `.env` of each
+runner sets `COMPOSE_PROJECT_NAME` and the `*_TEST_PORT` variables of `compose.yaml`
+to values of its own. The `contract` job checks out App Covenant at
 immutable commit `c2296d73736f30b612cb2c3963cb50be16cda113` into `.tmp/app-covenant`
 and runs `make test-contract COVENANT_DIR=.tmp/app-covenant`.
 The JSON report is uploaded when available, including on test failure, and
@@ -838,6 +1284,15 @@ availability; retrying idempotent PUTs is safe.
 
 ## Upgrade and rollback boundary
 
+`RAG_SOURCE_URL` is required outside development since the move to
+AGPL-3.0-only. Every command that loads the configuration (`serve`, `worker`,
+`migrate` and the others) fails validation without it. Set it to the public
+https location of the source code of the deployed build, including your own
+changes: every page links to it, as AGPLv3 section 13 requires. This change
+ships in the same release as the plugin SDK (`pkg/pluginsdk`), which
+`LICENSE-EXCEPTION` names. Before the release, check anonymously that the link
+on the sign-in page serves the source of the released revision.
+
 Migration `000006` is not compatible with old binaries. Stop replicas, back up
 the database, apply it with the owner URL, deploy the new server and worker,
 then verify every callback and hostname. The migration preserves accounts and
@@ -898,7 +1353,10 @@ retained publication. The subscription applies to all seven resource families;
 there are no filters or subscription deletion endpoint.
 
 Run `rag worker` as a separate process. In every mode it processes access
-emails using `RAG_DATABASE_URL`, including mail queued before adoption.
+emails using `RAG_DATABASE_URL`, including mail queued before adoption, and
+synchronizes sources with the same connection, as `rag_app`. Synchronization
+reads the source configuration `serve` uses: the credential keys, including
+retired ones during a rotation, the allowed networks and the dial timeout.
 When `webhook_subscription` is owned by `control_plane`, it also runs webhook
 delivery using `RAG_WEBHOOK_DATABASE_URL`. Locally owned webhooks require an
 empty subscription store; detach explicitly before restarting that worker.
@@ -976,3 +1434,29 @@ stop workers first. It preserves the event feed and resource data. The managed
 worker performs audit/publication, orphan-principal and terminal-delivery
 maintenance at startup and hourly. Review retention values for the deployment
 before first startup, and protect database backups containing signing secrets.
+
+## License
+
+The RAG core is distributed under the [AGPL-3.0-only](LICENSE.md) license,
+with the additional permission granted by [LICENSE-EXCEPTION](LICENSE-EXCEPTION):
+a plugin may be distributed under any license when it
+
+1. runs as its own executable, outside RAG;
+2. communicates with it only through the plugin SDK gRPC services and, for a
+   plugin that serves a user interface, the HTTP requests the host forwards
+   under the SDK contract;
+3. incorporates no source code of the core other than the SDK.
+
+The permission does not cover changes to the core, dynamic loading, direct
+database access, undocumented internal interfaces, or forks; see the LIMITS
+section of the exception.
+
+- The plugin SDK (`pkg/pluginsdk`) is distributed under the Apache License 2.0.
+- Bundled plugins under `plugins/` are part of the core and are AGPL-3.0-only.
+- Section 13 of the AGPLv3 requires offering the corresponding source code to
+  every user who interacts with RAG over a network: `RAG_SOURCE_URL` is that
+  offer, linked from every page.
+- The container image carries `LICENSE.md`, `LICENSE-EXCEPTION` and the SDK
+  license (`pkg/pluginsdk/LICENSE`) in `/usr/share/doc/rag/`.
+- Revisions committed before this change remain available under the MIT
+  license they were committed with.

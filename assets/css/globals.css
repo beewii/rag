@@ -2,11 +2,24 @@
 @import "./templui/tw-animate.css";
 @import "./templui/shadcn-tailwind.css";
 @import "./templui/style-nova.css" layer(base);
+@import "./beewii.css";
 
 @source "./templui/components.txt";
 @source "../../internal/**/*.templ";
+@source "../../plugins/**/*.templ";
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* Same rule as the dark roles in beewii.css: the system setting unless the
+   viewer chose a theme. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+}
 
 @theme inline {
   --breakpoint-3xl: 1600px;
@@ -41,66 +54,21 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --font-sans: var(--palette-font-sans);
+  --font-mono: var(--palette-font-mono);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
 }
 
-:root {
-  --radius: 0.65rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-}
 
 @layer base {
   * {
@@ -124,6 +92,102 @@
   }
 
   body {
-    @apply min-h-screen bg-background text-foreground antialiased;
+    @apply min-h-screen bg-background font-sans text-foreground antialiased;
+  }
+}
+
+/* The sidebar primitive sets its widths in a style attribute, which the
+   style-src policy refuses; the theme supplies them instead. */
+[data-sidebar="sidebar"][data-mobile="true"] {
+  --sidebar-width: var(--sidebar-width-mobile);
+}
+
+/* Apps BeeWii v2 deviation: the current sidebar entry is selected, a brand
+   veil, while hover keeps the neutral sidebar-accent veil. */
+[data-slot="sidebar-menu-button"][data-active] {
+  background-color: var(--selected);
+  color: var(--selected-foreground);
+  font-weight: 500;
+}
+
+/* Application compositions the shadcn-templ primitives do not cover. */
+@layer components {
+  .bw-tile {
+    @apply inline-flex size-7 flex-none items-center justify-center rounded-lg text-xs font-semibold;
+  }
+  .bw-veil-success {
+    @apply border-success-border bg-success-soft text-success-strong;
+  }
+  .bw-veil-warning {
+    @apply border-warning-border bg-warning-soft text-warning-strong;
+  }
+  .bw-veil-danger {
+    @apply border-destructive-border bg-destructive-soft text-destructive-strong;
+  }
+  .bw-veil-info {
+    @apply border-info-border bg-info-soft text-info-strong;
+  }
+  .bw-veil-neutral {
+    @apply border-border bg-secondary text-foreground;
+  }
+  .bw-page-title {
+    @apply text-2xl leading-8 font-semibold tracking-[-0.02em] text-balance;
+  }
+  .bw-page-desc {
+    @apply mt-1 max-w-2xl text-sm leading-6 text-muted-foreground;
+  }
+  .bw-panel {
+    @apply min-w-0 rounded-xl border border-border bg-card shadow-xs;
+  }
+  .bw-badge {
+    @apply inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap;
+  }
+  .bw-button-soft {
+    @apply inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-soft px-2.5 text-sm font-medium text-brand-strong outline-none hover:bg-selected focus-visible:ring-3 focus-visible:ring-ring-soft [&_svg]:size-4 [&_svg]:shrink-0;
+  }
+  .bw-button-outline {
+    @apply inline-flex h-7 flex-none items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[13px] font-medium outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-ring-soft;
+  }
+  .bw-input {
+    @apply block h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm shadow-xs outline-none hover:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring-soft;
+  }
+  /* A table inside a .bw-panel: the panel draws the frame. */
+  .bw-table {
+    @apply w-full min-w-[560px] border-collapse text-left text-sm;
+  }
+  .bw-table th {
+    @apply h-[38px] border-b border-border px-4 text-[13px] font-medium whitespace-nowrap text-muted-foreground;
+  }
+  .bw-table td {
+    @apply h-[52px] border-b border-border px-4 align-middle;
+  }
+  .bw-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .bw-table tbody tr:hover {
+    @apply bg-hover;
+  }
+  /* A shadcn-templ table inside a .bw-panel takes the same rhythm. */
+  .bw-panel [data-slot="table-head"] {
+    @apply h-[38px] px-4 text-[13px] font-medium text-muted-foreground;
+  }
+  .bw-panel [data-slot="table-cell"] {
+    @apply px-4 py-2.5;
+  }
+  .bw-panel [data-slot="table-header"] [data-slot="table-row"]:hover {
+    @apply bg-transparent;
+  }
+  /* The overview progress bar: the indexed share of the served profile. */
+  .bw-progress {
+    @apply h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary;
+  }
+  .bw-progress::-webkit-progress-bar {
+    @apply bg-secondary;
+  }
+  .bw-progress::-webkit-progress-value {
+    @apply rounded-full bg-brand;
+  }
+  .bw-progress::-moz-progress-bar {
+    @apply rounded-full bg-brand;
   }
 }

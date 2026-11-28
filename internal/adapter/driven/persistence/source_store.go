@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	collections "github.com/beewii/rag/internal/core/collections/domain"
 	"github.com/beewii/rag/internal/core/sources/credential"
 	"github.com/beewii/rag/internal/core/sources/domain"
 	"github.com/beewii/rag/internal/core/sources/port/driven"
@@ -191,6 +192,11 @@ func (s *SourceStore) Create(ctx context.Context, scope domain.Scope, actor doma
 			return err
 		}
 		item = created
+		// A new source is due at once.
+		if _, err := tx.Exec(ctx, `INSERT INTO source_schedules (source_id, tenant_id, organization_id) VALUES ($1, $2, $3)`,
+			item.ID, scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
 		return recordSource(ctx, tx, scope, actor, item, domain.EventCreated)
 	})
 	if err != nil {
@@ -209,7 +215,7 @@ func (s *SourceStore) Update(ctx context.Context, scope domain.Scope, actor doma
 	}
 	err = s.writeSource(ctx, scope, "update source", func(tx pgx.Tx) error {
 		var previousLocation []byte
-		previous, err := scanSource(tx.QueryRow(ctx, `SELECT `+sourceColumns+` FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+		previous, err := scanSource(tx.QueryRow(ctx, `SELECT `+sourceColumns+` FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR NO KEY UPDATE`,
 			scope.TenantID(), scope.OrganizationID(), item.ID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -263,6 +269,10 @@ func (s *SourceStore) Update(ctx context.Context, scope domain.Scope, actor doma
 	return item, nil
 }
 
+// Delete removes a source, its credential, its runs and the collection links
+// of its entries, and turns its schedule into the cleanup of the catalog
+// entries it leaves, in one transaction. Taking the lease back fences a
+// worker still synchronizing it.
 func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor domain.Actor, id string) error {
 	return s.writeSource(ctx, scope, "delete source", func(tx pgx.Tx) error {
 		deleted, err := scanSource(tx.QueryRow(ctx, `DELETE FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 RETURNING `+sourceColumns,
@@ -271,6 +281,29 @@ func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor doma
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO source_schedules (source_id, tenant_id, organization_id, removed_at) VALUES ($1, $2, $3, now())
+			ON CONFLICT (source_id) DO UPDATE SET next_due_at = now(), manual = false, failures = 0,
+				lease_token = NULL, lease_expires_at = NULL, removed_at = now()`,
+			id, scope.TenantID(), scope.OrganizationID()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM source_runs WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3`,
+			scope.TenantID(), scope.OrganizationID(), id); err != nil {
+			return err
+		}
+		// The tasks of its entries go before the cleanup deletes their index
+		// content, waiting for a fenced write in flight.
+		if _, err := tx.Exec(ctx, `DELETE FROM indexing_tasks WHERE tenant_id=$1 AND organization_id=$2 AND source_id=$3`,
+			scope.TenantID(), scope.OrganizationID(), id); err != nil {
+			return err
+		}
+		// Its entries leave their collections now, though they wait for the
+		// cleanup: the source row is gone, so no link to them can be added.
+		if _, err := removeCollectionLinks(ctx, tx, scope.TenantID(), scope.OrganizationID(), &collections.Actor{UserID: actor.UserID, RequestID: actor.RequestID},
+			`entry_id IN (SELECT id FROM catalog_entries WHERE tenant_id = $1 AND organization_id = $2 AND source_id = $3)`, id); err != nil {
 			return err
 		}
 		return recordSource(ctx, tx, scope, actor, deleted, domain.EventDeleted)
@@ -282,7 +315,7 @@ func (s *SourceStore) Delete(ctx context.Context, scope domain.Scope, actor doma
 func (s *SourceStore) RecordTest(ctx context.Context, scope domain.Scope, id string, version time.Time, result domain.TestResult) error {
 	return s.writeSource(ctx, scope, "record source test", func(tx pgx.Tx) error {
 		var current time.Time
-		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR NO KEY UPDATE`,
 			scope.TenantID(), scope.OrganizationID(), id).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound
@@ -306,7 +339,7 @@ func (s *SourceStore) ReplaceCredential(ctx context.Context, scope domain.Scope,
 	var item domain.Source
 	err := s.writeSource(ctx, scope, "replace source credential", func(tx pgx.Tx) error {
 		var current time.Time
-		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT updated_at FROM sources WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR NO KEY UPDATE`,
 			scope.TenantID(), scope.OrganizationID(), id).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNotFound

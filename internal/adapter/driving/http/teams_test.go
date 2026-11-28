@@ -94,7 +94,7 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 	for path, want := range map[string][]string{
 		"/o/main/teams": {"Platform team", `action="/o/main/teams"`, "Create team"},
 		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Rename team", "Suspend team",
-			`<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="user_id" required>`,
+			`<select class="bw-input mt-1.5" name="user_id" required>`,
 			`<option value="00000000-0000-0000-0000-000000000105">Grace Hopper (grace@example.com)</option>`,
 			`<option value="00000000-0000-0000-0000-000000000106">linus@example.com - suspended</option>`},
 	} {
@@ -180,7 +180,7 @@ func TestControlPlaneOwnedTeamsAreReadOnly(t *testing.T) {
 	handler := newTeamTestHandler(auth, tenancy, teams, map[string]string{"team": "control_plane", "team_membership": "control_plane"})
 	for _, path := range []string{"/o/main/teams", "/o/main/teams/platform"} {
 		rec := request(t, handler, http.MethodGet, "http://demo.localhost"+path, nil, session())
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `action="/o/main/teams`) || !strings.Contains(rec.Body.String(), "read-only") {
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `action="/o/main/teams`) || !strings.Contains(rec.Body.String(), "Managed in Console") {
 			t.Errorf("GET %s status=%d exposes writes", path, rec.Code)
 		}
 	}

@@ -14,6 +14,12 @@ var (
 	ErrIdentityConflict  = errors.New("account is bound to another principal")
 	ErrPrincipalConflict = errors.New("principal already has an account in this tenant")
 	ErrInvalidLogout     = errors.New("invalid or replayed logout token")
+	// ErrInvalidAccessToken refuses a delegated access token of the retrieval
+	// API, whatever the reason; it never says which check failed.
+	ErrInvalidAccessToken = errors.New("invalid access token")
+	// ErrAPIMemberRefused refuses a delegated access token that names no
+	// active member of the organization on the tenant host.
+	ErrAPIMemberRefused  = errors.New("no active member of the organization for the access token")
 	ErrLogoutUnsupported = errors.New("provider does not support back-channel logout")
 )
 
@@ -81,6 +87,15 @@ type Claims struct {
 	EmailVerified       bool
 	DisplayName         string
 	PlatformPermissions []string
+}
+
+// APIMember is the member a delegated access token stands for, in one
+// organization of the tenant of the request host.
+type APIMember struct {
+	PrincipalID    string
+	TenantID       string
+	AccountID      string
+	OrganizationID string
 }
 
 type AuthRequest struct {

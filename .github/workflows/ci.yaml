@@ -15,10 +15,12 @@ concurrency:
 
 # The jobs run in parallel and need nothing from each other, so one failure hides no
 # other result, and each can be run again on its own.
+# CI_RUNS_ON, an organization variable, holds the runner labels as a JSON array; the jobs
+# fall back to ubuntu-latest when it is unset, such as while the self-hosted runners are off.
 jobs:
   checks:
     name: Checks
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
 
     steps:
@@ -41,6 +43,8 @@ jobs:
 
       - name: Set up toolchain
         uses: ./.github/actions/setup-toolchain
+        with:
+          indecis-ocr-ssh-key: ${{ secrets.INDECIS_OCR_SSH_KEY }}
 
       - name: Format
         run: |
@@ -56,6 +60,9 @@ jobs:
       - name: Enforce core dependencies
         run: make architecture
 
+      - name: Check generated plugin SDK code
+        run: make proto-check
+
       - name: Scan Go vulnerabilities
         id: vuln
         run: make vuln
@@ -69,15 +76,25 @@ jobs:
       - name: Check shadcn-templ version
         run: make shadcn-templ-latest || echo "::warning file=go.mod::A newer shadcn-templ release is available. Run 'go get github.com/axadrn/shadcn-templ/v2@latest'."
 
+      # With the repository variable set to checked models on the runner, the
+      # OCR tests that need them run too.
       - name: Test
+        env:
+          RAG_TEST_OCR_MODELS: ${{ vars.RAG_TEST_OCR_MODELS }}
         run: make test
 
+      - name: Report skipped OCR tests
+        if: vars.RAG_TEST_OCR_MODELS == ''
+        run: echo "::warning::The OCR tests that need the models were skipped. Set the RAG_TEST_OCR_MODELS repository variable to checked models on the runner (see README)."
+
       - name: Build
-        run: make build-server
+        run: |
+          make build-server
+          make plugins
 
   integration:
     name: Integration
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
 
     steps:
@@ -88,13 +105,15 @@ jobs:
 
       - name: Set up toolchain
         uses: ./.github/actions/setup-toolchain
+        with:
+          indecis-ocr-ssh-key: ${{ secrets.INDECIS_OCR_SSH_KEY }}
 
       - name: Integration test
         run: make test-integration
 
   contract:
     name: Contract
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
 
     steps:
@@ -102,9 +121,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up toolchain
-        uses: ./.github/actions/setup-toolchain
 
       - name: Check out App Covenant
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,6 +130,13 @@ jobs:
           ssh-key: ${{ secrets.APP_COVENANT_SSH_KEY }}
           persist-credentials: false
           path: .tmp/app-covenant
+
+      # After the App Covenant checkout: the toolchain sets GIT_SSH_COMMAND, which
+      # would take precedence over the checkout's own key.
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          indecis-ocr-ssh-key: ${{ secrets.INDECIS_OCR_SSH_KEY }}
 
       - name: Test provisioning contract
         id: contract
@@ -131,7 +154,7 @@ jobs:
   # The Dockerfile builds everything itself, so this job needs no toolchain.
   image:
     name: Image
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
 
     steps:
@@ -143,6 +166,18 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # The build fetches the private indecis-ocr module over SSH with this key.
+      - name: Write the indecis-ocr deploy key
+        env:
+          KEY: ${{ secrets.INDECIS_OCR_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The INDECIS_OCR_SSH_KEY secret is missing: add a read-only deploy key of beewii/indecis-ocr and its private key as this secret (see README)."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/indecis-ocr.key"
+
       # mode=max also caches the layers of the intermediate stages, where the work is.
       - name: Build production image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -152,6 +187,7 @@ jobs:
           context: .
           load: true
           tags: rag:local
+          ssh: default=${{ runner.temp }}/indecis-ocr.key
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

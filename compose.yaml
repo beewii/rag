@@ -63,6 +63,70 @@ services:
       timeout: 3s
       retries: 30
 
+  # S3-compatible server of local development, to declare a source from the
+  # Sources screens: bucket "documents" with sample files, development-only
+  # keys. RAG dials it on loopback: see RAG_SOURCE_ALLOWED_NETWORKS.
+  s3:
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    environment:
+      ROOT_ACCESS_KEY_ID: rag-dev-access
+      ROOT_SECRET_ACCESS_KEY: rag-dev-secret
+    entrypoint: ["/bin/sh", "/usr/local/bin/rag-dev-entrypoint.sh"]
+    ports:
+      - "127.0.0.1:${S3_PORT:-7070}:7070"
+    volumes:
+      - s3_data:/data
+      - ./scripts/s3/entrypoint.dev.sh:/usr/local/bin/rag-dev-entrypoint.sh:ro
+      - ./scripts/samples/s3:/samples:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7070"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  # Samba of local development: share "documents" with sample files, one
+  # development-only account, signing required.
+  smb:
+    image: dockurr/samba:4.23.10@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae
+    environment:
+      USER: rag-dev
+      PASS: rag-dev-password
+    entrypoint: ["/sbin/tini", "--", "/bin/sh", "/etc/samba/rag-dev-entrypoint.sh"]
+    ports:
+      - "127.0.0.1:${SMB_PORT:-1445}:445"
+    volumes:
+      - smb_data:/shared
+      - ./scripts/samples/smb:/samples:ro
+      - ./scripts/smb/smb.dev.conf:/etc/samba/smb.conf:ro
+      - ./scripts/smb/entrypoint.dev.sh:/etc/samba/rag-dev-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD", "smbclient", "-L", "localhost", "-U", "rag-dev%rag-dev-password", "-m", "SMB3"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  # indecis-serve of local development: the embedding endpoint of the
+  # indexing worker, serving the model of the first profile under its name,
+  # with a development-only key. The image is built once from a pinned release
+  # and model, both checked: see scripts/indecis/Dockerfile.dev.
+  indecis-serve:
+    build:
+      context: scripts/indecis
+      dockerfile: Dockerfile.dev
+    image: rag-dev-indecis-serve:0.10.0
+    environment:
+      INDECIS_API_KEY: rag-dev-embedding-key
+    ports:
+      - "127.0.0.1:${INDECIS_PORT:-8089}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
   # S3-compatible server of the connector tests: one root account with fixed
   # test-only keys, buckets on tmpfs, and versioning available.
   s3-test:
@@ -127,3 +191,5 @@ services:
 volumes:
   postgres_data:
   mailpit_data:
+  s3_data:
+  smb_data:

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,25 +33,37 @@ const (
 	tenantPoolIdleTime = time.Minute
 )
 
-// Adapter serves the indexing port from one amoxtli index per tenant.
+// Adapter serves the indexing port from one amoxtli index per tenant and
+// profile.
 type Adapter struct {
 	base *pgxpool.Config
 	app  *pgxpool.Pool
 
 	mu      sync.Mutex
 	closed  bool
-	tenants map[string]*tenantIndex
-	// opening holds, per tenant, a channel closed when the open in flight
+	tenants map[indexKey]*tenantIndex
+	// opening holds, per index, a channel closed when the open in flight
 	// ends. Other first users wait for it instead of opening a pool each.
-	opening map[string]chan struct{}
+	opening map[indexKey]chan struct{}
 	// retirements counts the retirements of each tenant. An index opened
 	// across a retirement of its tenant is closed instead of published.
 	retirements map[string]uint64
 }
 
+// indexKey names the index schema of one tenant under one profile.
+type indexKey struct {
+	tenant  string
+	storage int
+}
+
 type tenantIndex struct {
-	pool  *pgxpool.Pool
-	index *postgres.Index
+	pool *pgxpool.Pool
+	// write embeds through the vectors bound to each write; search has no
+	// model client, so a keyword search embeds no query; hybrid serves the
+	// vector bound to its query, so a hybrid search calls no model either.
+	write  *postgres.Index
+	search *postgres.Index
+	hybrid *postgres.Index
 	// use is held shared by every operation and exclusively to retire, so a
 	// pool is closed only once nothing uses it.
 	use     sync.RWMutex
@@ -72,66 +86,115 @@ func New(base *pgxpool.Config, app *pgxpool.Pool) (*Adapter, error) {
 	return &Adapter{
 		base:        base,
 		app:         app,
-		tenants:     make(map[string]*tenantIndex),
-		opening:     make(map[string]chan struct{}),
+		tenants:     make(map[indexKey]*tenantIndex),
+		opening:     make(map[indexKey]chan struct{}),
 		retirements: make(map[string]uint64),
 	}, nil
 }
 
-// SchemaName is the index schema of a tenant: idx_ followed by the 32
-// hexadecimal digits of its UUID. The provisioning migration and the purge
-// hook apply the same rule.
-func SchemaName(tenantID string) (string, error) {
+// SchemaName is the index schema of a tenant under a profile: idx_, the 32
+// hexadecimal digits of the tenant UUID, _p and the storage number of the
+// profile. The provisioning migration and the purge hook apply the same rule.
+func SchemaName(tenantID string, profile domain.Profile) (string, error) {
 	if err := domain.ValidateTenantID(tenantID); err != nil {
 		return "", err
 	}
-	return "idx_" + strings.ReplaceAll(tenantID, "-", ""), nil
+	if profile.Storage < 1 || profile.Storage > domain.MaxStorageNumber {
+		return "", fmt.Errorf("%w: the storage number is out of range", domain.ErrInvalidProfile)
+	}
+	return "idx_" + strings.ReplaceAll(tenantID, "-", "") + "_p" + strconv.Itoa(profile.Storage), nil
 }
 
-func (a *Adapter) Replace(ctx context.Context, scope domain.Scope, item domain.Document) error {
-	if err := scope.Validate(); err != nil {
+func (a *Adapter) Replace(ctx context.Context, scope domain.Scope, profile domain.Profile, item domain.Document) error {
+	if err := validate(scope, profile); err != nil {
 		return err
 	}
-	if err := item.Validate(); err != nil {
+	// Every passage is checked before the write deletes the earlier ones.
+	if err := item.ValidateFor(profile); err != nil {
 		return err
 	}
-	return a.write(ctx, scope, item.ID, "replace document", func(tenant *postgres.Index) error {
-		return tenant.Index(ctx, newDocument(scope, item))
+	return a.write(ctx, scope, profile, item.ID, nil, "replace document", func(tenant *postgres.Index) error {
+		return tenant.Index(withVectors(ctx, item), newDocument(scope, item))
 	})
 }
 
-func (a *Adapter) Delete(ctx context.Context, scope domain.Scope, id string) error {
-	if err := scope.Validate(); err != nil {
+func (a *Adapter) Apply(ctx context.Context, scope domain.Scope, profile domain.Profile, fence domain.Fence, item domain.Document) error {
+	if err := validate(scope, profile); err != nil {
+		return err
+	}
+	if err := fence.Validate(); err != nil {
+		return err
+	}
+	if len(item.Passages) == 0 {
+		if err := domain.ValidateDocumentID(item.ID); err != nil {
+			return err
+		}
+		return a.write(ctx, scope, profile, item.ID, &fence, "clear document", func(tenant *postgres.Index) error {
+			return tenant.DeleteBySource(ctx, source(scope.OrganizationID(), item.ID))
+		})
+	}
+	if err := item.ValidateFor(profile); err != nil {
+		return err
+	}
+	return a.write(ctx, scope, profile, item.ID, &fence, "apply document", func(tenant *postgres.Index) error {
+		return tenant.Index(withVectors(ctx, item), newDocument(scope, item))
+	})
+}
+
+func (a *Adapter) Delete(ctx context.Context, scope domain.Scope, profile domain.Profile, id string) error {
+	if err := validate(scope, profile); err != nil {
 		return err
 	}
 	if err := domain.ValidateDocumentID(id); err != nil {
 		return err
 	}
-	return a.write(ctx, scope, id, "delete document", func(tenant *postgres.Index) error {
+	return a.write(ctx, scope, profile, id, nil, "delete document", func(tenant *postgres.Index) error {
 		return tenant.DeleteBySource(ctx, source(scope.OrganizationID(), id))
 	})
 }
 
-func (a *Adapter) Search(ctx context.Context, scope domain.Scope, query string, limit int) ([]domain.SearchResult, error) {
-	if err := scope.Validate(); err != nil {
+// The PostgreSQL index applies a metadata filter inside its query, before
+// ranking and the limit.
+var _ index.FilterableIndex = (*postgres.Index)(nil)
+
+// Search keeps the organization collection, the organization boundary, and
+// adds the filter on the entry key: amoxtli reads an empty filter as none, so
+// it is refused before.
+func (a *Adapter) Search(ctx context.Context, scope domain.Scope, profile domain.Profile, query string, limit int, documentIDs []string) ([]domain.SearchResult, error) {
+	if err := validate(scope, profile); err != nil {
 		return nil, err
 	}
 	if err := domain.ValidateSearch(query, limit); err != nil {
 		return nil, err
 	}
-	tenant, err := a.acquire(ctx, scope.TenantID())
+	if err := domain.ValidateSearchDocuments(documentIDs); err != nil {
+		return nil, err
+	}
+	values := make([]any, len(documentIDs))
+	for i, id := range documentIDs {
+		values[i] = id
+	}
+	key := indexKey{scope.TenantID(), profile.Storage}
+	tenant, err := a.acquire(ctx, key, profile)
 	if err != nil {
 		return nil, err
 	}
-	found, err := tenant.index.Search(ctx, query, index.SearchOptions{
+	found, err := tenant.search.SearchFiltered(ctx, query, index.Filter{index.In(entryKey, values...)}, index.SearchOptions{
 		MaxResults:  limit,
 		Collections: []model.CollectionID{model.CollectionID(scope.OrganizationID())},
 	})
 	tenant.use.RUnlock()
 	if err != nil {
-		return nil, a.failed(scope.TenantID(), tenant, "search", err)
+		return nil, a.failed(key, tenant, "search", err)
 	}
 	return results(scope.OrganizationID(), found), nil
+}
+
+func validate(scope domain.Scope, profile domain.Profile) error {
+	if err := scope.Validate(); err != nil {
+		return err
+	}
+	return profile.Validate()
 }
 
 // results maps amoxtli results, already ordered by score, to the core type.
@@ -162,12 +225,13 @@ func results(organizationID string, found []*index.SearchResult) []domain.Search
 // holding a lock on the document. amoxtli replaces a document by deleting
 // then inserting its rows without locking it, so two concurrent writes of one
 // document would otherwise both insert.
-func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action string, operation func(*postgres.Index) error) error {
-	schema, err := SchemaName(scope.TenantID())
+func (a *Adapter) write(ctx context.Context, scope domain.Scope, profile domain.Profile, id string, fence *domain.Fence, action string, operation func(*postgres.Index) error) error {
+	schema, err := SchemaName(scope.TenantID(), profile)
 	if err != nil {
 		return err
 	}
-	tenant, err := a.acquire(ctx, scope.TenantID())
+	key := indexKey{scope.TenantID(), profile.Storage}
+	tenant, err := a.acquire(ctx, key, profile)
 	if errors.Is(err, domain.ErrStorageUnavailable) {
 		// A purged tenant has no schema left. Report it as its owner being
 		// deleted, as a replica that still holds its pool does. A check that
@@ -189,18 +253,23 @@ func (a *Adapter) write(ctx context.Context, scope domain.Scope, id, action stri
 		if err := requireLiveOwner(ctx, tx, scope); err != nil {
 			return err
 		}
+		if fence != nil {
+			if err := holdTask(ctx, tx, scope, profile, id, *fence); err != nil {
+				return err
+			}
+		}
 		if err := lock(ctx, tx, documentLockKey(schema, scope.OrganizationID(), id)); err != nil {
 			return err
 		}
-		if err := operation(tenant.index); err != nil {
-			return a.failed(scope.TenantID(), nil, action, err)
+		if err := operation(tenant.write); err != nil {
+			return a.failed(key, nil, action, err)
 		}
 		return nil
 	})
 	<-tenant.writes
 	tenant.use.RUnlock()
 	if errors.Is(err, domain.ErrStorageUnavailable) {
-		a.discard(scope.TenantID(), tenant)
+		a.discard(key, tenant)
 	}
 	return err
 }
@@ -243,6 +312,27 @@ func requireLiveOwner(ctx context.Context, tx pgx.Tx, scope domain.Scope) error 
 	return nil
 }
 
+// holdTask locks the indexing task of a fenced write FOR SHARE until the
+// write ends, and refuses one that is gone, at another revision, or no
+// longer leased by the writer. A removal deletes the task, which waits for
+// the lock, before it deletes the passages; a newer revision updates it the
+// same way. Lock order: the task row, then the document lock.
+func holdTask(ctx context.Context, tx pgx.Tx, scope domain.Scope, profile domain.Profile, documentID string, fence domain.Fence) error {
+	var held bool
+	err := tx.QueryRow(ctx, `
+		SELECT true FROM indexing_tasks
+		WHERE id = $1 AND tenant_id = $2 AND organization_id = $3 AND entry_id::text = $4 AND storage_number = $5
+		  AND revision = $6 AND lease_token = $7 AND lease_expires_at > clock_timestamp()
+		FOR SHARE`, fence.TaskID, scope.TenantID(), scope.OrganizationID(), documentID, profile.Storage, fence.Revision, fence.Token).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrFenced
+	}
+	if err != nil {
+		return fmt.Errorf("hold indexing task: %w", err)
+	}
+	return nil
+}
+
 // lock takes a transaction-level advisory lock, shared by every process.
 func lock(ctx context.Context, tx pgx.Tx, key string) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
@@ -266,11 +356,11 @@ func (a *Adapter) withTransaction(ctx context.Context, operation func(pgx.Tx) er
 // failed wraps an amoxtli error. A missing table or schema means the tenant
 // storage was dropped after its pool was opened: the error becomes
 // ErrStorageUnavailable and, when tenant is given, the tenant is discarded.
-func (a *Adapter) failed(tenantID string, tenant *tenantIndex, action string, err error) error {
+func (a *Adapter) failed(key indexKey, tenant *tenantIndex, action string, err error) error {
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) && (postgresError.Code == "42P01" || postgresError.Code == "3F000") {
 		if tenant != nil {
-			a.discard(tenantID, tenant)
+			a.discard(key, tenant)
 		}
 		return fmt.Errorf("%w: %s in the index: %w", domain.ErrStorageUnavailable, action, err)
 	}
@@ -279,9 +369,9 @@ func (a *Adapter) failed(tenantID string, tenant *tenantIndex, action string, er
 
 // acquire returns the tenant with its use lock held shared. The caller
 // releases it with tenant.use.RUnlock.
-func (a *Adapter) acquire(ctx context.Context, tenantID string) (*tenantIndex, error) {
+func (a *Adapter) acquire(ctx context.Context, key indexKey, profile domain.Profile) (*tenantIndex, error) {
 	for {
-		tenant, err := a.tenant(ctx, tenantID)
+		tenant, err := a.tenant(ctx, key, profile)
 		if err != nil {
 			return nil, err
 		}
@@ -293,12 +383,13 @@ func (a *Adapter) acquire(ctx context.Context, tenantID string) (*tenantIndex, e
 	}
 }
 
-// tenant returns the published index of a tenant, opening it first if needed.
-// The adapter lock guards the maps only: opening happens outside it, so one
-// slow tenant never stalls the others. A tenant has one open in flight at
-// most, so its first users never hold more than one pool between them.
-func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, error) {
-	schema, err := SchemaName(tenantID)
+// tenant returns the published index of a tenant under a profile, opening
+// it first if needed. The adapter lock guards the maps only: opening happens
+// outside it, so one slow tenant never stalls the others. An index has one
+// open in flight at most, so its first users never hold more than one pool
+// between them.
+func (a *Adapter) tenant(ctx context.Context, key indexKey, profile domain.Profile) (*tenantIndex, error) {
+	schema, err := SchemaName(key.tenant, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -313,11 +404,11 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 			a.mu.Unlock()
 			return nil, errClosed
 		}
-		if tenant, ok := a.tenants[tenantID]; ok {
+		if tenant, ok := a.tenants[key]; ok {
 			a.mu.Unlock()
 			return tenant, nil
 		}
-		if opening, ok := a.opening[tenantID]; ok {
+		if opening, ok := a.opening[key]; ok {
 			a.mu.Unlock()
 			// The open in flight belongs to another request and may fail
 			// with it, so its outcome is not shared: look again once it ends.
@@ -329,18 +420,18 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 			continue
 		}
 		opening := make(chan struct{})
-		a.opening[tenantID] = opening
-		retirements := a.retirements[tenantID]
+		a.opening[key] = opening
+		retirements := a.retirements[key.tenant]
 		a.mu.Unlock()
 
-		opened, err := a.open(ctx, schema)
+		opened, err := a.open(ctx, schema, profile)
 		if err != nil {
 			a.mu.Lock()
-			a.endOpening(tenantID, opening)
+			a.endOpening(key, opening)
 			a.mu.Unlock()
 			return nil, err
 		}
-		tenant, err := a.publish(tenantID, opening, opened, retirements)
+		tenant, err := a.publish(key, opening, opened, retirements)
 		if err != nil {
 			return nil, err
 		}
@@ -350,10 +441,10 @@ func (a *Adapter) tenant(ctx context.Context, tenantID string) (*tenantIndex, er
 	}
 }
 
-// endOpening wakes the first users waiting for the open in flight of a
-// tenant. The caller holds the adapter lock.
-func (a *Adapter) endOpening(tenantID string, opening chan struct{}) {
-	delete(a.opening, tenantID)
+// endOpening wakes the first users waiting for the open in flight of an
+// index. The caller holds the adapter lock.
+func (a *Adapter) endOpening(key indexKey, opening chan struct{}) {
+	delete(a.opening, key)
 	close(opening)
 }
 
@@ -361,30 +452,32 @@ func (a *Adapter) endOpening(tenantID string, opening chan struct{}) {
 // index of that tenant. It returns nil when the tenant was retired while the
 // index was opening: the index may belong to storage that was dropped since,
 // so it is closed and the caller opens again.
-func (a *Adapter) publish(tenantID string, opening chan struct{}, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
+func (a *Adapter) publish(key indexKey, opening chan struct{}, opened *tenantIndex, retirements uint64) (*tenantIndex, error) {
 	a.mu.Lock()
-	a.endOpening(tenantID, opening)
+	a.endOpening(key, opening)
 	switch {
 	case a.closed:
 		a.mu.Unlock()
 		opened.pool.Close()
 		return nil, errClosed
-	case a.retirements[tenantID] != retirements:
+	case a.retirements[key.tenant] != retirements:
 		a.mu.Unlock()
 		opened.pool.Close()
 		return nil, nil
 	}
-	a.tenants[tenantID] = opened
+	a.tenants[key] = opened
 	a.mu.Unlock()
 	return opened, nil
 }
 
-// open builds the pool and the index of a tenant and makes amoxtli create its
-// tables. amoxtli does that on its first call and remembers a failure for the
-// life of the index value, so an index is published only once that call
-// succeeded. Two first calls on one schema can collide on CREATE TABLE IF NOT
-// EXISTS, so the call holds a lock on the schema, shared by every process.
-func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error) {
+// open builds the pool and the indexes of a tenant under a profile and makes
+// amoxtli create its tables, their vector column of the dimension of the
+// profile. amoxtli does that on the first call of each index value and
+// remembers a failure for the life of the value, so an index is published
+// only once the first call of each succeeded. Two first calls on one schema can
+// collide on CREATE TABLE IF NOT EXISTS, so they hold a lock on the schema,
+// shared by every process.
+func (a *Adapter) open(ctx context.Context, schema string, profile domain.Profile) (*tenantIndex, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, tenantPoolConfig(a.base, schema))
 	if err != nil {
 		return nil, fmt.Errorf("open tenant index pool: %w", err)
@@ -395,14 +488,34 @@ func (a *Adapter) open(ctx context.Context, schema string) (*tenantIndex, error)
 		pool.Close()
 		return nil, err
 	}
-	tenant := &tenantIndex{pool: pool, index: postgres.NewIndex(pool, nil), writes: make(chan struct{}, tenantPoolMaxConns)}
+	options := []postgres.OptionFunc{
+		postgres.WithVectorSize(profile.Model.Dimension),
+		postgres.WithEmbeddingsModel(profile.Model.Name),
+		postgres.WithMaxWords(profile.ChunkWords),
+		postgres.WithTextSearchConfig(profile.TextSearchConfig),
+	}
+	tenant := &tenantIndex{
+		pool:   pool,
+		write:  postgres.NewIndex(pool, vectorClient{}, options...),
+		search: postgres.NewIndex(pool, nil, options...),
+		hybrid: postgres.NewIndex(pool, queryVectorClient{}, options...),
+		writes: make(chan struct{}, tenantPoolMaxConns),
+	}
 	err = a.withTransaction(ctx, func(tx pgx.Tx) error {
 		if err := lock(ctx, tx, schema); err != nil {
 			return err
 		}
-		// No organization is named "-", so this search reads no passage.
-		_, err := tenant.index.Search(ctx, "-", index.SearchOptions{MaxResults: 1, Collections: []model.CollectionID{"-"}})
-		return err
+		// No organization is named "-", so no call reads or deletes a
+		// passage, and none embeds anything: a search of the hybrid index
+		// would ask for the vector of its query.
+		if _, err := tenant.search.Search(ctx, "-", index.SearchOptions{MaxResults: 1, Collections: []model.CollectionID{"-"}}); err != nil {
+			return err
+		}
+		dummy := &url.URL{Scheme: sourceScheme, Host: "-", Path: "/-"}
+		if err := tenant.write.DeleteBySource(ctx, dummy); err != nil {
+			return err
+		}
+		return tenant.hybrid.DeleteBySource(ctx, dummy)
 	})
 	if err != nil {
 		// The schema can be dropped between the check above and the call.
@@ -421,6 +534,18 @@ func tenantPoolConfig(base *pgxpool.Config, schema string) *pgxpool.Config {
 	// A connection of this pool resolves amoxtli's unqualified names in the
 	// tenant schema for its whole life.
 	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	// The vector ranking filters by organization and readable documents in
+	// its WHERE clause, and must rank every row that passes. pgvector's HNSW
+	// index serves plain index scans only, and filters the candidates its
+	// scan collected, which the nearer chunks of other documents can fill.
+	// Plain index scans are therefore off for the whole pool: the vector
+	// ranking computes an exact distance for every chunk that passes the
+	// filter, which applies through the metadata and collection tables, and
+	// sorts them, so its cost follows the chunks the planner reads, up to
+	// every chunk of the tenant schema. Lookups and the full-text ranking
+	// use bitmap scans instead, which the GIN index of the latter needs
+	// anyway.
+	config.ConnConfig.RuntimeParams["enable_indexscan"] = "off"
 	config.MaxConns = tenantPoolMaxConns
 	config.MinConns = 0
 	config.MinIdleConns = 0
@@ -439,11 +564,11 @@ func requireSchema(ctx context.Context, pool *pgxpool.Pool, schema string) error
 	return nil
 }
 
-func (a *Adapter) discard(tenantID string, tenant *tenantIndex) {
+func (a *Adapter) discard(key indexKey, tenant *tenantIndex) {
 	a.mu.Lock()
-	if a.tenants[tenantID] == tenant {
-		delete(a.tenants, tenantID)
-		a.retirements[tenantID]++
+	if a.tenants[key] == tenant {
+		delete(a.tenants, key)
+		a.retirements[key.tenant]++
 	}
 	a.mu.Unlock()
 	tenant.retire()
@@ -460,17 +585,23 @@ func (t *tenantIndex) retire() {
 	}
 }
 
-// RetireTenant closes the pool and the index of a tenant once its operations
-// in flight have returned. An index still opening is not waited for: it is
-// closed instead of published. The next operation for that tenant starts
-// from a fresh pool and index. Retiring an unknown tenant closes nothing.
+// RetireTenant closes the pools and the indexes of a tenant, under every
+// profile, once their operations in flight have returned. An index still
+// opening is not waited for: it is closed instead of published. The next
+// operation for that tenant starts from a fresh pool and index. Retiring an
+// unknown tenant closes nothing.
 func (a *Adapter) RetireTenant(tenantID string) {
 	a.mu.Lock()
 	a.retirements[tenantID]++
-	tenant, ok := a.tenants[tenantID]
-	delete(a.tenants, tenantID)
+	var retired []*tenantIndex
+	for key, tenant := range a.tenants {
+		if key.tenant == tenantID {
+			retired = append(retired, tenant)
+			delete(a.tenants, key)
+		}
+	}
 	a.mu.Unlock()
-	if ok {
+	for _, tenant := range retired {
 		tenant.retire()
 	}
 }
@@ -479,7 +610,7 @@ func (a *Adapter) RetireTenant(tenantID string) {
 func (a *Adapter) Close() {
 	a.mu.Lock()
 	tenants := a.tenants
-	a.tenants = make(map[string]*tenantIndex)
+	a.tenants = make(map[indexKey]*tenantIndex)
 	a.closed = true
 	a.mu.Unlock()
 	for _, tenant := range tenants {

@@ -105,6 +105,7 @@ func (f *indexFixture) newTenant(t *testing.T) string {
 		// nothing.
 		err := f.asTenant(tenantID, func(tx pgx.Tx) error {
 			for _, statement := range []string{
+				`DELETE FROM organization_index_profiles WHERE tenant_id = $1`,
 				`DELETE FROM resource_deletions WHERE tenant_id = $1`,
 				`DELETE FROM tenancy_events WHERE tenant_id = $1`,
 				`DELETE FROM organizations WHERE tenant_id = $1`,
@@ -160,7 +161,7 @@ func (f *indexFixture) asTenant(tenantID string, statements func(pgx.Tx) error) 
 // dropped, with the grants of migration 000021.
 func (f *indexFixture) createSchema(t *testing.T, tenantID string) {
 	t.Helper()
-	schema, err := SchemaName(tenantID)
+	schema, err := SchemaName(tenantID, testProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func (f *indexFixture) createSchema(t *testing.T, tenantID string) {
 
 func (f *indexFixture) dropSchema(t *testing.T, tenantID string) {
 	t.Helper()
-	schema, err := SchemaName(tenantID)
+	schema, err := SchemaName(tenantID, testProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func mustScope(t *testing.T, tenantID, organizationID string) domain.Scope {
 
 func searchDocuments(t *testing.T, adapter *Adapter, scope domain.Scope, query string) []string {
 	t.Helper()
-	found, err := adapter.Search(context.Background(), scope, query, 10)
+	found, err := adapter.Search(context.Background(), scope, testProfile, query, 10, indexed(t, adapter, scope, testProfile))
 	if err != nil {
 		t.Fatalf("search %q: %v", query, err)
 	}
@@ -231,19 +232,19 @@ func TestIndexFindsADocumentOnlyInItsOrganizationAndTenant(t *testing.T) {
 			{ID: "p1", Text: "The zephyrine protocol governs the northern relay."},
 			{ID: "p2", Text: "Maintenance windows are announced one week ahead."},
 		}}
-		if err := fixture.adapter.Replace(ctx, a1, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, a1, testProfile, vectored(document)); err != nil {
 			t.Fatalf("index for a1: %v", err)
 		}
 		// The same identifiers in another organization and another tenant
 		// must stay separate documents.
 		other := domain.Document{ID: "handbook", Passages: []domain.Passage{{ID: "p1", Text: "Quarterly budget of the southern office."}}}
 		for _, scope := range []domain.Scope{a2, b1} {
-			if err := fixture.adapter.Replace(ctx, scope, other); err != nil {
+			if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(other)); err != nil {
 				t.Fatalf("index for %s: %v", scope.OrganizationID(), err)
 			}
 		}
 
-		found, err := fixture.adapter.Search(ctx, a1, "zephyrine", 10)
+		found, err := fixture.adapter.Search(ctx, a1, testProfile, "zephyrine", 10, indexed(t, fixture.adapter, a1, testProfile))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,13 +273,13 @@ func TestIndexReplaceAndDeleteStayInTheirScope(t *testing.T) {
 		second := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
 		for _, scope := range []domain.Scope{first, second} {
 			document := domain.Document{ID: "notes", Passages: []domain.Passage{{ID: "p1", Text: "The obsidian ledger is archived."}}}
-			if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+			if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 				t.Fatal(err)
 			}
 		}
 
 		replacement := domain.Document{ID: "notes", Passages: []domain.Passage{{ID: "p9", Text: "The cobalt register replaces it."}}}
-		if err := fixture.adapter.Replace(ctx, first, replacement); err != nil {
+		if err := fixture.adapter.Replace(ctx, first, testProfile, vectored(replacement)); err != nil {
 			t.Fatal(err)
 		}
 		if ids := searchDocuments(t, fixture.adapter, first, "obsidian"); len(ids) != 0 {
@@ -291,10 +292,10 @@ func TestIndexReplaceAndDeleteStayInTheirScope(t *testing.T) {
 			t.Fatalf("replacing in one organization changed another: %v", ids)
 		}
 
-		if err := fixture.adapter.Delete(ctx, first, "notes"); err != nil {
+		if err := fixture.adapter.Delete(ctx, first, testProfile, "notes"); err != nil {
 			t.Fatal(err)
 		}
-		if err := fixture.adapter.Delete(ctx, first, "notes"); err != nil {
+		if err := fixture.adapter.Delete(ctx, first, testProfile, "notes"); err != nil {
 			t.Fatalf("deleting an absent document: %v", err)
 		}
 		if ids := searchDocuments(t, fixture.adapter, first, "cobalt"); len(ids) != 0 {
@@ -312,10 +313,10 @@ func TestIndexTablesLiveInTheTenantSchemaOwnedByTheApplicationRole(t *testing.T)
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
 		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A vermilion marker."}}}
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatal(err)
 		}
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,7 +335,7 @@ func TestIndexTablesLiveInTheTenantSchemaOwnedByTheApplicationRole(t *testing.T)
 		}
 
 		var path string
-		if err := fixture.adapter.tenants[tenantID].pool.QueryRow(ctx, `SHOW search_path`).Scan(&path); err != nil {
+		if err := fixture.adapter.tenants[indexKey{tenantID, testProfile.Storage}].pool.QueryRow(ctx, `SHOW search_path`).Scan(&path); err != nil {
 			t.Fatal(err)
 		}
 		if want := schema + ",public"; path != want {
@@ -346,7 +347,7 @@ func TestIndexTablesLiveInTheTenantSchemaOwnedByTheApplicationRole(t *testing.T)
 func TestIndexRefusesATenantWithoutSchema(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		scope := mustScope(t, randomUUID(t), randomUUID(t))
-		_, err := fixture.adapter.Search(context.Background(), scope, "anything", 10)
+		_, err := fixture.adapter.Search(context.Background(), scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 		if !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("error = %v, want ErrStorageUnavailable", err)
 		}
@@ -362,7 +363,7 @@ func TestIndexStartsFreshAfterATenantIsRetired(t *testing.T) {
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
 		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A saffron beacon."}}}
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatal(err)
 		}
 
@@ -375,7 +376,7 @@ func TestIndexStartsFreshAfterATenantIsRetired(t *testing.T) {
 		if ids := searchDocuments(t, fixture.adapter, scope, "saffron"); len(ids) != 0 {
 			t.Fatalf("a purged document came back: %v", ids)
 		}
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatalf("index after the schema was recreated: %v", err)
 		}
 		if ids := searchDocuments(t, fixture.adapter, scope, "saffron"); len(ids) != 1 {
@@ -390,7 +391,7 @@ func TestIndexRecoversAfterAFailedFirstUse(t *testing.T) {
 	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
 		ctx := context.Background()
 		tenantID := fixture.newTenant(t)
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +401,7 @@ func TestIndexRecoversAfterAFailedFirstUse(t *testing.T) {
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
 		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "An indigo lantern."}}}
 
-		if err := fixture.adapter.Replace(ctx, scope, document); err == nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err == nil {
 			t.Fatal("indexing without CREATE on the schema must fail")
 		}
 		if len(fixture.adapter.tenants) != 0 {
@@ -410,7 +411,7 @@ func TestIndexRecoversAfterAFailedFirstUse(t *testing.T) {
 		if _, err := fixture.owner.Exec(ctx, fmt.Sprintf(`GRANT CREATE ON SCHEMA %s TO rag_app`, schema)); err != nil {
 			t.Fatal(err)
 		}
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatalf("index after the grant: %v", err)
 		}
 		if ids := searchDocuments(t, fixture.adapter, scope, "indigo"); len(ids) != 1 {
@@ -425,7 +426,7 @@ func TestIndexConcurrentReplaceKeepsOneVersion(t *testing.T) {
 		tenantID := fixture.newTenant(t)
 		organizationID := fixture.newOrganization(t, tenantID)
 		scope := mustScope(t, tenantID, organizationID)
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -448,7 +449,7 @@ func TestIndexConcurrentReplaceKeepsOneVersion(t *testing.T) {
 				go func() {
 					defer writers.Done()
 					<-release
-					if err := fixture.adapter.Replace(ctx, scope, versions[writer%2]); err != nil {
+					if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(versions[writer%2])); err != nil {
 						failures <- err
 					}
 				}()
@@ -486,7 +487,7 @@ func TestIndexSearchLimitBoundsPassages(t *testing.T) {
 		}
 		small := domain.Document{ID: "small", Passages: []domain.Passage{{ID: "p0", Text: "One note on a quasar."}}}
 		for _, document := range []domain.Document{large, small} {
-			if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+			if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -499,7 +500,7 @@ func TestIndexSearchLimitBoundsPassages(t *testing.T) {
 		}
 
 		for _, limit := range []int{1, 3} {
-			found, err := fixture.adapter.Search(ctx, scope, "quasar", limit)
+			found, err := fixture.adapter.Search(ctx, scope, testProfile, "quasar", limit, indexed(t, fixture.adapter, scope, testProfile))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -507,7 +508,7 @@ func TestIndexSearchLimitBoundsPassages(t *testing.T) {
 				t.Fatalf("limit %d returned %d passages in %+v", limit, got, found)
 			}
 		}
-		found, err := fixture.adapter.Search(ctx, scope, "quasar", 20)
+		found, err := fixture.adapter.Search(ctx, scope, testProfile, "quasar", 20, indexed(t, fixture.adapter, scope, testProfile))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -523,15 +524,15 @@ func TestIndexReportsStorageDroppedUnderAnOpenPool(t *testing.T) {
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
 		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A malachite seal."}}}
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatal(err)
 		}
 
 		fixture.dropSchema(t, tenantID)
-		if _, err := fixture.adapter.Search(ctx, scope, "malachite", 10); !errors.Is(err, domain.ErrStorageUnavailable) {
+		if _, err := fixture.adapter.Search(ctx, scope, testProfile, "malachite", 10, indexed(t, fixture.adapter, scope, testProfile)); !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("search after the schema was dropped: %v, want ErrStorageUnavailable", err)
 		}
-		if err := fixture.adapter.Replace(ctx, scope, document); !errors.Is(err, domain.ErrStorageUnavailable) {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); !errors.Is(err, domain.ErrStorageUnavailable) {
 			t.Fatalf("replace after the schema was dropped: %v, want ErrStorageUnavailable", err)
 		}
 		if len(fixture.adapter.tenants) != 0 {
@@ -539,7 +540,7 @@ func TestIndexReportsStorageDroppedUnderAnOpenPool(t *testing.T) {
 		}
 
 		fixture.createSchema(t, tenantID)
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatalf("replace after the schema was recreated: %v", err)
 		}
 		if ids := searchDocuments(t, fixture.adapter, scope, "malachite"); len(ids) != 1 {
@@ -560,7 +561,7 @@ func TestIndexRetireWaitsForAWriteInFlight(t *testing.T) {
 		if ids := searchDocuments(t, fixture.adapter, scope, "cerulean"); len(ids) != 0 {
 			t.Fatalf("results = %v", ids)
 		}
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -581,7 +582,7 @@ func TestIndexRetireWaitsForAWriteInFlight(t *testing.T) {
 		t.Cleanup(unlock)
 
 		written := make(chan error, 1)
-		go func() { written <- fixture.adapter.Replace(ctx, scope, document) }()
+		go func() { written <- fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)) }()
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			var waiting int
@@ -632,7 +633,7 @@ func TestIndexFirstUseSurvivesARetirement(t *testing.T) {
 		ctx := context.Background()
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -654,7 +655,7 @@ func TestIndexFirstUseSurvivesARetirement(t *testing.T) {
 
 		searched := make(chan error, 1)
 		go func() {
-			_, err := fixture.adapter.Search(ctx, scope, "anything", 10)
+			_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 			searched <- err
 		}()
 		deadline := time.Now().Add(10 * time.Second)
@@ -678,7 +679,7 @@ func TestIndexFirstUseSurvivesARetirement(t *testing.T) {
 		if err := <-searched; err != nil {
 			t.Fatalf("first use across a retirement: %v", err)
 		}
-		if fixture.adapter.retirements[tenantID] == before || fixture.adapter.tenants[tenantID] == nil {
+		if fixture.adapter.retirements[tenantID] == before || fixture.adapter.tenants[indexKey{tenantID, testProfile.Storage}] == nil {
 			t.Fatal("the tenant must end with an index opened after its retirement")
 		}
 	})
@@ -691,7 +692,7 @@ func TestIndexReportsStorageDroppedDuringFirstUse(t *testing.T) {
 		ctx := context.Background()
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -712,7 +713,7 @@ func TestIndexReportsStorageDroppedDuringFirstUse(t *testing.T) {
 
 		searched := make(chan error, 1)
 		go func() {
-			_, err := fixture.adapter.Search(ctx, scope, "anything", 10)
+			_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 			searched <- err
 		}()
 		deadline := time.Now().Add(10 * time.Second)
@@ -755,7 +756,7 @@ func TestIndexFirstUsersShareOneOpen(t *testing.T) {
 		ctx := context.Background()
 		tenantID := fixture.newTenant(t)
 		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -779,7 +780,7 @@ func TestIndexFirstUsersShareOneOpen(t *testing.T) {
 		searched := make(chan error, users)
 		for range users {
 			go func() {
-				_, err := fixture.adapter.Search(ctx, scope, "anything", 10)
+				_, err := fixture.adapter.Search(ctx, scope, testProfile, "anything", 10, indexed(t, fixture.adapter, scope, testProfile))
 				searched <- err
 			}()
 		}
@@ -828,16 +829,16 @@ func TestIndexRowsCanBeDeletedByTheMigrationOwner(t *testing.T) {
 		organizationID := fixture.newOrganization(t, tenantID)
 		scope := mustScope(t, tenantID, organizationID)
 		document := domain.Document{ID: "doc", Passages: []domain.Passage{{ID: "p1", Text: "A cobalt anchor."}}}
-		if err := fixture.adapter.Replace(ctx, scope, document); err != nil {
+		if err := fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)); err != nil {
 			t.Fatal(err)
 		}
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
 		prefix := "rag://" + organizationID + "/%"
-		// The document carries no metadata, so only its chunks have rows.
-		for table, rows := range map[string]int64{"amoxtli_chunks": 1, "amoxtli_document_metadata": 0} {
+		// The document carries its entry key, so its metadata has a row too.
+		for table, rows := range map[string]int64{"amoxtli_chunks": 1, "amoxtli_document_metadata": 1} {
 			tag, err := fixture.owner.Exec(ctx, fmt.Sprintf(`DELETE FROM %s.%s WHERE source LIKE $1`, schema, table), prefix)
 			if err != nil {
 				t.Fatalf("delete from %s as the owner: %v", table, err)
@@ -865,7 +866,7 @@ func TestIndexWritesOfATenantHoldABoundedShareOfTheApplicationPool(t *testing.T)
 		if ids := searchDocuments(t, fixture.adapter, scope, "anything"); len(ids) != 0 {
 			t.Fatalf("results = %v", ids)
 		}
-		schema, err := SchemaName(tenantID)
+		schema, err := SchemaName(tenantID, testProfile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -897,7 +898,7 @@ func TestIndexWritesOfATenantHoldABoundedShareOfTheApplicationPool(t *testing.T)
 		written := make(chan error, writers)
 		for n := range writers {
 			document := domain.Document{ID: fmt.Sprintf("doc-%d", n), Passages: []domain.Passage{{ID: "p1", Text: "A viridian compass."}}}
-			go func() { written <- fixture.adapter.Replace(ctx, scope, document) }()
+			go func() { written <- fixture.adapter.Replace(ctx, scope, testProfile, vectored(document)) }()
 		}
 		reached := false
 		settled := time.Now().Add(300 * time.Millisecond)
@@ -921,7 +922,7 @@ func TestIndexWritesOfATenantHoldABoundedShareOfTheApplicationPool(t *testing.T)
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		extra := domain.Document{ID: "doc-extra", Passages: []domain.Passage{{ID: "p1", Text: "A viridian compass."}}}
-		if err := fixture.adapter.Replace(canceled, scope, extra); !errors.Is(err, context.Canceled) {
+		if err := fixture.adapter.Replace(canceled, scope, testProfile, vectored(extra)); !errors.Is(err, context.Canceled) {
 			t.Fatalf("a canceled write waiting for its turn = %v, want its context error", err)
 		}
 

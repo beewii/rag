@@ -12,6 +12,11 @@ import (
 
 const sourceScheme = "rag"
 
+// entryKey is the document metadata that holds the catalog entry of a
+// document, which every search filters by. The "_" prefix reserves it to the
+// application: amoxtli filters by it and never publishes it.
+const entryKey = model.ReservedMetadataPrefix + "rag_entry"
+
 // source is the amoxtli document source of one document of one organization.
 // The purge hook selects the rows of an organization by this prefix.
 func source(organizationID, documentID string) *url.URL {
@@ -31,6 +36,7 @@ func documentID(organizationID string, source *url.URL) (string, bool) {
 // document adapts a core document to the amoxtli model: one flat section per
 // passage, and the organization as its only collection.
 type document struct {
+	entry      string
 	source     *url.URL
 	collection model.Collection
 	sections   []model.Section
@@ -39,6 +45,7 @@ type document struct {
 
 func newDocument(scope domain.Scope, item domain.Document) *document {
 	doc := &document{
+		entry:      item.ID,
 		source:     source(scope.OrganizationID(), item.ID),
 		collection: model.NewCollection(model.CollectionID(scope.OrganizationID()), "", ""),
 	}
@@ -54,6 +61,12 @@ func newDocument(scope domain.Scope, item domain.Document) *document {
 		doc.content = append(doc.content, '\n')
 	}
 	return doc
+}
+
+// Metadata records the catalog entry of the document, its identifier, under
+// entryKey.
+func (d *document) Metadata() map[string]any {
+	return map[string]any{entryKey: d.entry}
 }
 
 func (d *document) ID() model.DocumentID { return model.DocumentID(d.source.String()) }

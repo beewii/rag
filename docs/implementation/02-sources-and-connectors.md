@@ -255,6 +255,40 @@ Settled in #16; the adapter is `internal/adapter/driven/smb`.
 - Webhook signing secrets keep their current storage: in clear, behind
   column grants (migration `000011`). This epic does not change them.
 
+### Sources screens
+
+Settled in #18.
+
+- The Sources screens sit in a Knowledge group of the organization
+  navigation, shown to holders of `manage_sources` only. Every route checks
+  that permission, reads and confirmations included, and none takes the
+  console write gate.
+- Adding a source validates the location and the credential before any
+  write, then declares the source and attaches the credential in two
+  transactions, and tests the connection when the person asks for it.
+  Testing saves the source first, since a test reads the stored source and
+  its sealed credential. A credential that fails to attach leaves a saved
+  source without one: its page says so and its credential form completes it,
+  so a retry never declares the source twice.
+- The source page edits the name and the location, replaces the credential,
+  tests the connection, and disables or enables the source, each in its own
+  form. The edit and credential forms carry the version they were rendered
+  from; a stale one is a conflict, and a refused edit keeps that version
+  with the values typed. Disabling, enabling, and removing carry none, as
+  their use cases take none: they act on the source as stored, whatever its
+  configuration. The provider of a source never changes. Removal goes
+  through a confirmation page.
+- Credential fields are always rendered empty, the routes accept
+  URL-encoded forms only, and the screens show the classified outcome of the
+  last test, never a provider message.
+- A rule of the domain that refuses a value is shown as one translated error
+  for its form; the fields the HTTP adapter parses itself, such as the SMB
+  port, get their own error.
+- A connection test runs within the request. `RAG_SOURCE_TEST_TIMEOUT`, 10
+  seconds by default and at most 20, keeps it inside the 30-second write
+  timeout of the server; `RAG_SOURCE_DIAL_TIMEOUT`, 5 seconds by default,
+  bounds one dial and never exceeds the test timeout.
+
 ### Personal data
 
 - The name of a source, its endpoint, bucket or share, its path prefix, and
@@ -275,12 +309,12 @@ Settled in #16; the adapter is `internal/adapter/driven/smb`.
 | Google Drive and other hosted drives | Post-MVP, #17 |
 | An external key manager or KMS as the key provider. The key identifiers leave room for it. | A later review, when a deployment requires it |
 | Export of sources, without their credentials | #59, with the epic 9 review |
-| The removal of the catalog and index content of a removed source | Epic 3 review (#20) |
-| Suspension of a source owner: whether its sources keep synchronizing | Epic 3 review (#20) |
-| The database role and the process that run background connector work | Epic 3 review (#20) |
+| The removal of the catalog and index content of a removed source | Settled by the [epic 3 review](03-synchronization-and-catalog.md#source-removal): a durable cleanup |
+| Suspension of a source owner: whether its sources keep synchronizing | Settled by the [epic 3 review](03-synchronization-and-catalog.md#scheduling): synchronization pauses |
+| The database role and the process that run background connector work | Settled by the [epic 3 review](03-synchronization-and-catalog.md#run-identity): the worker, as `rag_app` |
 | Inheriting native permissions from sources | A later extension |
 | Kerberos authentication to SMB shares, and an operator setting that refuses an SMB share without encryption | A later review, when a deployment requires it |
-| Reading the exact version an earlier discovery reported, which needs the port to name a version | Epic 3 review (#20) |
+| Reading the exact version an earlier discovery reported, which needs the port to name a version | Deferred by the [epic 3 review](03-synchronization-and-catalog.md#change-detection) to a later review |
 | Endpoints behind a private certificate authority | A later review, when a deployment requires it |
 
 ## Exit criteria

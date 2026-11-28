@@ -44,6 +44,11 @@ type failureError struct {
 func (e *failureError) Error() string { return "smb " + e.operation + ": " + string(e.class) }
 func (e *failureError) Unwrap() error { return e.cause }
 
+// Outcome is the class of the failure.
+func (e *failureError) Outcome() domain.TestOutcome { return e.class }
+
+var _ domain.Classified = (*failureError)(nil)
+
 // failure replaces err. When ctx ended, the error that follows is often the
 // closed connection: the context error is then the cause.
 func failure(ctx context.Context, operation string, err error) error {

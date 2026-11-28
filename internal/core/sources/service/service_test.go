@@ -551,6 +551,9 @@ func TestSetCredentialRefusesBeforeTheStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if keyless.CredentialsAvailable() || !sources.CredentialsAvailable() {
+		t.Fatalf("CredentialsAvailable() = %v without a key and %v with one", keyless.CredentialsAvailable(), sources.CredentialsAvailable())
+	}
 	if _, err := keyless.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, secret()); !errors.Is(err, domain.ErrCredentialUnavailable) {
 		t.Fatalf("credential without a key = %v", err)
 	}

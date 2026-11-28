@@ -68,6 +68,18 @@ purpose rather than retaining personal data indefinitely.
 The points below are engineering recommendations to evaluate against the actual
 purposes, data, people, and jurisdictions.
 
+## Plugin settings
+
+Plugin configuration and secrets (`plugin_configs`, `plugin_secrets`) are not
+part of the provisioning export or of any data subject request tooling. They
+must never hold personal data: a plugin stores only its own technical
+settings, such as a greeting text or an API token. A secret is write-only in
+the plugin pages: they show whether one is stored, never its value, and leave
+the input blank. Secrets are sealed with
+`RAG_PLUGINS_SECRET_KEY`; keep that key out of Git and images, and plan
+for its loss, since rotation is not supported and a new key makes every
+stored secret unreadable.
+
 ## Provisioning export data
 
 `provision export --output <new-file>` is an explicit operator export of account
@@ -136,13 +148,21 @@ RAG processes documents it does not own. See
 - [ ] Original files are never stored durably; any temporary file has a
       bounded lifetime and a cleanup path that also runs after a failure.
 - [ ] Retention of extracted text and chunks is decided per purpose rather
-      than inherited from a library default.
+      than inherited from a library default. Extracted text is never
+      persisted: it lives in the memory of one processing, from extraction to
+      indexing, and never reaches a log, a response, a run or a file; the
+      index keeps the text of indexed passages only. OCR runs inside RAG, so
+      it is no processor. See the
+      [epic 4 review](implementation/04-extraction.md).
 - [ ] A deletion in the source propagates to the catalog, chunks, embeddings,
       and search indexes.
-- [ ] Embedding calls send document text to Xolo, and passages returned to
-      Chat reach Xolo and its model providers. Xolo, those providers, and any
-      external extraction or OCR provider appear in the processor inventory,
-      including any transfer outside the EEA.
+- [ ] Embedding calls send passage text to indecis-serve, which the
+      operator runs; a third party running it is a processor. Vectors are
+      derived personal data, protected like passage text. Passages returned
+      to Chat reach Xolo and its model providers. Those providers, and any
+      external embedding, extraction or OCR provider, appear in the processor
+      inventory, including any transfer outside the EEA. See the
+      [epic 5 review](implementation/05-indexing.md#personal-data).
 - [ ] Access tokens received from Chat are verified, never stored, and never
       logged.
 - [ ] Search queries and retrieved passages stay out of logs.
@@ -156,11 +176,34 @@ RAG processes documents it does not own. See
 - [ ] Source metadata (name, endpoint, bucket or share, path prefix, account
       name of the credential) appears in the inventory, lives as long as its
       source, and stays out of logs, which carry source identifiers only.
+- [ ] The document catalog (names, paths or keys, size, type, modification
+      time, version) appears in the inventory as document-derived data. An
+      entry lives while its document is in the source, until two complete
+      discoveries omit it, its source is removed, or its owner is purged. Run
+      records hold identifiers, counters and classified reasons, and leave
+      under `RAG_SYNC_RUN_RETENTION`; the schedule of a source holds
+      identifiers and times only; the cursor of a run, which can hold a
+      path, is cleared when the run ends. Logs never carry a name, a path,
+      or a cursor. See the
+      [epic 3 review](implementation/03-synchronization-and-catalog.md).
 - [ ] Connectors dial only addresses the operator allows: link-local and
       metadata endpoints are always refused, loopback in production, and
       private networks unless listed.
 - [ ] Cross-tenant and cross-collection leakage through search results, the
-      API, and MCP has explicit tests.
+      API, and MCP has explicit tests. Collection grants are organization
+      personal data, removed with their subject; the index filters by the
+      readable entries before ranking. See the
+      [epic 6 review](implementation/06-collections-and-access.md#personal-data).
+- [ ] Search leaks nothing outside the readable set: no result, count,
+      filter choice or snippet, and no log line carries a query or a
+      snippet. See the
+      [epic 7 review](implementation/07-search.md#personal-data).
+- [ ] Retrieval returns passages of one readable collection only, never
+      caches them, and no log line or error carries a query, a passage or a
+      token. Query text reaches indecis-serve for its embedding. Chat keeps
+      the references of cited passages, never their text, under its own
+      retention. See the
+      [epic 8 review](implementation/08-exposure.md#personal-data).
 
 ## Retention and deletion
 

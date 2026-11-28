@@ -17,9 +17,14 @@ idempotent, and observable. Each task carries its tenant and organization and
 runs under the same isolation as the data it touches. An unreachable source
 records a failed or unavailable state and never deletes its catalog. A
 reindex runs from an indexing profile change alone, without waiting for a
-source change. Indexing obtains embeddings from Xolo without a member's token;
-the service identity it uses for those calls is still an open decision. See
-[Product vision](product-vision.md).
+source change. Synchronization runs in the `worker` command over a
+PostgreSQL schedule table claimed with a lease, as `rag_app`; see the
+[epic 3 review](implementation/03-synchronization-and-catalog.md#run-identity).
+Indexing is another loop of the same command, over the `indexing_tasks`
+table claimed with `FOR UPDATE SKIP LOCKED` and a renewed lease, as
+`rag_app`, and obtains embeddings from indecis-serve with the deployment
+key, without a member's token; see the
+[epic 5 review](implementation/05-indexing.md#work-queue).
 
 ## Keep the business boundary explicit
 

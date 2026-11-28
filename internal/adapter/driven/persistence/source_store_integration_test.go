@@ -26,6 +26,7 @@ type sourceFixture struct {
 	platformStoreFixture
 	app, provision, owner, worker *pgxpool.Pool
 	store                         *SourceStore
+	catalog                       *CatalogStore
 	a1, a2, b1                    sources.Scope
 	actorA, actorB                sources.Actor
 }
@@ -49,9 +50,10 @@ func eachSourceCluster(t *testing.T, test func(t *testing.T, f *sourceFixture)) 
 			}
 			base := newPlatformStoreFixtureAt(t, databaseURL)
 			t.Cleanup(func() {
-				// Sources hold a foreign key on their organization, which the
-				// shared cleanup deletes.
-				for _, table := range []string{"source_credentials", "sources"} {
+				// Sources, catalog entries and collections hold a foreign
+				// key on their organization, which the shared cleanup deletes.
+				_, _ = base.owner.Exec(`DELETE FROM indexing_tasks`)
+				for _, table := range []string{"collection_grants", "collection_documents", "collections", "source_runs", "source_schedules", "catalog_entries", "source_credentials", "sources"} {
 					_, _ = base.owner.Exec(`ALTER TABLE ` + table + ` NO FORCE ROW LEVEL SECURITY`)
 					_, _ = base.owner.Exec(`DELETE FROM ` + table)
 					_, _ = base.owner.Exec(`ALTER TABLE ` + table + ` FORCE ROW LEVEL SECURITY`)
@@ -61,7 +63,7 @@ func eachSourceCluster(t *testing.T, test func(t *testing.T, f *sourceFixture)) 
 			f := &sourceFixture{platformStoreFixture: base}
 			f.app, f.provision = journalPool(t, base, "rag_app"), journalPool(t, base, "rag_provisioner")
 			f.owner, f.worker = journalPool(t, base, "rag"), journalPool(t, base, "rag_webhook")
-			f.store = NewSourceStore(f.app)
+			f.store, f.catalog = NewSourceStore(f.app), NewCatalogStore(f.app)
 			ctx := t.Context()
 			tenancy, users := NewTenancyStore(f.provision), NewUserStore(f.provision)
 			for _, tenant := range []string{sourceTenantA, sourceTenantB} {

@@ -155,10 +155,10 @@ chain:
 
 Every route uses `requireOrganizationPermission(PermissionManageTeams, ...)`
 and writes add `requireConsoleWrites("team"|"team_membership", ...)`. The
-routes exist only when `httpadapter.Options.Teams` is set; forms hidden with
-`readOnlyNotice` when control-plane owned. State lives in `views.go` and
+routes exist only when `httpadapter.Options.Teams` is set; forms are hidden
+behind a `managedNotice` when control-plane owned. State lives in `views.go` and
 templates in `teams.templ` (`teamsPage`/`teamsMain`, `teamPage`/`teamMain`)
-with templui primitives; `organizationMain` links to the team list. POST
+with shadcn-templ primitives; the shell navigation links to the team list. POST
 redirects with 303. Regenerate templ output, do not edit `*_templ.go`.
 
 ### 2.6 Documentation

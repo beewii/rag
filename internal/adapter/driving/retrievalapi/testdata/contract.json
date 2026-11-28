@@ -1,0 +1,43 @@
+{
+  "collections": {
+    "method": "GET",
+    "path": "/api/v1/organizations/7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e/collections",
+    "status": 200,
+    "content_type": "application/json",
+    "body": {"collections": [{"id": "21111111-2222-4333-8444-555555555555", "name": "Policies"}]}
+  },
+  "retrieve": {
+    "method": "POST",
+    "path": "/api/v1/organizations/7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e/retrieve",
+    "request": {"query": "What is the travel policy?", "collection_id": "21111111-2222-4333-8444-555555555555", "limit": 6},
+    "status": 200,
+    "content_type": "application/json",
+    "body": {"passages": [{
+      "text": "Travel is booked through the travel desk.",
+      "score": 0.031,
+      "document": {"id": "41111111-2222-4333-8444-555555555555", "name": "travel.md", "path": "policies/travel.md"},
+      "source": {"id": "51111111-2222-4333-8444-555555555555", "name": "Documents S3"},
+      "collection": {"id": "21111111-2222-4333-8444-555555555555", "name": "Policies"}
+    }]}
+  },
+  "no_match": {
+    "method": "POST",
+    "path": "/api/v1/organizations/7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e/retrieve",
+    "request": {"query": "zzyzx", "collection_id": "21111111-2222-4333-8444-555555555555"},
+    "status": 200,
+    "content_type": "application/json",
+    "body": {"passages": []}
+  },
+  "problems": {
+    "unauthorized": {"status": 401, "title": "The request carries no valid access token.", "code": "unauthorized"},
+    "forbidden": {"status": 403, "title": "The access token names no active member of the organization.", "code": "forbidden"},
+    "collection_not_found": {"status": 404, "title": "The collection is unknown or not readable.", "code": "collection_not_found"},
+    "invalid_query": {"status": 400, "title": "The request is not a valid retrieval.", "code": "invalid_query"},
+    "too_many_documents": {"status": 422, "title": "The collection holds more readable documents than a retrieval reads.", "code": "too_many_documents"},
+    "rate_limited": {"status": 429, "title": "Too many requests for this member.", "code": "rate_limited"},
+    "unavailable": {"status": 503, "title": "The retrieval service is unavailable.", "code": "unavailable"},
+    "internal": {"status": 500, "title": "The request failed.", "code": "internal"},
+    "not_found": {"status": 404, "title": "No such API resource.", "code": "not_found"},
+    "method_not_allowed": {"status": 405, "title": "The resource does not accept this method.", "code": "method_not_allowed"}
+  }
+}

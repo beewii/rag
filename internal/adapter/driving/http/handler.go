@@ -33,7 +33,26 @@ type Options struct {
 	Auth      authenticator
 	Tenancy   tenancyResolver
 	Teams     teamManager
-	Platform  platformManager
+	// Plugins serves /plugins/{plugin}/ when set.
+	Plugins  PluginHost
+	Platform platformManager
+	// Sources serves the Sources screens; nil leaves them unregistered.
+	Sources sourceManager
+	// Sync serves the Source catalog and Sync runs screens, beside the
+	// Sources screens; nil leaves them unregistered.
+	Sync syncConsole
+	// Indexing serves the Indexing screen, beside the Sources screens; nil
+	// leaves it unregistered.
+	Indexing indexingConsole
+	// Collections serves the Collections screens; nil leaves them
+	// unregistered.
+	Collections collectionManager
+	// Search serves the Search screen, open to every member; nil leaves it
+	// unregistered.
+	Search searchManager
+	// API serves the retrieval API under /api/ on tenant hosts, a separate
+	// driving adapter; nil leaves /api/ to the web routes, which serve none.
+	API retrievalAPI
 
 	BaseURL                string
 	FormActionOrigins      []string
@@ -56,34 +75,54 @@ type Options struct {
 	// empty means the source language.
 	Locales       *i18n.Bundle
 	DefaultLocale string
+	// ConsoleURL and ChatURL, when set, add Console and Chat to the
+	// application switcher of the shell, opened in a new tab.
+	ConsoleURL string
+	ChatURL    string
+	// SourceCodeURL is the AGPLv3 section 13 source offer linked from every
+	// page; empty renders no link.
+	SourceCodeURL string
 }
 
 type handler struct {
-	ownership             map[string]string
-	logger                *slog.Logger
-	readiness             readinessChecker
-	auth                  authenticator
-	tenancy               tenancyResolver
-	teamConsole           teamManager
-	platform              platformManager
-	authOrigin            *url.URL
-	baseHostname          string
-	sessionTTL            time.Duration
-	authRequestTTL        time.Duration
-	authHandoffTTL        time.Duration
-	secureCookies         bool
-	consoleWrites         bool
-	standalone            bool
-	development           bool
-	sessionCookieName     string
-	authRequestCookieName string
-	authHandoffCookieName string
-	localeCookieName      string
-	locales               *i18n.Bundle
-	defaultLocale         language.Tag
-	globalMux             *http.ServeMux
-	baseMux               *http.ServeMux
-	tenantMux             *http.ServeMux
+	ownership              map[string]string
+	logger                 *slog.Logger
+	readiness              readinessChecker
+	auth                   authenticator
+	tenancy                tenancyResolver
+	teamConsole            teamManager
+	plugins                PluginHost
+	pluginTransport        http.RoundTripper
+	sourceConsole          sourceManager
+	syncConsole            syncConsole
+	indexConsole           indexingConsole
+	collectionConsole      collectionManager
+	searchConsole          searchManager
+	api                    retrievalAPI
+	platform               platformManager
+	authOrigin             *url.URL
+	baseHostname           string
+	sessionTTL             time.Duration
+	authRequestTTL         time.Duration
+	authHandoffTTL         time.Duration
+	secureCookies          bool
+	consoleWrites          bool
+	standalone             bool
+	development            bool
+	sessionCookieName      string
+	authRequestCookieName  string
+	authHandoffCookieName  string
+	localeCookieName       string
+	themeCookieName        string
+	organizationCookieName string
+	consoleURL             string
+	chatURL                string
+	sourceCodeURL          string
+	locales                *i18n.Bundle
+	defaultLocale          language.Tag
+	globalMux              *http.ServeMux
+	baseMux                *http.ServeMux
+	tenantMux              *http.ServeMux
 }
 
 func NewHandler(options Options) http.Handler {
@@ -118,19 +157,24 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform,
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform, plugins: options.Plugins, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
-		secureCookies:         !options.Development,
-		consoleWrites:         options.TenantConsoleWrites,
-		standalone:            options.Standalone,
-		development:           options.Development,
-		sessionCookieName:     sessionCookieName(options.Development),
-		authRequestCookieName: authRequestCookieName(options.Development),
-		authHandoffCookieName: authHandoffCookieName(options.Development),
-		localeCookieName:      localeCookieName(options.Development),
-		locales:               locales,
-		defaultLocale:         defaultLocale,
+		secureCookies:          !options.Development,
+		consoleWrites:          options.TenantConsoleWrites,
+		standalone:             options.Standalone,
+		development:            options.Development,
+		sessionCookieName:      sessionCookieName(options.Development),
+		authRequestCookieName:  authRequestCookieName(options.Development),
+		authHandoffCookieName:  authHandoffCookieName(options.Development),
+		localeCookieName:       localeCookieName(options.Development),
+		themeCookieName:        themeCookieName(options.Development),
+		organizationCookieName: organizationCookieName(options.Development),
+		consoleURL:             options.ConsoleURL,
+		chatURL:                options.ChatURL,
+		sourceCodeURL:          options.SourceCodeURL,
+		locales:                locales,
+		defaultLocale:          defaultLocale,
 	}
 	perClientLimit, globalLimit := options.AuthRateLimitPerClient, options.AuthRateLimitGlobal
 	if perClientLimit <= 0 {
@@ -180,9 +224,11 @@ func NewHandler(options Options) http.Handler {
 
 	var result http.Handler = http.HandlerFunc(h.dispatch)
 	result = http.NewCrossOriginProtection().Handler(result)
+	result = apiNoStore(result)
 	result = maxBody(result, maxRequestBody)
 	result = requestLogging(logger, result)
 	result = localize(locales, defaultLocale, h.localeCookieName, result)
+	result = withTheme(h.themeCookieName, result)
 	result = recoverPanic(logger, result)
 	result = requestID(result)
 	formActionOrigins := make([]string, 0, len(options.FormActionOrigins)+1)
@@ -198,6 +244,7 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /sign-in/{provider}", authLimiter.middleware(h.signIn))
 	mux.HandleFunc("GET /auth/complete", h.sessionHandoff)
 	mux.HandleFunc("POST /locale", h.setLocale)
+	mux.HandleFunc("POST /theme", h.setTheme)
 	mux.HandleFunc("POST /sign-out", h.requireAuth(h.signOut))
 	mux.HandleFunc("GET /organizations", h.requireAuth(h.organizations))
 	mux.HandleFunc("GET /o/{organizationSlug}/{$}", h.requireAuth(h.organization))
@@ -205,6 +252,21 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /o/{organizationSlug}/members", h.requireConsoleWrites("organization_membership", h.requireOrganizationPermission(tenantdomain.PermissionManageOrganizationMembers, h.setOrganizationMembership)))
 	if h.teamConsole != nil {
 		h.registerTeamRoutes(mux)
+	}
+	if h.sourceConsole != nil {
+		h.registerSourceRoutes(mux)
+		if h.syncConsole != nil {
+			h.registerSyncRoutes(mux)
+		}
+		if h.indexConsole != nil {
+			h.registerIndexingRoutes(mux)
+		}
+	}
+	if h.collectionConsole != nil {
+		h.registerCollectionRoutes(mux)
+	}
+	if h.searchConsole != nil {
+		h.registerSearchRoutes(mux)
 	}
 
 	// The tenant console. Reads stay available in every console mode because
@@ -220,11 +282,20 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /admin/organizations/{organizationSlug}/members", h.requireConsoleWrites("organization_membership", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminSetOrganizationMembership)))
 	mux.HandleFunc("POST /admin/accounts/{userID}/status", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountStatus)))
 	mux.HandleFunc("POST /admin/accounts/{userID}/role", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountRole)))
+	// Registered without plugins too, so the console link never leads to a 404.
+	mux.HandleFunc("GET /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.adminPlugins))
+	if h.plugins != nil {
+		mux.HandleFunc("/plugins/{plugin}/{path...}", h.requirePermission(tenantdomain.PermissionManagePlugins, h.pluginProxy))
+	}
 }
 
 func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/assets/") || strings.HasPrefix(r.URL.Path, "/health/") {
 		h.globalMux.ServeHTTP(w, r)
+		return
+	}
+	if h.api != nil && isAPIPath(r.URL.Path) {
+		h.serveAPI(w, r)
 		return
 	}
 	hostname, err := normalizeRequestHostname(r.Host)
@@ -252,6 +323,52 @@ func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := context.WithValue(r.Context(), tenantKey, tenant)
 	h.tenantMux.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// retrievalAPI is the retrieval API adapter, served with the tenant of the
+// request host.
+type retrievalAPI interface {
+	// ServeTenant serves an /api/ request; an empty tenant answers not_found.
+	ServeTenant(w http.ResponseWriter, r *http.Request, tenantID string)
+	// Fail answers a request whose host could not be resolved.
+	Fail(w http.ResponseWriter, r *http.Request)
+}
+
+func isAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
+}
+
+// serveAPI routes an /api/ request to the retrieval API, on tenant hosts
+// only: the base origin and a host that names no active tenant reach it
+// with no tenant, which it answers not_found.
+func (h *handler) serveAPI(w http.ResponseWriter, r *http.Request) {
+	hostname, err := normalizeRequestHostname(r.Host)
+	if err != nil || hostname == h.baseHostname || h.tenancy == nil {
+		h.api.ServeTenant(w, r, "")
+		return
+	}
+	tenant, err := h.tenancy.ResolveActiveTenantByHostname(r.Context(), hostname)
+	if errors.Is(err, tenantdomain.ErrNotFound) {
+		h.api.ServeTenant(w, r, "")
+		return
+	}
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "resolve tenant hostname", "error", err)
+		h.api.Fail(w, r)
+		return
+	}
+	h.api.ServeTenant(w, r, tenant.ID)
+}
+
+// apiNoStore marks every /api/ response as not to be stored, the refusals
+// of the outer middleware included.
+func apiNoStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isAPIPath(r.URL.Path) {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func normalizeRequestHostname(raw string) (string, error) {
@@ -329,7 +446,7 @@ func writeHealth(w http.ResponseWriter, status int, state string) {
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := component.Render(r.Context(), w); err != nil {
+	if err := component.Render(withSourceCodeURL(r.Context(), h.sourceCodeURL), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render response", "error", err)
 	}
 }

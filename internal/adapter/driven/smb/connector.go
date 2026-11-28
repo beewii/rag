@@ -33,7 +33,7 @@ const cursorTagLength = 8
 var (
 	errNotSMB     = errors.New("not an SMB source with an SMB credential")
 	errPageLength = fmt.Errorf("smb discover: the page length must be between 1 and %d", domain.MaxPageLength)
-	errCursor     = errors.New("smb discover: the cursor is not one of this source")
+	errCursor     = fmt.Errorf("smb discover: %w: the cursor is not one of this source", domain.ErrCursorRefused)
 	errItem       = errors.New("smb open: the item is not a file below the source directory")
 	// errLink reports a path reached through a link. The library follows a
 	// link the server reports by opening its target, under another name.

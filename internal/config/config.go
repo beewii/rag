@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/caarlos0/env/v11"
 
@@ -19,6 +24,8 @@ import (
 )
 
 const Prefix = "RAG_"
+
+var pluginsMemLimitPattern = regexp.MustCompile(`^[1-9][0-9]*(B|KiB|MiB|GiB|TiB)?$`)
 
 type Environment string
 
@@ -65,6 +72,18 @@ type Config struct {
 	SessionTTL     time.Duration `env:"SESSION_TTL" envDefault:"336h"`
 	TenantCacheTTL time.Duration `env:"TENANT_CACHE_TTL" envDefault:"5s"`
 	DefaultLocale  string        `env:"DEFAULT_LOCALE" envDefault:"en"`
+	// ConsoleURL and ChatURL, when set, add Console and Chat to the
+	// application switcher of the shell.
+	ConsoleURL string `env:"CONSOLE_URL" envDefault:""`
+	ChatURL    string `env:"CHAT_URL" envDefault:""`
+	// SourceURL is the AGPLv3 section 13 source offer linked from every page.
+	SourceURL string `env:"SOURCE_URL" envDefault:""`
+
+	PluginsDir             string        `env:"PLUGINS_DIR" envDefault:""`
+	PluginsStartTimeout    time.Duration `env:"PLUGINS_START_TIMEOUT" envDefault:"10s"`
+	PluginsRestartCooldown time.Duration `env:"PLUGINS_RESTART_COOLDOWN" envDefault:"30s"`
+	PluginsMemLimit        string        `env:"PLUGINS_MEM_LIMIT" envDefault:""`
+	PluginsSecretKey       string        `env:"PLUGINS_SECRET_KEY" envDefault:""`
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -83,12 +102,60 @@ type Config struct {
 	AuthProviderTimeout              time.Duration `env:"AUTH_PROVIDER_TIMEOUT" envDefault:"15s"`
 	AuthRateLimitPerClient           int           `env:"AUTH_RATE_LIMIT_PER_CLIENT" envDefault:"30"`
 	AuthRateLimitGlobal              int           `env:"AUTH_RATE_LIMIT_GLOBAL" envDefault:"6000"`
-	TrustedProxies                   []string      `env:"TRUSTED_PROXIES" envDefault:""`
-	SourceAllowedNetworks            []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
+	// APIAudience is the audience a delegated access token must contain for
+	// the retrieval API. The API limits each member to APIRateLimitPerMember
+	// requests per APIRateLimitWindow, and a request body to APIMaxBodyBytes.
+	APIAudience           string        `env:"API_AUDIENCE" envDefault:"rag"`
+	APIRateLimitPerMember int           `env:"API_RATE_LIMIT_PER_MEMBER" envDefault:"60"`
+	APIRateLimitWindow    time.Duration `env:"API_RATE_LIMIT_WINDOW" envDefault:"1m"`
+	APIMaxBodyBytes       ByteSize      `env:"API_MAX_BODY_BYTES" envDefault:"64KiB"`
+	TrustedProxies        []string      `env:"TRUSTED_PROXIES" envDefault:""`
+	SourceAllowedNetworks []string      `env:"SOURCE_ALLOWED_NETWORKS" envDefault:""`
+	SourceTestTimeout     time.Duration `env:"SOURCE_TEST_TIMEOUT" envDefault:"10s"`
+	SourceDialTimeout     time.Duration `env:"SOURCE_DIAL_TIMEOUT" envDefault:"5s"`
 	// The source credential keys are plain strings, so that no parse error
 	// of the environment library can echo their value.
 	SourceCredentialKey         string `env:"SOURCE_CREDENTIAL_KEY" envDefault:""`
 	SourceCredentialRetiredKeys string `env:"SOURCE_CREDENTIAL_RETIRED_KEYS" envDefault:""`
+
+	SyncInterval          time.Duration `env:"SYNC_INTERVAL" envDefault:"1h"`
+	SyncConcurrency       int           `env:"SYNC_CONCURRENCY" envDefault:"4"`
+	SyncTenantConcurrency int           `env:"SYNC_TENANT_CONCURRENCY" envDefault:"2"`
+	SyncLease             time.Duration `env:"SYNC_LEASE" envDefault:"5m"`
+	SyncMaxBackoff        time.Duration `env:"SYNC_MAX_BACKOFF" envDefault:"6h"`
+	SyncRunRetention      time.Duration `env:"SYNC_RUN_RETENTION" envDefault:"720h"`
+
+	ExtractionMaxBytes    ByteSize      `env:"EXTRACTION_MAX_BYTES" envDefault:"64MiB"`
+	ExtractionMaxExpanded ByteSize      `env:"EXTRACTION_MAX_EXPANDED" envDefault:"256MiB"`
+	ExtractionTimeout     time.Duration `env:"EXTRACTION_TIMEOUT" envDefault:"10m"`
+	ExtractionConcurrency int           `env:"EXTRACTION_CONCURRENCY" envDefault:"4"`
+	// OCRModels is the directory of the indecis-ocr models: det/ and rec/,
+	// and lm.bin when present. Empty leaves OCR unavailable.
+	OCRModels    string `env:"OCR_MODELS" envDefault:""`
+	OCRMaxPages  int    `env:"OCR_MAX_PAGES" envDefault:"500"`
+	OCRMaxPixels int    `env:"OCR_MAX_PIXELS" envDefault:"40000000"`
+	// OCRConcurrency left unset is 2, or ExtractionConcurrency when lower.
+	OCRConcurrency int `env:"OCR_CONCURRENCY"`
+
+	// EmbeddingURL is the base URL of the indecis-serve embedding endpoint.
+	// Empty leaves indexing off.
+	EmbeddingURL string `env:"EMBEDDING_URL" envDefault:""`
+	// EmbeddingAPIKey is the bearer key of the deployment, never logged.
+	EmbeddingAPIKey      string        `env:"EMBEDDING_API_KEY" envDefault:""`
+	EmbeddingTimeout     time.Duration `env:"EMBEDDING_TIMEOUT" envDefault:"60s"`
+	EmbeddingBatchSize   int           `env:"EMBEDDING_BATCH_SIZE" envDefault:"32"`
+	EmbeddingConcurrency int           `env:"EMBEDDING_CONCURRENCY" envDefault:"2"`
+	// IndexProfile is the target indexing profile. The worker checks it
+	// against the profiles the code defines and the migrations registered.
+	IndexProfile string `env:"INDEX_PROFILE" envDefault:"bekko-a25m-384-v1"`
+	// IndexingConcurrency left unset is 2, or ExtractionConcurrency when
+	// lower.
+	IndexingConcurrency       int           `env:"INDEXING_CONCURRENCY"`
+	IndexingTenantConcurrency int           `env:"INDEXING_TENANT_CONCURRENCY" envDefault:"1"`
+	IndexingLease             time.Duration `env:"INDEXING_LEASE" envDefault:"5m"`
+	IndexingMaxAttempts       int           `env:"INDEXING_MAX_ATTEMPTS" envDefault:"5"`
+	IndexingMaxBackoff        time.Duration `env:"INDEXING_MAX_BACKOFF" envDefault:"1h"`
+	IndexingMaxPassages       int           `env:"INDEXING_MAX_PASSAGES" envDefault:"10000"`
 
 	ProvisioningHTTPAddress       string        `env:"PROVISIONING_HTTP_ADDRESS"`
 	ProvisioningTLSCertFile       string        `env:"PROVISIONING_TLS_CERT_FILE"`
@@ -130,6 +197,15 @@ func (c Config) GitHubEnabled() bool {
 
 func (c Config) GoogleEnabled() bool {
 	return strings.TrimSpace(c.AuthGoogleClientID) != "" && strings.TrimSpace(c.AuthGoogleClientSecret) != ""
+}
+
+// PluginsSecretKeyBytes decodes PluginsSecretKey; nil disables plugin secrets.
+func (c Config) PluginsSecretKeyBytes() []byte {
+	if c.PluginsSecretKey == "" {
+		return nil
+	}
+	key, _ := base64.StdEncoding.DecodeString(c.PluginsSecretKey)
+	return key
 }
 
 func (c Config) Standalone() bool { return c.DeploymentMode == DeploymentStandalone }
@@ -242,6 +318,12 @@ func Load() (Config, error) {
 	if err := env.ParseWithOptions(&cfg, env.Options{Prefix: Prefix}); err != nil {
 		return Config{}, fmt.Errorf("parse environment: %w", err)
 	}
+	if value, set := os.LookupEnv(Prefix + "OCR_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
+		cfg.OCRConcurrency = min(2, cfg.ExtractionConcurrency)
+	}
+	if value, set := os.LookupEnv(Prefix + "INDEXING_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
+		cfg.IndexingConcurrency = min(2, cfg.ExtractionConcurrency)
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -329,6 +411,26 @@ func (c Config) Validate() error {
 	} else if _, ok := locales.Lookup(c.DefaultLocale); !ok {
 		errs = append(errs, fmt.Errorf("default locale must be one of %v", locales.Supported()))
 	}
+	errs = append(errs, validateApplicationURL("console URL", c.ConsoleURL, c.Environment)...)
+	errs = append(errs, validateApplicationURL("chat URL", c.ChatURL, c.Environment)...)
+	errs = append(errs, validateSourceURL(c.SourceURL, c.Environment)...)
+	if strings.ContainsRune(c.PluginsDir, 0) || strings.TrimSpace(c.PluginsDir) != c.PluginsDir {
+		errs = append(errs, errors.New("plugins directory must not contain NUL or surrounding whitespace"))
+	}
+	if c.PluginsStartTimeout < time.Second || c.PluginsStartTimeout > 2*time.Minute {
+		errs = append(errs, errors.New("plugins start timeout must be between one second and two minutes"))
+	}
+	if c.PluginsRestartCooldown < time.Second || c.PluginsRestartCooldown > time.Hour {
+		errs = append(errs, errors.New("plugins restart cooldown must be between one second and one hour"))
+	}
+	if c.PluginsSecretKey != "" {
+		if key, err := base64.StdEncoding.DecodeString(c.PluginsSecretKey); err != nil || len(key) != 32 {
+			errs = append(errs, errors.New("plugins secret key must be standard base64 of exactly 32 bytes"))
+		}
+	}
+	if c.PluginsMemLimit != "" && !validMemLimit(c.PluginsMemLimit) {
+		errs = append(errs, errors.New("plugins memory limit must be empty or a GOMEMLIMIT size such as 512MiB, at most 8 EiB"))
+	}
 	// Zero disables the cache. The upper bound keeps a suspended tenant or a
 	// removed hostname from staying reachable for long after provisioning.
 	if c.TenantCacheTTL < 0 || c.TenantCacheTTL > time.Minute {
@@ -399,11 +501,96 @@ func (c Config) Validate() error {
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
 		errs = append(errs, err)
 	}
+	if len(c.APIAudience) == 0 || len(c.APIAudience) > 255 || strings.ContainsFunc(c.APIAudience, func(r rune) bool { return unicode.IsSpace(r) || r == ',' }) {
+		errs = append(errs, errors.New("API audience must hold 1 to 255 bytes with no whitespace or comma"))
+	}
+	if c.APIRateLimitPerMember <= 0 {
+		errs = append(errs, errors.New("API per-member rate limit must be positive"))
+	}
+	if c.APIRateLimitWindow < time.Second || c.APIRateLimitWindow > time.Minute {
+		errs = append(errs, errors.New("API rate limit window must be between 1s and 1m"))
+	}
+	if c.APIMaxBodyBytes < KiB || c.APIMaxBodyBytes > MiB {
+		errs = append(errs, errors.New("API max body bytes must be between 1 KiB and 1 MiB"))
+	}
 	if _, err := c.SourceAllowedPrefixes(); err != nil {
 		errs = append(errs, err)
 	}
+	// A connection test runs within the request: the bound keeps it, the
+	// recording of its result and the page inside the 30-second write
+	// timeout of the public server.
+	if c.SourceTestTimeout <= 0 || c.SourceTestTimeout > 20*time.Second {
+		errs = append(errs, errors.New("source test timeout must be positive and at most 20 seconds"))
+	}
+	if c.SourceDialTimeout <= 0 || c.SourceDialTimeout > c.SourceTestTimeout {
+		errs = append(errs, errors.New("source dial timeout must be positive and at most the source test timeout"))
+	}
 	if _, _, err := c.SourceCredentialKeys(); err != nil {
 		errs = append(errs, err)
+	}
+	if c.SyncInterval < 5*time.Minute || c.SyncInterval > 24*time.Hour {
+		errs = append(errs, errors.New("sync interval must be between 5 minutes and 24 hours"))
+	}
+	if c.SyncConcurrency < 1 || c.SyncConcurrency > 64 {
+		errs = append(errs, errors.New("sync concurrency must be between 1 and 64"))
+	}
+	if c.SyncTenantConcurrency < 1 || c.SyncTenantConcurrency > c.SyncConcurrency {
+		errs = append(errs, errors.New("sync tenant concurrency must be between 1 and the sync concurrency"))
+	}
+	if c.SyncLease < time.Minute || c.SyncLease > 30*time.Minute || c.SyncLease <= c.SourceDialTimeout {
+		errs = append(errs, errors.New("sync lease must be between 1 and 30 minutes and longer than the source dial timeout"))
+	}
+	if c.SyncMaxBackoff < time.Minute || c.SyncMaxBackoff > 24*time.Hour {
+		errs = append(errs, errors.New("sync max backoff must be between 1 minute and 24 hours"))
+	}
+	if c.SyncRunRetention < time.Hour || c.SyncRunRetention > 10*365*24*time.Hour {
+		errs = append(errs, errors.New("sync run retention must be between 1 hour and 10 years"))
+	}
+	if c.ExtractionMaxBytes < MiB || c.ExtractionMaxBytes > GiB {
+		errs = append(errs, errors.New("extraction max bytes must be between 1 MiB and 1 GiB"))
+	}
+	if c.ExtractionMaxExpanded < c.ExtractionMaxBytes || c.ExtractionMaxExpanded > 4*GiB {
+		errs = append(errs, errors.New("extraction max expanded must be between the extraction max bytes and 4 GiB"))
+	}
+	if c.ExtractionTimeout < time.Minute || c.ExtractionTimeout > time.Hour {
+		errs = append(errs, errors.New("extraction timeout must be between 1 minute and 1 hour"))
+	}
+	if c.ExtractionConcurrency < 1 || c.ExtractionConcurrency > 64 {
+		errs = append(errs, errors.New("extraction concurrency must be between 1 and 64"))
+	}
+	if c.OCRModels != "" && (!filepath.IsAbs(c.OCRModels) || strings.ContainsAny(c.OCRModels, "\r\n\x00")) {
+		errs = append(errs, errors.New("OCR models must be an absolute directory path"))
+	}
+	if c.OCRMaxPages < 1 || c.OCRMaxPages > 5000 {
+		errs = append(errs, errors.New("OCR max pages must be between 1 and 5000"))
+	}
+	if c.OCRMaxPixels < 1 || c.OCRMaxPixels > 200_000_000 {
+		errs = append(errs, errors.New("OCR max pixels must be between 1 and 200 million"))
+	}
+	if c.OCRConcurrency < 1 || c.OCRConcurrency > c.ExtractionConcurrency {
+		errs = append(errs, errors.New("OCR concurrency must be between 1 and the extraction concurrency"))
+	}
+	errs = append(errs, c.validateEmbedding()...)
+	if !indexProfilePattern.MatchString(c.IndexProfile) {
+		errs = append(errs, errors.New("index profile must be a profile name followed by -v and its version"))
+	}
+	if c.IndexingConcurrency < 1 || c.IndexingConcurrency > c.ExtractionConcurrency {
+		errs = append(errs, errors.New("indexing concurrency must be between 1 and the extraction concurrency"))
+	}
+	if c.IndexingTenantConcurrency < 1 || c.IndexingTenantConcurrency > c.IndexingConcurrency {
+		errs = append(errs, errors.New("indexing tenant concurrency must be between 1 and the indexing concurrency"))
+	}
+	if c.IndexingLease < time.Minute || c.IndexingLease > 30*time.Minute {
+		errs = append(errs, errors.New("indexing lease must be between 1 and 30 minutes"))
+	}
+	if c.IndexingMaxAttempts < 1 || c.IndexingMaxAttempts > 20 {
+		errs = append(errs, errors.New("indexing max attempts must be between 1 and 20"))
+	}
+	if c.IndexingMaxBackoff < time.Minute || c.IndexingMaxBackoff > 24*time.Hour {
+		errs = append(errs, errors.New("indexing max backoff must be between 1 minute and 24 hours"))
+	}
+	if c.IndexingMaxPassages < 100 || c.IndexingMaxPassages > 100_000 {
+		errs = append(errs, errors.New("indexing max passages must be between 100 and 100000"))
 	}
 
 	if c.ProvisioningRateLimitPerURI <= 0 {
@@ -515,6 +702,61 @@ func validateDatabaseURL(name, value string, environment Environment) (*url.URL,
 	return parsed, nil
 }
 
+// indexProfilePattern is the syntax of a profile identifier, as migration
+// 000029 checks it.
+var indexProfilePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}-v[1-9][0-9]{0,5}$`)
+
+// EmbeddingEnabled reports whether an embedding endpoint is configured.
+func (c Config) EmbeddingEnabled() bool {
+	return c.EmbeddingURL != ""
+}
+
+// maxEmbeddingAPIKeyBytes bounds the key sent in the Authorization header.
+const maxEmbeddingAPIKeyBytes = 1024
+
+// validateEmbedding never quotes the URL or the key: either may carry a
+// secret.
+func (c Config) validateEmbedding() []error {
+	var errs []error
+	if c.EmbeddingURL != "" {
+		parsed, err := url.Parse(c.EmbeddingURL)
+		switch {
+		case err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.Hostname() == "" || parsed.Opaque != "":
+			errs = append(errs, errors.New("embedding URL must be an absolute http or https URL with a host"))
+		case parsed.Scheme != "http" && parsed.Scheme != "https":
+			errs = append(errs, errors.New("embedding URL must use http or https"))
+		case parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(c.EmbeddingURL, "#"):
+			errs = append(errs, errors.New("embedding URL must not hold userinfo, a query or a fragment"))
+		case parsed.Scheme == "http" && c.Environment != Development && !loopbackHost(parsed.Hostname()):
+			errs = append(errs, errors.New("embedding URL must use https outside development, except for a loopback host"))
+		}
+	}
+	if len(c.EmbeddingAPIKey) > maxEmbeddingAPIKeyBytes || strings.ContainsFunc(c.EmbeddingAPIKey, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
+		errs = append(errs, errors.New("embedding API key must hold at most 1 KiB of visible ASCII characters"))
+	}
+	if c.EmbeddingAPIKey != "" && c.EmbeddingURL == "" {
+		errs = append(errs, errors.New("embedding API key requires an embedding URL"))
+	}
+	if c.EmbeddingTimeout < time.Second || c.EmbeddingTimeout > 10*time.Minute {
+		errs = append(errs, errors.New("embedding timeout must be between 1 second and 10 minutes"))
+	}
+	if c.EmbeddingBatchSize < 1 || c.EmbeddingBatchSize > 2048 {
+		errs = append(errs, errors.New("embedding batch size must be between 1 and 2048"))
+	}
+	if c.EmbeddingConcurrency < 1 || c.EmbeddingConcurrency > 64 {
+		errs = append(errs, errors.New("embedding concurrency must be between 1 and 64"))
+	}
+	return errs
+}
+
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.Unmap().IsLoopback()
+}
+
 func validateCredentialPair(name, clientID, clientSecret string) []error {
 	if clientID == "" && clientSecret == "" {
 		return nil
@@ -525,4 +767,71 @@ func validateCredentialPair(name, clientID, clientSecret string) []error {
 		return nil
 	}
 	return []error{fmt.Errorf("%s client ID and client secret must be configured together", name)}
+}
+
+// maxApplicationURLLength bounds an application link the shell renders.
+const maxApplicationURLLength = 2048
+
+// validateApplicationURL checks the link to another application of the
+// deployment: empty, or an absolute http or https URL without credentials,
+// query or fragment, and https in production.
+func validateApplicationURL(name, value string, environment Environment) []error {
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	switch {
+	case len(value) > maxApplicationURLLength:
+		return []error{fmt.Errorf("%s must be at most %d characters", name, maxApplicationURLLength)}
+	case err != nil || !parsed.IsAbs() || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https"):
+		return []error{fmt.Errorf("%s must be an absolute http or https URL", name)}
+	case parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.Contains(value, "#"):
+		return []error{fmt.Errorf("%s must not contain credentials, a query or a fragment", name)}
+	case environment == Production && parsed.Scheme != "https":
+		return []error{fmt.Errorf("production %s must use https", name)}
+	}
+	return nil
+}
+
+func validateSourceURL(value string, environment Environment) []error {
+	if value == "" {
+		if environment != Development {
+			return []error{errors.New("source code URL is required outside development")}
+		}
+		return nil
+	}
+	if len(value) > maxApplicationURLLength {
+		return []error{fmt.Errorf("source code URL must be at most %d characters", maxApplicationURLLength)}
+	}
+	// A bare trailing "#" parses to an empty Fragment, so the raw value is checked.
+	source, err := url.Parse(value)
+	if err != nil || strings.TrimSpace(value) != value || !source.IsAbs() || source.Scheme != "https" || source.Hostname() == "" || source.User != nil || strings.Contains(value, "#") || !validPort(source.Port()) {
+		return []error{errors.New("source code URL must be an absolute https URL without credentials or fragment")}
+	}
+	return nil
+}
+
+// validPort accepts no port or one from 1 to 65535: url.Parse only checks
+// that a port is made of digits.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	number, err := strconv.Atoi(port)
+	return err == nil && number >= 1 && number <= 65535
+}
+
+// validMemLimit accepts a GOMEMLIMIT size that the Go runtime of a plugin can
+// parse: a byte count with an optional binary unit, within an int64.
+func validMemLimit(value string) bool {
+	match := pluginsMemLimitPattern.FindStringSubmatch(value)
+	if match == nil {
+		return false
+	}
+	number, err := strconv.ParseInt(strings.TrimSuffix(value, match[1]), 10, 64)
+	if err != nil {
+		return false
+	}
+	shift := map[string]uint{"": 0, "B": 0, "KiB": 10, "MiB": 20, "GiB": 30, "TiB": 40}[match[1]]
+	return number <= math.MaxInt64>>shift
 }

@@ -34,8 +34,10 @@ RAG runs beside the other BeeWii applications:
   service binding and calls it with the signed-in member's delegated access
   token, issued by the shared identity provider for the `rag` audience.
   RAG applies that member's tenant, organization, and collection access.
-- **Xolo** is the model gateway. RAG obtains embeddings from Xolo's
-  embedding models through a rag-to-xolo service binding.
+- **Xolo** is the model gateway, through which Chat reaches its models. RAG
+  does not call it for embeddings: they come from `indecis-serve`, which the
+  operator runs beside RAG (see the
+  [epic 5 review](implementation/05-indexing.md)).
 
 A binding is a link, never a credential. RAG still enforces its own tenant,
 domain, member, and collection rules on every call.
@@ -60,34 +62,66 @@ domain, member, and collection rules on every call.
 - Never treat an entity tag as a content hash by default. Use each provider's
   own capabilities: inventories, version information, incremental change
   feeds, or cursors when available.
+- In the MVP, a periodic full discovery is the only detection path: the first
+  connectors push no change event. A document leaves the catalog, with its
+  index content, only after two complete discoveries omit it. See the
+  [epic 3 review](implementation/03-synchronization-and-catalog.md).
 
 ### Indexing
 
 - Extract usable content, including through OCR when needed, then produce and
   store embeddings and search indexes inside RAG. Embeddings come from
-  Xolo, behind a port that keeps the domain independent of the gateway.
+  `indecis-serve`, over its OpenAI-compatible endpoint, behind a port that
+  keeps the domain independent of the provider. Background calls carry the
+  key of the deployment, never a member's token.
 - Reindex independently of any source change when the extraction pipeline, the
   chunking, or the embedding model changes.
 - Identify and version indexing profiles, and let indexes coexist when needed.
+  A profile fixes the extraction pipeline, the chunking and the embedding
+  model with its dimension; it never changes in place, and each profile has
+  its own index storage. The deployment chooses the active profile, and an
+  organization switches to a new one only once it is fully built. See the
+  [epic 5 review](implementation/05-indexing.md).
 
 ### Search in RAG
 
 - People search the catalog by name, path, type, source, collection, and
   dates, and by keywords in the extracted text, with snippets.
 - This search is lexical. It is neither semantic nor generative.
+- Every member searches only the collections they may read, through the
+  effective access service; administration rights open no content, and a
+  document in no collection appears in no search.
+- A snippet is built at query time from the passage text the index already
+  keeps, only for readable passages, and is never persisted, cached or
+  logged. A result names its document, its path and its source, and links
+  to no external address. See the
+  [epic 7 review](implementation/07-search.md).
 
 ### Retrieval for Chat
 
-- Semantic retrieval, ideally combined with full-text matching, returns the
-  relevant passages with references to their documents and sources.
+- Hybrid retrieval, semantic and full-text, returns the relevant passages of
+  one collection with references to their documents, sources, and
+  collections.
 - It only ever searches the collections the requesting member may read.
+- Chat links a conversation to at most one collection, and a conversation
+  without one never calls RAG. Chat writes the answer, cites the passages it
+  used, and keeps their references, never their text. See the
+  [epic 8 review](implementation/08-exposure.md).
 
 ### Collections and access
 
 - A collection is a logical grouping of documents and the unit of access. It is
   distinct from a source and from a technical index.
+- A document enters a collection by an explicit link, and may belong to
+  several; a document in no collection is readable by no member.
 - Access to a collection is granted to members and teams within their
-  organization.
+  organization. A grant carries one right, read, and opens nothing to
+  identity-provider groups or to the whole organization. Managing
+  collections is an organization permission that opens no content. See the
+  [epic 6 review](implementation/06-collections-and-access.md).
+- Effective access is resolved on every request by one core service, so a
+  revoked grant or a suspension takes effect on the next request without
+  reindexing.
 - Every search, content retrieval, and API or MCP response enforces tenant
   isolation and effective access.
 - In the MVP, collection access lists are the business access control.
@@ -98,9 +132,12 @@ domain, member, and collection rules on every call.
 
 - An authenticated API returns retrieval results traceable to their source
   documents, and an MCP server exposes the same capabilities.
-- Both authenticate the member with the delegated access token for the
-  `rag` audience. In the MVP, Chat is their only consumer and RAG issues
-  no API key of its own; tokens for external agents are a later extension.
+- Both authenticate the member with the delegated access token whose audience
+  contains the configured RAG audience, `rag` by default. In the MVP, Chat is
+  the only consumer of the API, the MCP server has none yet, RAG issues no API
+  key of its own, and RAG has no identity toward Xolo. Tokens for external
+  agents and a cited answer produced by RAG are later extensions. See the
+  [epic 8 review](implementation/08-exposure.md).
 - Both go through the same core services and authorization checks as the web
   interface. No access protocol can bypass collection access lists.
 
@@ -119,6 +156,13 @@ default inherited from a library.
 One such decision is taken: the index keeps the text of each indexed passage,
 which full-text search and snippets need. See the
 [epic 1 review](implementation/01-indexing-foundation.md).
+
+The MVP guarantees that no source file is kept on durable storage: the bytes
+of a document are streamed to the worker and processed in memory, with no
+temporary file. Extracted text is never persisted: it goes in memory from
+extraction to indexing, and a reindex reads the document again. The
+retained formats are PDF, PNG and JPEG images, plain text, Markdown, CSV,
+DOCX and ODT. See the [epic 4 review](implementation/04-extraction.md).
 
 ## Architecture orientations
 
@@ -141,7 +185,8 @@ which full-text search and snippets need. See the
   search engine creating its own tables inside a tenant index schema.
 - Synchronization and indexing are resumable, idempotent, and observable. An
   unreachable source never deletes its catalog; a deletion is confirmed by a
-  reliable discovery.
+  reliable discovery. Synchronization runs in the worker process as the data
+  plane role, never as the database owner.
 - Tenant and organization isolation covers metadata, tasks, indexes, and
   results, including tables created or used by third-party libraries. The
   existing row-level security does not protect new tables automatically. The
@@ -162,12 +207,14 @@ which full-text search and snippets need. See the
 - Sources, catalog entries, and collections are organization data: they carry
   `tenant_id` and `organization_id` and run under forced RLS. A tenant role
   never opens them, as for any organization content.
-- Index storage is one PostgreSQL schema per tenant. Its tables belong to the
-  search engine and carry no scope column: the index adapter scopes every
-  passage and every search to an organization. See the
-  [epic 1 review](implementation/01-indexing-foundation.md).
+- Index storage is one PostgreSQL schema per tenant and indexing profile. Its
+  tables belong to the search engine and carry no scope column: the index
+  adapter scopes every passage and every search to an organization. See the
+  [epic 1 review](implementation/01-indexing-foundation.md) and the
+  [epic 5 review](implementation/05-indexing.md#index-storage-per-profile).
 - Teams grant no access by themselves. A collection grant that names a team is
-  what opens access to its members.
+  what opens access to its members. Removing a membership or a team removes
+  the grants that name it.
 - Product resources take part in the [resource lifecycle](resource-lifecycle.md):
   write barrier, export coverage, and transactional purge.
 - New product behavior follows [Add a vertical slice](adding-a-vertical-slice.md)
@@ -177,9 +224,9 @@ which full-text search and snippets need. See the
 
 Included: S3 and SMB sources, inventory and periodic incremental
 synchronization, extraction and OCR for the retained formats, persisted
-embeddings obtained through Xolo, collections, member and team access, catalog
-and keyword search, retrieval for Chat, and the API and MCP authenticated by
-the member's delegated token.
+embeddings obtained from indecis-serve, collections, member and team access,
+catalog and keyword search, retrieval for Chat, and the API and MCP
+authenticated by the member's delegated token.
 
 Not RAG's role: generating answers, the conversation interface, and storing
 conversations. Chat owns them.
@@ -198,20 +245,17 @@ for that member, without durable retention of original files.
 
 ## Open decisions
 
-- "Never download" can mean "never keep a file on disk" or "never transfer its
-  bytes to the server". The second reading requires moving extraction and
-  indexing next to the sources. The MVP targets no durable storage of
-  originals; any stricter guarantee must be confirmed before it becomes a
-  contractual commitment.
-- Background indexing calls Xolo without a member's token. The service
-  identity RAG uses for those calls, and how Xolo accounts for them, is not
-  decided yet.
-- The supported document formats and the retention policy for derived text are
-  established from the actual capabilities of the chosen components and real
-  constraints, without assuming that one dependency covers every case.
+- "Never download" can also mean "never transfer its bytes to the server",
+  which requires moving extraction and indexing next to the sources. The MVP
+  commits to no durable storage of originals only; the stricter reading is
+  revisited after the MVP.
 
 ## Current state
 
 The foundation provides tenants, organizations, members, teams,
-authentication, provisioning, audit, and resource lifecycle. None of the
-document capabilities above exists yet; they are built one slice at a time.
+authentication, provisioning, audit, and resource lifecycle. On top of it,
+the MVP scope of epics 1 to 7 is built: source connections and
+synchronization, extraction, indexing, collections and access, and search in
+RAG. Retrieval for Chat and exposure are decided in the
+[epic 8 review](implementation/08-exposure.md) and built next, one slice at a
+time.

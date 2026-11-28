@@ -272,6 +272,25 @@ watermarks, preserving sessions and accounts; it removes the new guarantees.
 When re-enabling after rollback/reapply, wait for the five-minute token lifetime
 plus one-minute skew window before accepting logout traffic.
 
+## Delegated access tokens
+
+The retrieval API and the MCP server, decided in the
+[epic 8 review](implementation/08-exposure.md#member-resolution) and built by
+#52 and #53, authenticate a member with a bearer access token instead of a
+session. Only the generic OpenID Connect provider verifies it
+(`oidc.Provider.VerifyAccessToken`): a signed JWT from the configured issuer,
+with the signature algorithms of its ID tokens, an `exp` not past, a subject
+of 1 to 255 bytes, and an audience that contains `RAG_API_AUDIENCE` (default
+`rag`), several audiences included; the platform permissions claim is never
+read. `authservice.APIMembers` then resolves the account through
+`UserStore.ResolveAPIMember`, with the identity rules of the provider
+callback, verified-email attachment in every tenant included, in one
+transaction that never touches the platform role, records no sign-in time,
+creates no session, requires the active account and organization membership
+of the tenant of the host, and rolls back on any refusal. The token is never
+stored or logged. Browser ID token verification is unchanged and keeps its
+sole-audience rule.
+
 ## Rollout compatibility
 
 Deploy replicas running this flow together, or briefly stop new sign-ins while

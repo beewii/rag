@@ -9,9 +9,52 @@
 // distinct, and refuses SMTP credentials without STARTTLS because net/smtp
 // would reject them at send time. TrustedProxies stays empty for direct
 // exposure; TrustedProxyPrefixes parses it for the HTTP adapter.
+// ConsoleURL and ChatURL, empty by default, add Console and Chat to the
+// application switcher; each is an absolute http or https URL of at most 2048
+// characters without credentials, query or fragment, https in production.
+// APIAudience, rag by default, is the one audience of 1 to 255 bytes with no
+// whitespace or comma a retrieval API token must contain; the API allows a
+// member APIRateLimitPerMember requests, 60, per APIRateLimitWindow, 1m,
+// between 1s and 1m, and a body of APIMaxBodyBytes, 64KiB, between 1KiB and
+// 1MiB.
 // SourceAllowedNetworks, empty by default, lists the private networks, and
 // outside production the loopback networks, that source connectors may dial;
-// SourceAllowedPrefixes parses it with the same rules.
+// SourceAllowedPrefixes parses it with the same rules. SourceTestTimeout, 10
+// seconds by default and at most 20, bounds a connection test run within a
+// request; SourceDialTimeout, 5 seconds by default, bounds one connector dial
+// and never exceeds the test timeout.
+// The RAG_SYNC_* settings bound source synchronization: SyncInterval, 1 hour
+// by default, between 5 minutes and 24 hours; SyncConcurrency, 4, from 1 to
+// 64; SyncTenantConcurrency, 2, from 1 to SyncConcurrency; SyncLease, 5
+// minutes, from 1 to 30 minutes and longer than the dial timeout;
+// SyncMaxBackoff, 6 hours, from 1 minute to 24 hours; SyncRunRetention, 30
+// days, from 1 hour to 10 years.
+// The RAG_EXTRACTION_* settings bound the extraction of one document:
+// ExtractionMaxBytes, 64 MiB by default, from 1 MiB to 1 GiB, read as a
+// ByteSize (plain bytes, KiB, MiB or GiB); ExtractionMaxExpanded, 256 MiB,
+// from ExtractionMaxBytes to 4 GiB; ExtractionTimeout, 10 minutes, from 1
+// minute to 1 hour; ExtractionConcurrency, 4, from 1 to 64.
+// OCRModels, empty by default, is the absolute path of the indecis-ocr
+// models; OCRMaxPages, 500, from 1 to 5000; OCRMaxPixels, 40 million, from 1
+// to 200 million; OCRConcurrency, 2 or ExtractionConcurrency when lower if
+// left unset or empty, from 1 to ExtractionConcurrency.
+// The RAG_EMBEDDING_* settings reach indecis-serve: EmbeddingURL, empty by
+// default, which leaves indexing off, is an absolute http or https base URL
+// with no userinfo, query or fragment, https outside development except for
+// a loopback host; EmbeddingAPIKey, empty, at most 1 KiB of visible ASCII
+// since it goes in a header, requires the URL; EmbeddingTimeout, 60 seconds,
+// from 1 second to 10 minutes; EmbeddingBatchSize, 32, from 1 to 2048;
+// EmbeddingConcurrency, 2, from 1 to 64. Neither the URL nor the key is ever
+// quoted in an error. IndexProfile, bekko-a25m-384-v1 by default, is checked
+// here for its syntax only, a name followed by -v and a version; the CLI
+// checks it against the profiles the code defines and the migrations
+// registered, so this package keeps its single core dependency.
+// The RAG_INDEXING_* settings bound the indexing queue: IndexingConcurrency,
+// 2 or ExtractionConcurrency when lower if left unset or empty, from 1 to
+// ExtractionConcurrency; IndexingTenantConcurrency, 1, from 1 to
+// IndexingConcurrency; IndexingLease, 5 minutes, from 1 to 30 minutes;
+// IndexingMaxAttempts, 5, from 1 to 20; IndexingMaxBackoff, 1 hour, from 1
+// minute to 24 hours; IndexingMaxPassages, 10000, from 100 to 100000.
 // SourceCredentialKey and SourceCredentialRetiredKeys hold the source
 // credential keys as id:base64 strings of 32 bytes; SourceCredentialKeys
 // parses them, refuses retired keys without a current key and duplicate
@@ -39,4 +82,14 @@
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.
+// SourceURL is the AGPLv3 section 13 source offer. It may be empty only in
+// development; otherwise it must be an absolute https URL of at most 2048
+// characters, without credentials, fragment, out-of-range port or surrounding
+// whitespace. Validation errors never echo the value.
+// PluginsDir enables plugins when set and must carry no NUL or surrounding
+// whitespace. PluginsStartTimeout (one second through two minutes) bounds a
+// plugin handshake; PluginsRestartCooldown (one second through one hour)
+// spaces restarts; PluginsMemLimit is empty or a GOMEMLIMIT size.
+// PluginsSecretKey is empty, which refuses plugin secrets, or standard base64
+// of exactly 32 bytes; PluginsSecretKeyBytes decodes it.
 package config
