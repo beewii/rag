@@ -112,7 +112,7 @@ func TestPageAsDocumentAndFragment(t *testing.T) {
 	}
 	for _, response := range []*httptest.ResponseRecorder{document, fragment} {
 		body := response.Body.String()
-		for _, want := range []string{"No greeting is set.", "No token is stored.", `href="https://git.example.test/app"`, ">Source code</a>", `action="/plugins/example/greeting"`, `action="/plugins/example/token"`} {
+		for _, want := range []string{"No greeting is set.", "No token is stored.", `href="https://git.example.test/app"`, ">Source code</a>", `action="/plugins/example/greeting"`, `action="/plugins/example/token"`, `href="/admin/plugins" hx-boost="false"`, `hx-history="false"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("page lacks %q", want)
 			}

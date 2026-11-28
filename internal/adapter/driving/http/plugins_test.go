@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -412,6 +413,9 @@ func TestAdminPluginsPage(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("fragment=%v: page lacks %q", fragment, want)
 			}
+		}
+		if open := regexp.MustCompile(`<a [^>]*href="/plugins/example/"[^>]*>`).FindString(body); !strings.Contains(open, `hx-boost="false"`) {
+			t.Errorf("fragment=%v: the Open link is boosted: %s", fragment, open)
 		}
 		if strings.Contains(body, `href="/plugins/third-party/"`) || strings.Contains(body, "Descriptor text") {
 			t.Fatalf("headless link or untranslated description: %s", body)

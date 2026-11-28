@@ -415,7 +415,10 @@ templ adminPluginsMain(state adminPluginsState) {
 							<span class="flex gap-3 font-mono text-xs text-muted-foreground"><span>{ plugin.Name }</span><span>{ t(ctx, "plugins.version", plugin.Version) }</span></span>
 						</span>
 						if plugin.HasUI {
-							@button.Button(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm}) {
+							// A plugin page is its own document, so the host and the plugin are
+							// crossed by a full navigation: htmx would also leave a 404,
+							// 502 or 503 notice unswapped.
+							@button.Button(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
 								{ t(ctx, "plugins.open") }
 							}
 						} else {

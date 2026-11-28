@@ -132,6 +132,12 @@ origin, or with an escaped dot segment, is a 502; such an HTMX header is
 dropped. A plugin response cut off midway aborts the client connection, and
 a whole exchange with a plugin, body included, lasts at most 30 seconds.
 
+A plugin page is its own document, without the component scripts of the
+host, so links between host pages and plugin pages are full navigations
+(`hx-boost="false"`): the console's Open link is one, and so must be a
+plugin's links back to the host. A plugin page that shows settings keeps out
+of the htmx history cache with `hx-history="false"`.
+
 The host Content Security Policy applies unchanged: scripts, styles, images
 and fonts from the host origin only (`/assets` or the plugin base path), no
 inline script or style, and `frame-ancestors 'none'`, so plugin pages are

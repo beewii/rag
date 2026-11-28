@@ -24,9 +24,12 @@ templ document(state pageState) {
 // fragment is what a boosted navigation swaps into the body.
 templ fragment(state pageState) {
 	<title>{ t(ctx, "plugin.example.title") }</title>
-	<div class="min-h-screen bg-background text-foreground">
+	// No history snapshot keeps the settings of this owner-only page, and the
+	// host pages are reached by a full navigation, since this document loads
+	// none of their component scripts.
+	<div class="min-h-screen bg-background text-foreground" hx-history="false">
 		<main id="main-content" class="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
-			<p class="text-sm"><a href="/admin/plugins" class="text-muted-foreground underline underline-offset-4 hover:text-foreground">{ t(ctx, "plugin.example.back") }</a></p>
+			<p class="text-sm"><a href="/admin/plugins" hx-boost="false" class="text-muted-foreground underline underline-offset-4 hover:text-foreground">{ t(ctx, "plugin.example.back") }</a></p>
 			<h1 class="bw-page-title mt-4">{ t(ctx, "plugin.example.title") }</h1>
 			<p class="bw-page-desc">{ t(ctx, "plugin.example.intro") }</p>
 			switch state.Notice {
