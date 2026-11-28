@@ -6,6 +6,7 @@
 
 @source "./templui/components.txt";
 @source "../../internal/**/*.templ";
+@source "../../plugins/**/*.templ";
 
 /* Same rule as the dark roles in beewii.css: the system setting unless the
    viewer chose a theme. */

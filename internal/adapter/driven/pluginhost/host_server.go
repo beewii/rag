@@ -1,9 +1,137 @@
 package pluginhost
 
-import "github.com/beewii/rag/pkg/pluginsdk/pluginv1"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"regexp"
+	"strings"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/pkg/pluginsdk"
+	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
+)
+
+// Settings stores the tenant-scoped settings of plugins.
+type Settings interface {
+	Config(ctx context.Context, tenantID, plugin string) (string, error)
+	SaveConfig(ctx context.Context, tenantID, plugin, config string) error
+	Secret(ctx context.Context, tenantID, plugin, key string) (string, bool, error)
+	SetSecret(ctx context.Context, tenantID, plugin, key, value string) error
+	DeleteSecret(ctx context.Context, tenantID, plugin, key string) error
+}
+
+var (
+	tenantIDPattern  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	secretKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,62}$`)
+)
 
 // hostServer serves the Host service on the broker connection of one plugin.
-// Every call answers Unimplemented until plugin settings are stored.
+// plugin is the verified name of that plugin, never a value the plugin sends,
+// so a plugin reaches its own settings only.
 type hostServer struct {
 	pluginv1.UnimplementedHostServer
+	plugin   string
+	settings Settings
+	secrets  bool
+	logger   *slog.Logger
+}
+
+func (s *hostServer) GetConfig(ctx context.Context, request *pluginv1.GetConfigRequest) (*pluginv1.GetConfigResponse, error) {
+	if err := s.check(request.GetTenantId(), "", false); err != nil {
+		return nil, err
+	}
+	config, err := s.settings.Config(ctx, request.GetTenantId(), s.plugin)
+	if err != nil {
+		return nil, s.failure(ctx, "read plugin config", err)
+	}
+	return &pluginv1.GetConfigResponse{ConfigJson: config}, nil
+}
+
+func (s *hostServer) SaveConfig(ctx context.Context, request *pluginv1.SaveConfigRequest) (*pluginv1.SaveConfigResponse, error) {
+	if err := s.check(request.GetTenantId(), "", false); err != nil {
+		return nil, err
+	}
+	config := request.GetConfigJson()
+	if len(config) > pluginsdk.MaxPayloadSize {
+		return nil, status.Error(codes.InvalidArgument, "config exceeds 64 KiB")
+	}
+	var object map[string]json.RawMessage
+	if !strings.HasPrefix(strings.TrimSpace(config), "{") || json.Unmarshal([]byte(config), &object) != nil {
+		return nil, status.Error(codes.InvalidArgument, "config must be a JSON object")
+	}
+	if err := s.settings.SaveConfig(ctx, request.GetTenantId(), s.plugin, config); err != nil {
+		return nil, s.failure(ctx, "save plugin config", err)
+	}
+	return &pluginv1.SaveConfigResponse{}, nil
+}
+
+func (s *hostServer) GetSecret(ctx context.Context, request *pluginv1.GetSecretRequest) (*pluginv1.GetSecretResponse, error) {
+	if err := s.check(request.GetTenantId(), request.GetKey(), true); err != nil {
+		return nil, err
+	}
+	value, found, err := s.settings.Secret(ctx, request.GetTenantId(), s.plugin, request.GetKey())
+	if err != nil {
+		return nil, s.failure(ctx, "read plugin secret", err)
+	}
+	return &pluginv1.GetSecretResponse{Value: value, Found: found}, nil
+}
+
+func (s *hostServer) SetSecret(ctx context.Context, request *pluginv1.SetSecretRequest) (*pluginv1.SetSecretResponse, error) {
+	if err := s.check(request.GetTenantId(), request.GetKey(), true); err != nil {
+		return nil, err
+	}
+	if len(request.GetValue()) > pluginsdk.MaxPayloadSize {
+		return nil, status.Error(codes.InvalidArgument, "secret exceeds 64 KiB")
+	}
+	if err := s.settings.SetSecret(ctx, request.GetTenantId(), s.plugin, request.GetKey(), request.GetValue()); err != nil {
+		return nil, s.failure(ctx, "save plugin secret", err)
+	}
+	return &pluginv1.SetSecretResponse{}, nil
+}
+
+func (s *hostServer) DeleteSecret(ctx context.Context, request *pluginv1.DeleteSecretRequest) (*pluginv1.DeleteSecretResponse, error) {
+	if err := s.check(request.GetTenantId(), request.GetKey(), true); err != nil {
+		return nil, err
+	}
+	if err := s.settings.DeleteSecret(ctx, request.GetTenantId(), s.plugin, request.GetKey()); err != nil {
+		return nil, s.failure(ctx, "delete plugin secret", err)
+	}
+	return &pluginv1.DeleteSecretResponse{}, nil
+}
+
+// check validates the request before any store call. The tenant ID must be a
+// canonical UUID because it is part of a secret's additional data.
+func (s *hostServer) check(tenantID, key string, secret bool) error {
+	switch {
+	case s.settings == nil:
+		return status.Error(codes.FailedPrecondition, "plugin settings are not configured")
+	case secret && !s.secrets:
+		return status.Error(codes.FailedPrecondition, "plugin secrets are disabled")
+	case !tenantIDPattern.MatchString(tenantID):
+		return status.Error(codes.InvalidArgument, "tenant ID must be a lowercase UUID")
+	case secret && !secretKeyPattern.MatchString(key):
+		return status.Error(codes.InvalidArgument, "secret key must match ^[a-z][a-z0-9_.-]{0,62}$")
+	}
+	return nil
+}
+
+// failure maps a store error to a status. Unexpected errors are logged and
+// reported without details; values are never logged.
+func (s *hostServer) failure(ctx context.Context, action string, err error) error {
+	var invalid *tenantdomain.ValidationError
+	switch {
+	case errors.As(err, &invalid):
+		return status.Error(codes.InvalidArgument, invalid.Error())
+	case errors.Is(err, tenantdomain.ErrNotFound):
+		return status.Error(codes.NotFound, "tenant not found")
+	case errors.Is(err, tenantdomain.ErrDeleted):
+		return status.Error(codes.FailedPrecondition, "tenant is pending deletion")
+	}
+	s.logger.ErrorContext(ctx, action, "plugin", s.plugin, "error", err)
+	return status.Error(codes.Internal, "internal error")
 }
