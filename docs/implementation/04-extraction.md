@@ -125,11 +125,9 @@ Assessed at `github.com/beewii/indecis-ocr` revision `c316bac`
   `rec/` (4.5 MB), and the language model `lm.bin` (66 MB), under CC BY-SA
   4.0. RAG does not ship them: the operator downloads them, checks them
   against `SHA256SUMS`, and points `RAG_OCR_MODELS` at them.
-- The repository is private: the Go module is fetched over SSH, with a
-  deploy key in CI (`INDECIS_OCR_SSH_KEY`) and in the Docker build
-  (`docker build --ssh`), against pinned GitHub host keys, never through the
-  public module proxy. The models need an account that reads the
-  repository.
+- The repository is public: the Go module is fetched through the Go module
+  proxy and checked against the checksum database, and the models are
+  downloaded from its release without an account.
 - Its PDF reader decompresses each stream whole, with no budget: a small
   PDF can expand in the memory of the worker past every bound. This is a
   known risk, accepted for #30; a decompression budget its callers set

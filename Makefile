@@ -1,12 +1,6 @@
 SHELL := /bin/bash
 
 GOCACHE ?= $(CURDIR)/.tmp/go-build
-# indecis-ocr is a private module, fetched over SSH with the key of the
-# developer or of CI (GIT_SSH_COMMAND), never through the public proxy.
-export GOPRIVATE := github.com/beewii/indecis-ocr
-export GIT_CONFIG_COUNT := 1
-export GIT_CONFIG_KEY_0 := url.ssh://git@github.com/beewii/indecis-ocr.insteadOf
-export GIT_CONFIG_VALUE_0 := https://github.com/beewii/indecis-ocr
 STATICCHECK_CACHE ?= $(CURDIR)/.tmp/staticcheck
 GO := env GOCACHE=$(GOCACHE) go
 BINARY := bin/rag
@@ -30,7 +24,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools dev up down roles ocr-models run-with-env generate proto proto-check plugins assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
+.PHONY: setup tools dev up down roles ocr-models run-with-env generate proto proto-check plugins assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify release
 
 setup: .env
 	$(GO) mod download
@@ -206,16 +200,16 @@ build-server:
 	mkdir -p $(dir $(BINARY))
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/rag
 
-# The build fetches indecis-ocr over SSH: the agent of the caller by default,
-# or a key, DOCKER_SSH=default=$$HOME/.ssh/id_ed25519.
-DOCKER_SSH ?= default
 docker-build:
 	docker build \
-		--ssh $(DOCKER_SSH) \
 		--build-arg VERSION=$(VERSION) \
 		--build-arg COMMIT=$(COMMIT) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
 		-t rag:local .
+
+release:
+	@test -n "$(RELEASE)" || { echo 'usage: make release RELEASE=patch|minor|major|vX.Y.Z'; exit 1; }
+	./scripts/release.sh "$(RELEASE)"
 
 verify: assets generate proto-check fmt vet lint architecture vuln test test-integration
 	$(MAKE) build-server
