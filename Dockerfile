@@ -1,15 +1,10 @@
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS gomod
 
 WORKDIR /src
-# indecis-ocr is a private module: it is fetched over SSH, with the key the
-# build is given (docker build --ssh default), against pinned host keys.
-ENV GOPRIVATE=github.com/beewii/indecis-ocr
-COPY scripts/github_known_hosts /etc/ssh/ssh_known_hosts
-RUN git config --global url."ssh://git@github.com/beewii/indecis-ocr".insteadOf "https://github.com/beewii/indecis-ocr"
 COPY go.mod go.sum ./
 # The replace target of the plugin SDK must exist before go mod download.
 COPY pkg/pluginsdk/go.mod pkg/pluginsdk/go.sum ./pkg/pluginsdk/
-RUN --mount=type=ssh go mod download
+RUN go mod download
 COPY scripts/vendor-templui-assets.sh ./scripts/vendor-templui-assets.sh
 RUN ./scripts/vendor-templui-assets.sh
 
@@ -28,7 +23,6 @@ RUN npm run assets:vendor && npm run css:build
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 
 WORKDIR /src
-ENV GOPRIVATE=github.com/beewii/indecis-ocr
 # Only the dependency files key these layers, so a source change keeps them.
 COPY go.mod go.sum Makefile ./
 COPY pkg/pluginsdk/go.mod pkg/pluginsdk/go.sum ./pkg/pluginsdk/

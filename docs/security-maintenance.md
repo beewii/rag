@@ -30,6 +30,8 @@ owner must verify deployment controls against the real environment.
   control plane sends requests.
 - Review the CycloneDX SBOM and Trivy image/secret scans produced by CI. High or
   critical fixable image findings fail CI.
+- Publish only through `make release`: the release workflow scans the image
+  like CI before it pushes it, with provenance and SBOM attestations.
 
 ## Breaking migration release
 
