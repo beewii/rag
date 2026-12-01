@@ -266,9 +266,21 @@ func TestExchangeRejectsInvalidTokens(t *testing.T) {
 			mutate: func(_ *testing.T, f *fakeIdentityProvider) { f.claims["aud"] = "another-client" },
 		},
 		{
-			name: "multiple audiences",
+			name: "multiple audiences without an authorized party",
 			mutate: func(_ *testing.T, f *fakeIdentityProvider) {
 				f.claims["aud"] = []string{testClientID, "another-client"}
+			},
+		},
+		{
+			name: "multiple audiences authorized for another client",
+			mutate: func(_ *testing.T, f *fakeIdentityProvider) {
+				f.claims["aud"], f.claims["azp"] = []string{testClientID, "another-client"}, "another-client"
+			},
+		},
+		{
+			name: "authorized party without this client as audience",
+			mutate: func(_ *testing.T, f *fakeIdentityProvider) {
+				f.claims["aud"], f.claims["azp"] = []string{"a-project", "another-client"}, testClientID
 			},
 		},
 		{
@@ -305,6 +317,19 @@ func TestExchangeRejectsInvalidTokens(t *testing.T) {
 				t.Fatal("Exchange() error = nil, want the token to be rejected")
 			}
 		})
+	}
+}
+
+// A provider may add audiences of its own to an ID token, as Zitadel does
+// with the project of the client. The token signs in when this client is its
+// authorized party.
+func TestExchangeAcceptsAnotherAudienceWithThisClientAsAuthorizedParty(t *testing.T) {
+	fake := newFakeIdentityProvider(t)
+	provider := newProvider(t, fake)
+	fake.claims["aud"], fake.claims["azp"] = []string{"a-project", testClientID}, testClientID
+	claims, err := provider.Exchange(context.Background(), "the-code", "the-verifier", "the-nonce")
+	if err != nil || claims.Subject != testSubject {
+		t.Fatalf("Exchange() = %+v, %v", claims, err)
 	}
 }
 

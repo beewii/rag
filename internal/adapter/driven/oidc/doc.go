@@ -4,7 +4,8 @@
 // Everything protocol-specific stays here: discovery, the authorization
 // request with PKCE and a nonce, the bounded code exchange, strict ID token
 // signature/audience/authorized-party verification, and the RP-initiated
-// logout URL. The core receives a
+// logout URL. An ID token may name other audiences beside this client; it
+// then needs this client as its authorized party (azp). The core receives a
 // domain.Claims value that has already been verified, so pointing the
 // application at another discovery-based provider is a configuration change.
 //
