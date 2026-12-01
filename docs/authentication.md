@@ -288,8 +288,9 @@ callback, verified-email attachment in every tenant included, in one
 transaction that never touches the platform role, records no sign-in time,
 creates no session, requires the active account and organization membership
 of the tenant of the host, and rolls back on any refusal. The token is never
-stored or logged. Browser ID token verification is unchanged and keeps its
-sole-audience rule.
+stored or logged. Browser ID token verification is unchanged: the ID token
+names this client among its audiences and, when it names others, as its
+authorized party.
 
 ## Rollout compatibility
 

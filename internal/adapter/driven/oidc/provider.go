@@ -174,9 +174,6 @@ func (p *Provider) Exchange(ctx context.Context, code, codeVerifier, nonce strin
 	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(nonce)) != 1 {
 		return domain.Claims{}, errors.New("ID token nonce does not match the authorization request")
 	}
-	if len(idToken.Audience) != 1 || subtle.ConstantTimeCompare([]byte(idToken.Audience[0]), []byte(p.clientID)) != 1 {
-		return domain.Claims{}, errors.New("ID token must have this client as its sole audience")
-	}
 
 	var payload struct {
 		Email             string `json:"email"`
@@ -200,7 +197,11 @@ func (p *Provider) Exchange(ctx context.Context, code, codeVerifier, nonce strin
 			}
 		}
 	}
-	if payload.AuthorizedParty != "" && subtle.ConstantTimeCompare([]byte(payload.AuthorizedParty), []byte(p.clientID)) != 1 {
+	// The verifier already requires this client among the audiences. A token
+	// with other audiences, such as the project Zitadel adds to every ID
+	// token, must name this client as its authorized party (OpenID Connect
+	// Core 3.1.3.7).
+	if (payload.AuthorizedParty != "" || len(idToken.Audience) > 1) && subtle.ConstantTimeCompare([]byte(payload.AuthorizedParty), []byte(p.clientID)) != 1 {
 		return domain.Claims{}, errors.New("ID token authorized party does not match this client")
 	}
 
