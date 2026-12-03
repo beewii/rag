@@ -1,8 +1,7 @@
 // Package retrieval returns, for a member, a query and one collection, the
 // most relevant passages of that collection the member may read, each with
 // its text and a reference to its document, source and collection. The
-// retrieval REST API (#52) and the MCP server (#53) call it; it generates no
-// text.
+// retrieval REST API calls it; it generates no text.
 //
 // The passages come from reindex.Searcher, the one read path into the index,
 // through the PassageReader port: the Searcher validates the query with the
@@ -30,6 +29,5 @@
 // ErrInvalidSearch, ErrUnknownCollection, ErrTooManyDocuments,
 // ErrEmbeddingUnavailable or ErrStorageUnavailable) and never carry a query,
 // a passage, a name, a path or a key: an error from below is wrapped behind a
-// fixed message. The package logs nothing. See
-// docs/implementation/08-exposure.md.
+// fixed message. The package logs nothing.
 package retrieval

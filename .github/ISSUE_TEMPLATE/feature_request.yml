@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a new capability or a change of behavior.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check docs/concepts/product-vision.md first: sources stay the reference,
+        RAG keeps only metadata and derived indexes, never generates answers,
+        and serves documents only through collection access.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do, and why RAG does not allow it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The behavior you suggest, and who uses it (member, organization admin, tenant owner, platform operator, Chat or another client).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

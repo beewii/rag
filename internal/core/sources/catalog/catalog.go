@@ -35,8 +35,7 @@ const (
 	MaxFingerprintBytes = 512
 )
 
-// ContentState says what later epics have to do with the content of an
-// entry.
+// ContentState says what indexing has to do with the content of an entry.
 type ContentState string
 
 const (

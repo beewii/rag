@@ -1,5 +1,5 @@
--- The document catalog: the metadata of the documents of a source, never
--- their content. See docs/implementation/03-synchronization-and-catalog.md.
+-- The document catalog: the metadata of the documents of a source, never their
+-- content.
 CREATE TABLE catalog_entries (
     id               uuid NOT NULL DEFAULT gen_random_uuid(),
     tenant_id        uuid NOT NULL,

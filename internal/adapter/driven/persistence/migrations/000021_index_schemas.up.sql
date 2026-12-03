@@ -1,6 +1,6 @@
 -- Each tenant has one index schema, created in the transaction that creates
 -- the tenant. amoxtli creates its tables there at first use, as rag_app, so
--- rag_app owns them. See docs/implementation/01-indexing-foundation.md.
+-- rag_app owns them.
 
 -- The purge runs as rag and deletes from tables rag_app owns, including the
 -- ones amoxtli creates later. Only an inherited membership covers them, and

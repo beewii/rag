@@ -23,19 +23,17 @@
 // with AES-256-GCM under the operator's key, the store keeps the sealed record
 // only, and the use cases open it for the connector of a live source when it
 // dials. No read of a source returns it, and the credential types format, log
-// and encode as a fixed marker. See
-// docs/implementation/02-sources-and-connectors.md.
+// and encode as a fixed marker.
 //
 // The catalog package holds the document catalog of a source: the metadata
 // of each document its discovery reports, never the content, and the content
-// state later epics read. Its store, in port/driven, locks the source row on
+// state that indexing reads. Its store, in port/driven, locks the source row on
 // every write so that no entry lands after a removal. The synchronization
 // package is the worker that keeps it up to date, page by page and resumable,
-// and cleans up the catalog of removed sources. See
-// docs/implementation/03-synchronization-and-catalog.md.
+// and cleans up the catalog of removed sources.
 //
 // The extraction package obtains the text of a catalog entry: it streams the
 // document from its connector, in memory and within bounds, routes it to the
 // extractor of its format, records the outcome on the entry, and hands the
-// text on without keeping it. See docs/implementation/04-extraction.md.
+// text on without keeping it.
 package sources

@@ -18,6 +18,5 @@
 // The HTTP client ignores the proxies of the environment and dials every
 // redirect through the same dialer. A refusal wraps ErrAddressRefused in the
 // net.OpError of the dial, which names the address: connectors classify it
-// before it reaches a log or a response. See
-// docs/implementation/02-sources-and-connectors.md.
+// before it reaches a log or a response.
 package netguard

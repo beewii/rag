@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a defect in RAG.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report vulnerabilities here: see SECURITY.md. Remove personal data,
+        secrets, certificates and document content from logs before pasting them.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `rag version`, or the image tag or commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Deployment mode
+      options:
+        - standalone
+        - managed
+        - local development (make dev)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - sources and synchronization
+        - extraction and OCR
+        - indexing
+        - collections and access
+        - search
+        - retrieval API
+        - tenancy, authentication or provisioning
+        - plugins
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines, without emails, tokens, secrets, queries or document content.
+      render: text

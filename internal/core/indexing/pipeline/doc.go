@@ -22,7 +22,5 @@
 // the lease. An inactive source or owner gives the task back for later.
 // The store decides which profile each organization serves: a task of that
 // profile sets the content state of its entry, a build task leaves it to the
-// switch. Logs carry identifiers, profiles, reasons, counts and durations
-// only. See
-// docs/implementation/05-indexing.md.
+// switch. Logs carry identifiers, profiles, reasons, counts and durations only.
 package pipeline

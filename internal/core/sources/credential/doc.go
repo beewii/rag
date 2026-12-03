@@ -12,6 +12,5 @@
 // organization, the source and the format version are the additional
 // authenticated data, length-prefixed, so a record opens only for the source
 // it was sealed for. Every failure to open is ErrCredentialUnreadable, and no
-// error carries a key, a plaintext or a ciphertext. See
-// docs/implementation/02-sources-and-connectors.md.
+// error carries a key, a plaintext or a ciphertext.
 package credential

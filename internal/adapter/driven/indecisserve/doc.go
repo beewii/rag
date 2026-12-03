@@ -26,5 +26,5 @@
 // through its retry delays, so a failing service takes no more requests
 // meanwhile; with the defaults one batch lasts at most four attempts of 60
 // seconds and three delays of 30 seconds. A caller that cancels gets the
-// error of its context. See docs/implementation/05-indexing.md.
+// error of its context.
 package indecisserve

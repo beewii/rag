@@ -1,6 +1,5 @@
--- Grants: each gives one collection, for reading, to one member or one team
--- of the organization of the collection. See
--- docs/implementation/06-collections-and-access.md#access-model.
+-- Grants: each gives one collection, for reading, to one member or one team of
+-- the organization of the collection.
 CREATE TABLE collection_grants (
     tenant_id       uuid NOT NULL,
     organization_id uuid NOT NULL,

@@ -27,6 +27,5 @@
 // every link of its path is active. A collection the member may not read is
 // not found, an empty set stays empty, and a set above
 // domain.MaxReadableEntries is an error, never a truncated one. Other contexts
-// reach it through a port they own, which an adapter wires to it. See
-// docs/implementation/06-collections-and-access.md.
+// reach it through a port they own, which an adapter wires to it.
 package collections

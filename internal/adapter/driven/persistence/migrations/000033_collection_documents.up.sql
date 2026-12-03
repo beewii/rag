@@ -1,6 +1,5 @@
 -- The documents of a collection: explicit links between catalog entries and
--- collections of the same organization. See
--- docs/implementation/06-collections-and-access.md#collection-content.
+-- collections of the same organization.
 CREATE TABLE collection_documents (
     tenant_id       uuid NOT NULL,
     organization_id uuid NOT NULL,

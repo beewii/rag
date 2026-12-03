@@ -153,7 +153,7 @@ func TestResourceLifecycleRetentionExportAndPurge(t *testing.T) {
 		t.Fatal("rollback accepted pending deletion")
 	}
 	_ = tx.Rollback(ctx)
-	// Inject a product FK and hook. Failure must preserve every foundation row.
+	// Inject a product FK and hook. Failure must preserve every tenancy row.
 	if _, err := owner.Exec(ctx, `CREATE TABLE lifecycle_product_fixture(tenant_id uuid REFERENCES tenants(id))`); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,5 @@
 -- Index storage follows the purge of its tenant and organization. The hook
--- runs as rag inside the purge transaction, on tables rag_app owns. See
--- docs/implementation/01-indexing-foundation.md.
+-- runs as rag inside the purge transaction, on tables rag_app owns.
 CREATE FUNCTION purge_index_resources(kind text, scope uuid, target uuid) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 DECLARE

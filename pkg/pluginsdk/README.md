@@ -36,7 +36,7 @@ func main() { pluginsdk.Serve(example{}) }
   source URL) from the request context, and answers a full document, or a
   fragment for an `HX-Request`. Links and form actions are built under
   `Request.BasePath`; redirects use plugin paths, which the host maps. See
-  `docs/plugins.md` for the whole contract.
+  `docs/development/plugins.md` for the whole contract.
 - A plugin that implements `HostClientSetter` receives a `HostClient` during
   `Initialize`. It reads and writes the tenant-scoped configuration and
   secrets of that plugin only: the host binds each call to the plugin
