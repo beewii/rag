@@ -1,6 +1,5 @@
 -- Source credentials, encrypted by the application under a key held outside
--- the database: this table never holds a credential in clear. See
--- docs/implementation/02-sources-and-connectors.md.
+-- the database: this table never holds a credential in clear.
 CREATE TABLE source_credentials (
     tenant_id       uuid NOT NULL,
     organization_id uuid NOT NULL,

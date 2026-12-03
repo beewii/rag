@@ -1,9 +1,9 @@
 -- The indexing queue: one task per catalog entry and indexing profile. It
 -- holds identifiers, revisions, states, classified reasons, attempts, times
--- and the lease, never text, a vector or a provider message. Like the
--- schedule of sources it has no row-level security, so that rag_app finds the
--- due tasks of every tenant; the worker then reads and writes the catalog
--- under the tenant context. See docs/implementation/05-indexing.md#work-queue.
+-- and the lease, never text, a vector or a provider message. Like the schedule
+-- of sources it has no row-level security, so that rag_app finds the due tasks
+-- of every tenant; the worker then reads and writes the catalog under the
+-- tenant context.
 CREATE TABLE indexing_tasks (
     id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id        uuid NOT NULL,

@@ -17,7 +17,7 @@ import (
 	"github.com/beewii/rag/internal/core/indexing/port/driven"
 )
 
-// These tests are the exit criterion of the indexing foundation: a synthetic
+// These tests prove the isolation of the index by organization: a synthetic
 // document indexed for one organization is found by that organization and by
 // nobody else. They go through the core port; SQL only checks where the rows
 // are. Each one names the isolation layer whose removal makes it fail,

@@ -26,6 +26,6 @@
 // rate_limited (429, with Retry-After), unavailable (503) and internal (500);
 // not_found (404) and method_not_allowed (405) answer paths and methods the
 // API does not serve. No error and no log line carries a query, a passage, a
-// document name, a path or a token. See docs/implementation/08-exposure.md;
-// the JSON shapes are fixed by testdata/contract.json.
+// document name, a path or a token. The JSON shapes are fixed by
+// testdata/contract.json.
 package retrievalapi

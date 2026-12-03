@@ -2,7 +2,7 @@
 # worker calls, with the model of the first indexing profile. The binary
 # comes from a pinned indecis release and the model from a pinned Hugging
 # Face revision, each checked against its SHA-256 before use. Production runs
-# its own indecis-serve: see docs/implementation/05-indexing.md.
+# its own indecis-serve: see docs/operations/deployment.md.
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS fetch
 ARG INDECIS_VERSION=0.10.0
 ARG INDECIS_SHA256=9ca1df01dae6d8775408c906c89681e6786aeb4bd83e262993fdf2bbad3aeec7

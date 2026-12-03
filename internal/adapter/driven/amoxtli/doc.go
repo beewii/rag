@@ -35,8 +35,8 @@
 // the filter, applied through the metadata and collection tables, and sorts
 // them; the planner may read every chunk of the tenant schema to do so, so
 // its cost follows the corpus of the tenant, not only the readable
-// documents. The HNSW index amoxtli maintains serves no query; approximate
-// ranking at scale is left to the epic 9 review.
+// documents. The HNSW index amoxtli maintains serves no query: the ranking
+// is exact.
 //
 // A pool holds two connections at most, whatever the size of the
 // application pool, and none once its index has been idle for a minute, so a
@@ -104,7 +104,5 @@
 // profile, once their operations in flight have returned. An index still
 // opening at that moment is closed instead of published, so a retired tenant
 // always gets a fresh index. An index whose tables disappear under an open
-// pool is reported as storage unavailable and retired. See
-// docs/implementation/01-indexing-foundation.md and
-// docs/implementation/05-indexing.md.
+// pool is reported as storage unavailable and retired.
 package amoxtli

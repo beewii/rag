@@ -18,3 +18,9 @@ assets/vendor/
 
 # Conclave review output
 review.md
+
+# Personal agent tooling
+CLAUDE.md
+.agents/
+.claude/
+skills-lock.json

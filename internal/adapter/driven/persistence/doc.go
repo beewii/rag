@@ -37,7 +37,7 @@
 // bound publication queries by that horizon. Historical audit is not replayed.
 // Operator-only prune_change_history removes expired audit and a settled
 // publication prefix; its retained floor bounds event cursors, even when empty.
-// Rollout stops old writers; rollback discards URI audit and all publication.
+// Rollback discards URI audit and all publication.
 // ChangeStore refreshes the horizon in a separate committed transaction, then
 // reads the floor, horizon and rows in one read-only repeatable-read snapshot.
 // Migration 000010 persists the feed UUID shared by replicas; rolling it back
@@ -160,7 +160,7 @@
 // tables rag_app owns, so it locks the three tables and refuses one that
 // carries a trigger, a rule or a row security policy instead of running it,
 // or a link table that lost its cascade. A tenant the index never opened has
-// no table and is skipped. Rollback restores the foundation hook.
+// no table and is skipped. Rollback restores the no-op hook.
 // Migration 000023 adds sources, organization data local to RAG under forced
 // row-level security, read and written by rag_app only. Their provider
 // location is a JSON object without credentials, and names are unique per
@@ -241,8 +241,7 @@
 // schema of its tenant, through purge_index_organization, which keeps the
 // checks of 000022. Rollback refuses while a profile schema holds a table,
 // then restores the 000021 and 000022 functions and the empty profile-less
-// schemas. ListIndexProfiles reads the registry. See
-// docs/implementation/05-indexing.md#index-storage-per-profile.
+// schemas. ListIndexProfiles reads the registry.
 // Migration 000030 adds indexing_tasks, one task per catalog entry and
 // profile: identifiers, revision, state, classified reason, attempts, due
 // time and lease, never text. Like source_schedules it has no row-level
@@ -282,8 +281,7 @@
 // deletion; purge_product_resources deletes them first. CollectionStore
 // writes under the lifecycle barrier and records one identifier-only fact per
 // creation, edit and removal, an identical edit recording none. Rollback is
-// refused while a collection exists, and restores the 000031 hook. See
-// docs/implementation/06-collections-and-access.md.
+// refused while a collection exists, and restores the 000031 hook.
 // Migration 000033 adds collection_documents, the links between catalog
 // entries and collections, keyed by tenant, organization, collection and
 // entry, with composite foreign keys on both sides that prove both belong to

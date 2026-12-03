@@ -1,6 +1,5 @@
 -- The outcome of the last extraction of each catalog entry, and the revision
--- of its content it describes. Extracted text itself is never stored. See
--- docs/implementation/04-extraction.md#extraction-outcome.
+-- of its content it describes. Extracted text itself is never stored.
 ALTER TABLE catalog_entries
     ADD COLUMN content_revision bigint NOT NULL DEFAULT 1 CHECK (content_revision >= 1),
     ADD COLUMN extraction_state text NOT NULL DEFAULT 'pending'

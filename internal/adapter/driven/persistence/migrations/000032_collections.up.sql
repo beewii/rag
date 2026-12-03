@@ -1,5 +1,5 @@
 -- Collections are organization data, local to RAG: the control plane never
--- provisions them. See docs/implementation/06-collections-and-access.md.
+-- provisions them.
 CREATE TABLE collections (
     id              uuid NOT NULL DEFAULT gen_random_uuid(),
     tenant_id       uuid NOT NULL,

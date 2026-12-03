@@ -28,5 +28,5 @@
 // persisted, cached or logged.
 //
 // Errors and logs carry identifiers only, never keywords, a snippet, a
-// filter text, a name or a path. See docs/implementation/07-search.md.
+// filter text, a name or a path.
 package search

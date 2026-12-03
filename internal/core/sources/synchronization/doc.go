@@ -41,5 +41,5 @@
 // counters and reasons: never a name, a path, a cursor, a provider message or
 // a credential. The credential of a source is opened for each connector call
 // only. Console serves the Catalog and Sync runs screens: the catalog of a
-// source, its run history without cursors, and the manual trigger. See docs/implementation/03-synchronization-and-catalog.md.
+// source, its run history without cursors, and the manual trigger.
 package synchronization

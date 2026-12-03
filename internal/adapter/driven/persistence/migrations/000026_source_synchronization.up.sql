@@ -1,5 +1,5 @@
 -- Synchronization of sources: the schedule the worker claims and the runs it
--- records. See docs/implementation/03-synchronization-and-catalog.md.
+-- records.
 
 -- The schedule holds identifiers and times only, without row-level security,
 -- so that rag_app finds the due sources of every tenant; the worker then reads

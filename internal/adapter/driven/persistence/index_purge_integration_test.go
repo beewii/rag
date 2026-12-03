@@ -53,7 +53,7 @@ func TestIndexPurgeMigrationReplacesAndRestoresTheProductHook(t *testing.T) {
 			if err := engine.Steps(21); err != nil {
 				t.Fatalf("migrate to 21: %v", err)
 			}
-			foundation, _, _ := hook()
+			noop, _, _ := hook()
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 22: %v", err)
 			}
@@ -68,8 +68,8 @@ func TestIndexPurgeMigrationReplacesAndRestoresTheProductHook(t *testing.T) {
 			if err := engine.Steps(-1); err != nil {
 				t.Fatalf("roll back 000022: %v", err)
 			}
-			if body, indexPurge, public := hook(); strings.TrimSpace(body) != strings.TrimSpace(foundation) || indexPurge || public {
-				t.Fatalf("hook after rollback: body=%q index purge=%t executable by PUBLIC=%t, want the foundation hook", body, indexPurge, public)
+			if body, indexPurge, public := hook(); strings.TrimSpace(body) != strings.TrimSpace(noop) || indexPurge || public {
+				t.Fatalf("hook after rollback: body=%q index purge=%t executable by PUBLIC=%t, want the no-op hook", body, indexPurge, public)
 			}
 			if err := engine.Steps(1); err != nil {
 				t.Fatalf("migrate to 22 again: %v", err)

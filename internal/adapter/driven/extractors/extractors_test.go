@@ -253,7 +253,7 @@ func TestRoutesFindEachFormat(t *testing.T) {
 		}
 	}
 	if _, ok := router.Find("application/pdf", "scan.pdf"); ok {
-		t.Error("this package routes PDF, which #30 extracts")
+		t.Error("this package routes PDF, which the OCR adapter extracts")
 	}
 }
 

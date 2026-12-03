@@ -18,7 +18,7 @@
 // scaled down to fit MaxPixels. At most Concurrency documents are read by OCR
 // at once. The decompression of the streams of a PDF is not bounded: the
 // reader of indecis-ocr v0.1.0 decompresses them whole, a known risk until it
-// takes a budget (docs/implementation/04-extraction.md).
+// takes a budget.
 //
 // Without models, a PDF page with a sound text layer is still read, and a
 // page or an image that needs OCR is extraction.ErrOCRUnavailable. Errors

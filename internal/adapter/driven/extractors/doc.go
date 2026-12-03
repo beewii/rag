@@ -14,6 +14,5 @@
 // The text keeps the structure later stages use: one page, of paragraphs,
 // with the headings the format marks; a text box or a note is a paragraph of
 // its own, and runs of whitespace are collapsed. Headers, footers and
-// comments, with their author, are left out. See
-// docs/implementation/04-extraction.md.
+// comments, with their author, are left out.
 package extractors

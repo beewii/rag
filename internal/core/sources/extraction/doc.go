@@ -4,7 +4,7 @@
 //
 // The bytes of a document are read once, in memory, within the size bound of
 // the deployment; nothing is written to disk, not even a temporary file. The
-// text is handed in memory to the caller, the processing of epic 5, which
+// text is handed in memory to the caller, the indexing pipeline, which
 // chunks and indexes it: it is never stored. An extractor bounds what a file
 // expands to before allocating it.
 //
@@ -19,5 +19,4 @@
 //
 // Logs carry entry identifiers, formats, outcomes, reasons and durations
 // only: never a name, a path, a provider message, a credential or content.
-// See docs/implementation/04-extraction.md.
 package extraction

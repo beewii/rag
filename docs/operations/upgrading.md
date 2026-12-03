@@ -1,0 +1,50 @@
+# Upgrading
+
+Every release embeds its migrations. To upgrade:
+
+1. Read the release notes of every version between the deployed one and the
+   target, and apply what they ask before starting.
+2. Back up the database.
+3. Apply migrations with the owner URL, `rag migrate up`, or let `serve`
+   apply them when `RAG_DATABASE_AUTO_MIGRATE=true`. In production, run them
+   separately and keep owner credentials out of runtime processes; see
+   [Deployment](deployment.md).
+4. Replace every `serve` and `worker` process with the new version.
+5. Check anonymously that the source link in the page header serves the source
+   of the deployed revision.
+
+## Changing the indexing profile
+
+An indexing profile never changes in place. To move to another profile the
+binary defines, set `RAG_INDEX_PROFILE` to it on the workers: each minute the
+worker builds the target beside the served profile of every organization,
+while content changes go to both, and switches an organization in one
+transaction once its build is final. Search and retrieval keep reading the
+served profile until then. Naming the served profile again cancels the
+builds. Once no organization serves or builds the old profile,
+`rag index retire-profile <profile>` drops its index.
+
+## Rollback
+
+Prefer a forward fix to a rollback once production writes happened.
+`rag migrate down` reverts one migration at a time, and some down migrations
+discard data or refuse to run while data exists: the pages that describe a
+feature say which. In particular:
+
+- rolling back `000006` discards sessions, platform audit and outbox history,
+  and expands global identity links back onto tenant accounts;
+- the index schemas, sources, collections, their documents and grants refuse
+  to roll back while they hold data, and so does the per-organization profile
+  table while an organization serves or builds a profile other than the first;
+- rolling back the synchronization schedule discards run history and refuses
+  while a source cleanup is pending; rolling back the indexing queue discards
+  the tasks, which the next synchronization queues again; rolling back the
+  extraction outcome drops it from the catalog.
+
+## Source URL requirement
+
+`RAG_SOURCE_URL` is required outside development. Every command that loads
+the configuration (`serve`, `worker`, `migrate` and the others) fails
+validation without it. Set it to the public https location of the source code
+of the deployed build, including your own changes: every page links to it, as
+AGPLv3 section 13 requires.

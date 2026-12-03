@@ -42,6 +42,5 @@
 // address, a bucket, a key or a credential, and unwrap to a context error
 // alone; their Outcome is that reason. A listing refused with InvalidArgument
 // for a continuation token is sources.ErrCursorRefused, so that
-// synchronization restarts from the first page. See
-// docs/implementation/02-sources-and-connectors.md.
+// synchronization restarts from the first page.
 package s3

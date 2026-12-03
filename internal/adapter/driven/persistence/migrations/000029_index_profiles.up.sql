@@ -2,7 +2,7 @@
 -- number, and its definition lives in the code. Each tenant has one index
 -- schema per profile not retired, idx_<tenant hex>_p<storage number>, since
 -- amoxtli keeps one vector column of a fixed dimension in tables of fixed
--- names. See docs/implementation/05-indexing.md#index-storage-per-profile.
+-- names.
 CREATE TABLE index_profiles (
     storage_number integer PRIMARY KEY CHECK (storage_number BETWEEN 1 AND 99999),
     id text NOT NULL UNIQUE CHECK (id ~ '^[a-z][a-z0-9-]{0,47}-v[1-9][0-9]{0,5}$'),
@@ -13,7 +13,7 @@ CREATE TABLE index_profiles (
 REVOKE ALL ON index_profiles FROM PUBLIC;
 GRANT SELECT ON index_profiles TO rag_app;
 
--- The profile-less schema of epic 1 holds full-text passages with a
+-- The profile-less schema of 000021 holds full-text passages with a
 -- placeholder vector column. No release wrote product content to it; one that
 -- holds passages, or a table amoxtli does not create, is never dropped.
 DO $$

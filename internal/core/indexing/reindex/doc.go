@@ -39,5 +39,5 @@
 // the progress of an organization with the identifiers of its profiles, its
 // failed documents paged by path, a retry that makes pending again the failed
 // tasks of the served and the built profile and nothing else, and a reindex.
-// It checks no permission. See docs/implementation/05-indexing.md.
+// It checks no permission.
 package reindex

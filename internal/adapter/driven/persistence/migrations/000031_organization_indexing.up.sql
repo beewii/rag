@@ -1,9 +1,8 @@
 -- The indexing profile each organization serves, and the one being built for
--- it while a reindex runs; and the target profile of the deployment, which
--- the indexing worker records from RAG_INDEX_PROFILE. Both hold identifiers
--- only and, like the queue, have no row-level security, so that the worker
--- reconciles every organization. See
--- docs/implementation/05-indexing.md#active-profile-and-coexistence.
+-- it while a reindex runs; and the target profile of the deployment, which the
+-- indexing worker records from RAG_INDEX_PROFILE. Both hold identifiers only
+-- and, like the queue, have no row-level security, so that the worker
+-- reconciles every organization.
 CREATE TABLE index_target (
     singleton      boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     storage_number integer NOT NULL REFERENCES index_profiles (storage_number),

@@ -6,9 +6,8 @@
 // the engine applies no organization filter unless it is given.
 //
 // The index holds derived passages, never source files. It keeps the text of
-// each passage, as decided in docs/implementation/01-indexing-foundation.md,
-// and that text never appears in logs or errors. The context returns passages
-// and never generates an answer.
+// each passage, and that text never appears in logs or errors. The context
+// returns passages and never generates an answer.
 //
 // Index data follows the lifecycle of its owners: a write is refused once the
 // tenant or the organization of its scope is deleted, and their purge removes
@@ -44,12 +43,9 @@
 // documents it already holds, and reads back passage text through the
 // Passages method of the port.
 //
-// The retrieval subpackage serves the retrieval API and the MCP server: the
-// Searcher validates a retrieval query with bounds of its own, reads the
-// readable documents of one collection, embeds the query through the
-// Embedder port and runs Index.HybridSearch among them, and the service names
-// the documents, sources and collection of the passages. See
-// docs/implementation/05-indexing.md,
-// docs/implementation/06-collections-and-access.md and
-// docs/implementation/08-exposure.md.
+// The retrieval subpackage serves the retrieval API: the Searcher validates a
+// retrieval query with bounds of its own, reads the readable documents of one
+// collection, embeds the query through the Embedder port and runs
+// Index.HybridSearch among them, and the service names the documents, sources
+// and collection of the passages.
 package indexing

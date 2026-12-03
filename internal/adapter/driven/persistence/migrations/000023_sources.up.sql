@@ -1,5 +1,5 @@
 -- Sources are organization data, local to RAG: the control plane never
--- provisions them. See docs/implementation/02-sources-and-connectors.md.
+-- provisions them.
 CREATE TABLE sources (
     id                uuid NOT NULL DEFAULT gen_random_uuid(),
     tenant_id         uuid NOT NULL,
