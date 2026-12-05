@@ -211,11 +211,20 @@ func (s *UserStore) EnsureUser(ctx context.Context, actor domain.ProvisioningAct
 				}
 			}
 		}
+		found, err := lockUpsertRow(ctx, tx, `SELECT true FROM users WHERE id=$1 FOR UPDATE`, account.UserID)
+		if err != nil {
+			return err
+		}
 		var created, changed bool
-		err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
+			WITH previous AS (
+				SELECT id AS old_id, email AS old_email, display_name AS old_display_name, locale AS old_locale, tenant_role AS old_tenant_role,
+					disabled_at AS old_disabled_at, identity_issuer AS old_identity_issuer, identity_subject AS old_identity_subject
+				FROM users WHERE id = $1
+			), upserted AS (
 			INSERT INTO users (id, tenant_id, email, display_name, tenant_role, disabled_at, principal_id, identity_issuer, identity_subject, locale)
 			VALUES ($1, $2, $3, NULLIF($4, ''), $5, CASE WHEN $6 THEN now() END, NULLIF($7, '')::uuid, NULLIF($8, ''), NULLIF($9, ''), $10)
-			ON CONFLICT (id) DO UPDATE SET
+			`+onConflictUpdate(found, `ON CONFLICT (id) DO UPDATE SET
 				principal_id = CASE WHEN $7 <> '' THEN EXCLUDED.principal_id
 					WHEN users.email IS DISTINCT FROM EXCLUDED.email OR users.identity_issuer IS NOT NULL THEN NULL
 					ELSE users.principal_id END,
@@ -234,8 +243,11 @@ func (s *UserStore) EnsureUser(ctx context.Context, actor domain.ProvisioningAct
 					OR users.tenant_role IS DISTINCT FROM EXCLUDED.tenant_role
 					OR (users.disabled_at IS NOT NULL) IS DISTINCT FROM $6
 					THEN now() ELSE users.updated_at END
-			WHERE users.tenant_id = EXCLUDED.tenant_id
-			RETURNING id, tenant_id, email, COALESCE(display_name, ''), locale, tenant_role, disabled_at IS NOT NULL, updated_at, old.id IS NULL, ROW(old.email, old.display_name, old.locale, old.tenant_role, old.disabled_at, old.identity_issuer, old.identity_subject) IS DISTINCT FROM ROW(new.email, new.display_name, new.locale, new.tenant_role, new.disabled_at, new.identity_issuer, new.identity_subject)`,
+			WHERE users.tenant_id = EXCLUDED.tenant_id`)+`
+			RETURNING id, tenant_id, email, display_name, locale, tenant_role, disabled_at, updated_at, identity_issuer, identity_subject
+			)
+			SELECT id, tenant_id, email, COALESCE(display_name, ''), locale, tenant_role, disabled_at IS NOT NULL, updated_at, old_id IS NULL, ROW(old_email, old_display_name, old_locale, old_tenant_role, old_disabled_at, old_identity_issuer, old_identity_subject) IS DISTINCT FROM ROW(email, display_name, locale, tenant_role, disabled_at, identity_issuer, identity_subject)
+			FROM upserted LEFT JOIN previous ON true`,
 			account.UserID, account.TenantID, account.Email, account.DisplayName, account.TenantRole, disabled, principalID, issuer, subject, account.Locale).
 			Scan(&user.ID, &user.TenantID, &user.Email, &user.DisplayName, &user.Locale, &user.TenantRole, &user.Disabled, &user.UpdatedAt, &created, &changed)
 		if err != nil {

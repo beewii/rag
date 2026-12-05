@@ -210,9 +210,10 @@ func TestMemberEmailChangeConcurrentWithSignIn(t *testing.T) {
 				result <- err
 			}()
 			// Observe contention instead of assuming goroutine scheduling order.
+			// The write waits on the row lock it takes before its upsert.
 			for {
 				var waiting bool
-				if err := f.owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename='rag_provisioner' AND wait_event_type='Lock' AND query LIKE '%INSERT INTO users%')`).Scan(&waiting); err != nil {
+				if err := f.owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename='rag_provisioner' AND wait_event_type='Lock' AND query LIKE '%FROM users WHERE id=$1 FOR UPDATE%')`).Scan(&waiting); err != nil {
 					t.Fatal(err)
 				}
 				if waiting {

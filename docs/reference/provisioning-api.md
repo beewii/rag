@@ -64,7 +64,7 @@ the independent runner covers only the `provisioning` profile.
 
 ## Change journal
 
-The change journal requires PostgreSQL 18.
+The change journal requires PostgreSQL 17 or later.
 Each effective PUT appends one created/updated fact; identical normalized PUTs
 append none. Resource, audit and publication commit or roll back together.
 The audit records the authenticated URI SAN and selected request ID. The CLI

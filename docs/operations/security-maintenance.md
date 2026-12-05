@@ -93,7 +93,7 @@ expire through their own storage policies; a database purge does not erase them.
 
 ## Change journal maintenance
 
-The change journal requires PostgreSQL 18. The down migration of
+The change journal requires PostgreSQL 17 or later. The down migration of
 `000009_change_journal` discards the entire publication history and every
 URI-attributed tenant audit fact.
 

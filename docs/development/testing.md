@@ -17,6 +17,11 @@ configured by `scripts/smb/`, which the SMB connector tests reach through
 `RAG_TEST_SMB_ADDRESS`. The same target runs the plugin manager tests against
 real plugin processes, and a `serve` end-to-end test that reads the
 environment of its plugin from `/proc` (Linux only).
+Both PostgreSQL services run the image of `compose.yaml` unless
+`POSTGRES_TEST_IMAGE` names another one. The Integration job of CI runs
+twice: on that image, and on the oldest supported server, PostgreSQL 17 with
+pgvector 0.8.2, which its matrix pins. To reproduce the second run, pass that
+image: `make test-integration POSTGRES_TEST_IMAGE=<image of the matrix>`.
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.

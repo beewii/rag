@@ -66,7 +66,7 @@ read [CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, see
 
 ## Built with
 
-Go, PostgreSQL 18 with pgvector, Cobra, templ, HTMX, Tailwind CSS,
+Go, PostgreSQL 17 or later with pgvector, Cobra, templ, HTMX, Tailwind CSS,
 [shadcn-templ](https://github.com/axadrn/shadcn-templ), amoxtli, indecis-serve
 and indecis-ocr.
 

@@ -57,7 +57,7 @@ credentials by another means.
 
 ## Extensions
 
-RAG needs PostgreSQL 18 with the `vector` (pgvector) and `unaccent`
+RAG needs PostgreSQL 17 or later with the `vector` (pgvector) and `unaccent`
 extensions installed in schema `public`. The migrations abort without them and
 do not create them: pgvector is not a trusted extension, and the migration
 owner is not a superuser. Install pgvector on the server, then run as a
@@ -67,6 +67,9 @@ superuser in the application database:
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
 ```
+
+CI runs the integration tests on PostgreSQL 17 with pgvector 0.8.2, the oldest
+supported server, and on PostgreSQL 18.
 
 The local stack runs the `pgvector/pgvector` image, and
 `scripts/postgres/extensions.sql` creates both extensions when a cluster is
