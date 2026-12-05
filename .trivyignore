@@ -1,0 +1,7 @@
+# Temporary: OpenSSL QUIC denial of service in libssl3t64 3.5.9 of the
+# distroless cc-debian13 base image, fixed in 3.5.10-1~deb13u1. rag does not
+# use OpenSSL's QUIC stack: Go has its own TLS, and the native libraries never
+# open a QUIC connection. Remove these lines once the base image digest ships
+# 3.5.10; they also stop applying on their expiry date.
+CVE-2026-107494 exp:2026-12-19
+CVE-2026-124709 exp:2026-12-19
