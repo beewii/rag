@@ -118,13 +118,16 @@ func upsertTeam(ctx context.Context, tx pgx.Tx, item domain.Team) (domain.Team, 
 	return item, created, changed, err
 }
 
-// upsertTeamMembership serializes writers of one membership itself, since its
-// callers take no scope lock that would.
+// lockTeamMembership serializes writers of one team membership, whose callers
+// take no scope lock that would. It precedes any row lock of the membership.
+func lockTeamMembership(ctx context.Context, tx pgx.Tx, teamID, userID string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "team-membership:"+teamID+":"+userID)
+	return err
+}
+
+// upsertTeamMembership requires lockTeamMembership.
 func upsertTeamMembership(ctx context.Context, tx pgx.Tx, item domain.TeamMembership) (domain.TeamMembership, bool, bool, error) {
 	disabled := item.Status == domain.StatusSuspended
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "team-membership:"+item.TeamID+":"+item.UserID); err != nil {
-		return item, false, false, err
-	}
 	if _, err := lockUpsertRow(ctx, tx, `SELECT true FROM team_memberships WHERE tenant_id=$1 AND organization_id=$2 AND team_id=$3 AND user_id=$4 FOR UPDATE`, item.TenantID, item.OrganizationID, item.TeamID, item.UserID); err != nil {
 		return item, false, false, err
 	}
@@ -185,6 +188,9 @@ func (s *TeamStore) EnsureTeamMembership(ctx context.Context, actor domain.Provi
 			return err
 		}
 		if err := RequireLiveResource(ctx, tx, "member", item.TenantID, item.UserID); err != nil {
+			return err
+		}
+		if err := lockTeamMembership(ctx, tx, item.TeamID, item.UserID); err != nil {
 			return err
 		}
 		if err := checkWriteCondition(ctx, tx, condition, `SELECT updated_at FROM team_memberships WHERE tenant_id=$1 AND organization_id=$2 AND team_id=$3 AND user_id=$4 FOR UPDATE`, item.TenantID, item.OrganizationID, item.TeamID, item.UserID); err != nil {
@@ -479,6 +485,9 @@ func (s *TeamStore) SetTeamMembership(ctx context.Context, actor domain.Actor, i
 			return err
 		}
 		if err := RequireLiveResource(ctx, tx, "member", actor.TenantID, item.UserID); err != nil {
+			return err
+		}
+		if err := lockTeamMembership(ctx, tx, item.TeamID, item.UserID); err != nil {
 			return err
 		}
 		result, created, changed, err := upsertTeamMembership(ctx, tx, item)
