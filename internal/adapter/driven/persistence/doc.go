@@ -27,8 +27,14 @@
 // transitions roll back all fields and timestamps and append no audit event.
 //
 // Migration 000009 journals every effective provisioning PUT with an explicit
-// URI actor and request ID. PostgreSQL 18 OLD/NEW RETURNING compares declared
-// fields, independent of timestamp collisions. Restricted triggers assign a
+// URI actor and request ID. Each upsert takes its scope lock (tenant owners,
+// domain, organization owners, team or team membership), then locks its row,
+// then compares the declared fields of the version it replaces, read in a CTE,
+// with those it returns, independent of timestamp collisions; PostgreSQL 17 has
+// no OLD/NEW in RETURNING. Without the scope lock, two concurrent first writes
+// both find no row and both report a creation. A key hidden by row security in
+// another tenant gets a plain insert, whose unique violation is a conflict.
+// Restricted triggers assign a
 // shared sequence and publish identifier-only facts from both audit journals.
 // The data plane cannot read or write global publication; the provisioner can
 // read it and refresh its safe horizon, but cannot insert into it directly.
