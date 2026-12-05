@@ -89,11 +89,18 @@ func teamWriteError(err error, operation string) error {
 // tenant matches no row in the conditional update and becomes a conflict.
 func upsertTeam(ctx context.Context, tx pgx.Tx, item domain.Team) (domain.Team, bool, bool, error) {
 	disabled := item.Status == domain.StatusSuspended
+	found, err := lockUpsertRow(ctx, tx, `SELECT true FROM teams WHERE id=$1 FOR UPDATE`, item.ID)
+	if err != nil {
+		return item, false, false, err
+	}
 	var created, changed bool
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
+		WITH previous AS (
+			SELECT id AS old_id, slug AS old_slug, name AS old_name, disabled_at AS old_disabled_at FROM teams WHERE id = $1
+		), upserted AS (
 		INSERT INTO teams (id, tenant_id, organization_id, slug, name, disabled_at)
 		VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END)
-		ON CONFLICT (id) DO UPDATE SET
+		`+onConflictUpdate(found, `ON CONFLICT (id) DO UPDATE SET
 			slug = EXCLUDED.slug,
 			name = EXCLUDED.name,
 			disabled_at = CASE WHEN $6 THEN COALESCE(teams.disabled_at, now()) ELSE NULL END,
@@ -101,24 +108,45 @@ func upsertTeam(ctx context.Context, tx pgx.Tx, item domain.Team) (domain.Team, 
 				OR teams.name IS DISTINCT FROM EXCLUDED.name
 				OR (teams.disabled_at IS NOT NULL) IS DISTINCT FROM $6
 				THEN now() ELSE teams.updated_at END
-		WHERE teams.tenant_id = EXCLUDED.tenant_id AND teams.organization_id = EXCLUDED.organization_id
-		RETURNING `+teamColumns+`, old.id IS NULL, ROW(old.slug, old.name, old.disabled_at IS NOT NULL) IS DISTINCT FROM ROW(new.slug, new.name, new.disabled_at IS NOT NULL)`,
+		WHERE teams.tenant_id = EXCLUDED.tenant_id AND teams.organization_id = EXCLUDED.organization_id`)+`
+		RETURNING tenant_id, organization_id, id, slug, name, disabled_at, updated_at
+		)
+		SELECT `+teamColumns+`, old_id IS NULL, ROW(old_slug, old_name, old_disabled_at IS NOT NULL) IS DISTINCT FROM ROW(slug, name, disabled_at IS NOT NULL)
+		FROM upserted LEFT JOIN previous ON true`,
 		item.ID, item.TenantID, item.OrganizationID, item.Slug, item.Name, disabled).
 		Scan(&item.TenantID, &item.OrganizationID, &item.ID, &item.Slug, &item.Name, &item.Status, &item.UpdatedAt, &created, &changed)
 	return item, created, changed, err
 }
 
+// lockTeamMembership serializes writers of one team membership, whose callers
+// take no scope lock that would. It precedes any row lock of the membership.
+func lockTeamMembership(ctx context.Context, tx pgx.Tx, teamID, userID string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "team-membership:"+teamID+":"+userID)
+	return err
+}
+
+// upsertTeamMembership requires lockTeamMembership.
 func upsertTeamMembership(ctx context.Context, tx pgx.Tx, item domain.TeamMembership) (domain.TeamMembership, bool, bool, error) {
 	disabled := item.Status == domain.StatusSuspended
+	if _, err := lockUpsertRow(ctx, tx, `SELECT true FROM team_memberships WHERE tenant_id=$1 AND organization_id=$2 AND team_id=$3 AND user_id=$4 FOR UPDATE`, item.TenantID, item.OrganizationID, item.TeamID, item.UserID); err != nil {
+		return item, false, false, err
+	}
 	var created, changed bool
 	err := tx.QueryRow(ctx, `
+		WITH previous AS (
+			SELECT user_id AS old_user_id, disabled_at AS old_disabled_at FROM team_memberships
+			WHERE tenant_id = $1 AND organization_id = $2 AND team_id = $3 AND user_id = $4
+		), upserted AS (
 		INSERT INTO team_memberships (tenant_id, organization_id, team_id, user_id, disabled_at)
 		VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END)
 		ON CONFLICT (tenant_id, organization_id, team_id, user_id) DO UPDATE SET
 			disabled_at = CASE WHEN $5 THEN COALESCE(team_memberships.disabled_at, now()) ELSE NULL END,
 			updated_at = CASE WHEN (team_memberships.disabled_at IS NOT NULL) IS DISTINCT FROM $5
 				THEN now() ELSE team_memberships.updated_at END
-		RETURNING `+teamMembershipColumns+`, old.user_id IS NULL, (old.disabled_at IS NOT NULL) IS DISTINCT FROM (new.disabled_at IS NOT NULL)`,
+		RETURNING tenant_id, organization_id, team_id, user_id, disabled_at, updated_at
+		)
+		SELECT `+teamMembershipColumns+`, old_user_id IS NULL, (old_disabled_at IS NOT NULL) IS DISTINCT FROM (disabled_at IS NOT NULL)
+		FROM upserted LEFT JOIN previous ON true`,
 		item.TenantID, item.OrganizationID, item.TeamID, item.UserID, disabled).
 		Scan(&item.TenantID, &item.OrganizationID, &item.TeamID, &item.UserID, &item.Status, &item.UpdatedAt, &created, &changed)
 	return item, created, changed, err
@@ -160,6 +188,9 @@ func (s *TeamStore) EnsureTeamMembership(ctx context.Context, actor domain.Provi
 			return err
 		}
 		if err := RequireLiveResource(ctx, tx, "member", item.TenantID, item.UserID); err != nil {
+			return err
+		}
+		if err := lockTeamMembership(ctx, tx, item.TeamID, item.UserID); err != nil {
 			return err
 		}
 		if err := checkWriteCondition(ctx, tx, condition, `SELECT updated_at FROM team_memberships WHERE tenant_id=$1 AND organization_id=$2 AND team_id=$3 AND user_id=$4 FOR UPDATE`, item.TenantID, item.OrganizationID, item.TeamID, item.UserID); err != nil {
@@ -454,6 +485,9 @@ func (s *TeamStore) SetTeamMembership(ctx context.Context, actor domain.Actor, i
 			return err
 		}
 		if err := RequireLiveResource(ctx, tx, "member", actor.TenantID, item.UserID); err != nil {
+			return err
+		}
+		if err := lockTeamMembership(ctx, tx, item.TeamID, item.UserID); err != nil {
 			return err
 		}
 		result, created, changed, err := upsertTeamMembership(ctx, tx, item)

@@ -102,10 +102,20 @@ jobs:
           make build-server
           make plugins
 
+  # Runs the integration suite on the PostgreSQL of compose.yaml and on the
+  # oldest supported one, with the pgvector release of the managed servers.
   integration:
-    name: Integration
+    name: Integration (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: "18"
+            image: ""
+          - postgres: "17"
+            image: pgvector/pgvector:0.8.2-pg17@sha256:feb68f4f15446397d8cac7f4fe48fe4586de83160d1fc48b46283312d1a33966
 
     steps:
       - name: Check out repository
@@ -117,6 +127,8 @@ jobs:
         uses: ./.github/actions/setup-toolchain
 
       - name: Integration test
+        env:
+          POSTGRES_TEST_IMAGE: ${{ matrix.image }}
         run: make test-integration
 
   contract:

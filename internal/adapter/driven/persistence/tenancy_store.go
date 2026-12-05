@@ -30,8 +30,14 @@ func (s *TenancyStore) EnsureTenant(ctx context.Context, actor domain.Provisioni
 		if err := checkWriteCondition(ctx, tx, condition, `SELECT updated_at FROM tenants WHERE id=$1 FOR UPDATE`, item.ID); err != nil {
 			return err
 		}
+		if _, err := lockUpsertRow(ctx, tx, `SELECT true FROM tenants WHERE id=$1 FOR UPDATE`, item.ID); err != nil {
+			return err
+		}
 		var created, changed bool
 		err := tx.QueryRow(ctx, `
+		WITH previous AS (
+			SELECT id AS old_id, slug AS old_slug, name AS old_name, disabled_at AS old_disabled_at FROM tenants WHERE id = $1
+		), upserted AS (
 		INSERT INTO tenants (id, slug, name, disabled_at)
 		VALUES ($1, $2, $3, CASE WHEN $4 THEN now() END)
 		ON CONFLICT (id) DO UPDATE SET
@@ -42,7 +48,10 @@ func (s *TenancyStore) EnsureTenant(ctx context.Context, actor domain.Provisioni
 				OR tenants.name IS DISTINCT FROM EXCLUDED.name
 				OR (tenants.disabled_at IS NOT NULL) IS DISTINCT FROM $4
 				THEN now() ELSE tenants.updated_at END
-		RETURNING id, slug, name, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old.id IS NULL, ROW(old.slug, old.name, old.disabled_at) IS DISTINCT FROM ROW(new.slug, new.name, new.disabled_at)`, item.ID, item.Slug, item.Name, disabled).
+		RETURNING id, slug, name, disabled_at, updated_at
+		)
+		SELECT id, slug, name, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old_id IS NULL, ROW(old_slug, old_name, old_disabled_at) IS DISTINCT FROM ROW(slug, name, disabled_at)
+		FROM upserted LEFT JOIN previous ON true`, item.ID, item.Slug, item.Name, disabled).
 			Scan(&item.ID, &item.Slug, &item.Name, &item.Status, &item.UpdatedAt, &created, &changed)
 		if err != nil {
 			return err
@@ -70,15 +79,25 @@ func (s *TenancyStore) EnsureTenantDomain(ctx context.Context, actor domain.Prov
 		if err := checkWriteCondition(ctx, tx, condition, `SELECT updated_at FROM tenant_domains WHERE tenant_id=$1 AND hostname=$2 FOR UPDATE`, item.TenantID, item.Hostname); err != nil {
 			return err
 		}
+		found, err := lockUpsertRow(ctx, tx, `SELECT true FROM tenant_domains WHERE hostname=$1 FOR UPDATE`, item.Hostname)
+		if err != nil {
+			return err
+		}
 		var created, changed bool
-		err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
+		WITH previous AS (
+			SELECT hostname AS old_hostname, disabled_at AS old_disabled_at FROM tenant_domains WHERE hostname = $1
+		), upserted AS (
 		INSERT INTO tenant_domains (hostname, tenant_id, disabled_at)
 		VALUES ($1, $2, CASE WHEN $3 THEN now() END)
-		ON CONFLICT (hostname) DO UPDATE SET
+		`+onConflictUpdate(found, `ON CONFLICT (hostname) DO UPDATE SET
 			disabled_at = CASE WHEN $3 THEN COALESCE(tenant_domains.disabled_at, now()) ELSE NULL END,
 			updated_at = CASE WHEN (tenant_domains.disabled_at IS NOT NULL) IS DISTINCT FROM $3 THEN now() ELSE tenant_domains.updated_at END
-		WHERE tenant_domains.tenant_id = EXCLUDED.tenant_id
-		RETURNING tenant_id, hostname, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old.hostname IS NULL, ROW(old.disabled_at) IS DISTINCT FROM ROW(new.disabled_at)`, item.Hostname, item.TenantID, disabled).
+		WHERE tenant_domains.tenant_id = EXCLUDED.tenant_id`)+`
+		RETURNING tenant_id, hostname, disabled_at, updated_at
+		)
+		SELECT tenant_id, hostname, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old_hostname IS NULL, ROW(old_disabled_at) IS DISTINCT FROM ROW(disabled_at)
+		FROM upserted LEFT JOIN previous ON true`, item.Hostname, item.TenantID, disabled).
 			Scan(&item.TenantID, &item.Hostname, &item.Status, &item.UpdatedAt, &created, &changed)
 		if err != nil {
 			return err
@@ -111,11 +130,18 @@ func (s *TenancyStore) EnsureOrganization(ctx context.Context, actor domain.Prov
 		if err := checkWriteCondition(ctx, tx, condition, `SELECT updated_at FROM organizations WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, item.TenantID, item.ID); err != nil {
 			return err
 		}
+		found, err := lockUpsertRow(ctx, tx, `SELECT true FROM organizations WHERE id=$1 FOR UPDATE`, item.ID)
+		if err != nil {
+			return err
+		}
 		var created, changed bool
-		err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
+			WITH previous AS (
+				SELECT id AS old_id, slug AS old_slug, name AS old_name, disabled_at AS old_disabled_at FROM organizations WHERE id = $1
+			), upserted AS (
 			INSERT INTO organizations (id, tenant_id, slug, name, disabled_at)
 			VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END)
-			ON CONFLICT (id) DO UPDATE SET
+			`+onConflictUpdate(found, `ON CONFLICT (id) DO UPDATE SET
 				slug = EXCLUDED.slug,
 				name = EXCLUDED.name,
 				disabled_at = CASE WHEN $5 THEN COALESCE(organizations.disabled_at, now()) ELSE NULL END,
@@ -123,8 +149,11 @@ func (s *TenancyStore) EnsureOrganization(ctx context.Context, actor domain.Prov
 					OR organizations.name IS DISTINCT FROM EXCLUDED.name
 					OR (organizations.disabled_at IS NOT NULL) IS DISTINCT FROM $5
 					THEN now() ELSE organizations.updated_at END
-			WHERE organizations.tenant_id = EXCLUDED.tenant_id
-			RETURNING id, tenant_id, slug, name, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old.id IS NULL, ROW(old.slug, old.name, old.disabled_at) IS DISTINCT FROM ROW(new.slug, new.name, new.disabled_at)`, item.ID, item.TenantID, item.Slug, item.Name, disabled).
+			WHERE organizations.tenant_id = EXCLUDED.tenant_id`)+`
+			RETURNING id, tenant_id, slug, name, disabled_at, updated_at
+			)
+			SELECT id, tenant_id, slug, name, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old_id IS NULL, ROW(old_slug, old_name, old_disabled_at) IS DISTINCT FROM ROW(slug, name, disabled_at)
+			FROM upserted LEFT JOIN previous ON true`, item.ID, item.TenantID, item.Slug, item.Name, disabled).
 			Scan(&item.ID, &item.TenantID, &item.Slug, &item.Name, &item.Status, &item.UpdatedAt, &created, &changed)
 		if err != nil {
 			return err
@@ -172,8 +201,15 @@ func (s *TenancyStore) EnsureOrganizationMembership(ctx context.Context, actor d
 				}
 			}
 		}
+		if _, err := lockUpsertRow(ctx, tx, `SELECT true FROM organization_memberships WHERE tenant_id=$1 AND organization_id=$2 AND user_id=$3 FOR UPDATE`, item.TenantID, item.OrganizationID, item.UserID); err != nil {
+			return err
+		}
 		var created, changed bool
 		err := tx.QueryRow(ctx, `
+			WITH previous AS (
+				SELECT user_id AS old_user_id, role AS old_role, disabled_at AS old_disabled_at FROM organization_memberships
+				WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3
+			), upserted AS (
 			INSERT INTO organization_memberships (tenant_id, organization_id, user_id, role, disabled_at)
 			VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END)
 			ON CONFLICT (tenant_id, organization_id, user_id) DO UPDATE SET
@@ -182,7 +218,10 @@ func (s *TenancyStore) EnsureOrganizationMembership(ctx context.Context, actor d
 				updated_at = CASE WHEN organization_memberships.role IS DISTINCT FROM EXCLUDED.role
 					OR (organization_memberships.disabled_at IS NOT NULL) IS DISTINCT FROM $5
 					THEN now() ELSE organization_memberships.updated_at END
-			RETURNING tenant_id, organization_id, user_id, role, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old.user_id IS NULL, ROW(old.role, old.disabled_at) IS DISTINCT FROM ROW(new.role, new.disabled_at)`,
+			RETURNING tenant_id, organization_id, user_id, role, disabled_at, updated_at
+			)
+			SELECT tenant_id, organization_id, user_id, role, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at, old_user_id IS NULL, ROW(old_role, old_disabled_at) IS DISTINCT FROM ROW(role, disabled_at)
+			FROM upserted LEFT JOIN previous ON true`,
 			item.TenantID, item.OrganizationID, item.UserID, item.Role, disabled).
 			Scan(&item.TenantID, &item.OrganizationID, &item.UserID, &item.Role, &item.Status, &item.UpdatedAt, &created, &changed)
 		if err != nil {

@@ -1,0 +1,71 @@
+-- pg_constraint.conenforced exists from PostgreSQL 18 only. A NOT ENFORCED
+-- foreign key is never validated, so convalidated alone excludes it there,
+-- and the purge runs on PostgreSQL 17. CREATE OR REPLACE keeps the owner
+-- and the privileges migration 000029 set.
+CREATE OR REPLACE FUNCTION purge_index_organization(schema_name text, target uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+    tables text[] := ARRAY['amoxtli_chunk_collections', 'amoxtli_chunks', 'amoxtli_document_metadata'];
+    table_name text;
+    relation regclass;
+    chunks regclass;
+    links regclass;
+    cascade oid;
+    plain boolean;
+BEGIN
+    -- The BM25 statistics tables are left alone: with BM25 off they
+    -- hold no lexeme, only a counter of changed chunks.
+    -- rag_app owns the tables. On the two this hook deletes from, a
+    -- trigger, a rule or a policy it added would run as rag. The deletion
+    -- of a chunk cascades to its collection links as rag_app. The hook
+    -- therefore deletes only from the tables as amoxtli creates them, and
+    -- the locks keep them so until the purge ends. This catches a shape
+    -- the hook was not written for; it does not contain a hostile
+    -- rag_app, which can copy passages into any table of the schema.
+    FOREACH table_name IN ARRAY tables LOOP
+        relation := to_regclass(format('%I.%I', schema_name, table_name));
+        -- amoxtli creates its tables at the first use of a tenant.
+        IF relation IS NOT NULL THEN
+            EXECUTE format('LOCK TABLE ONLY %s IN SHARE ROW EXCLUSIVE MODE', relation);
+        END IF;
+    END LOOP;
+    chunks := to_regclass(format('%I.amoxtli_chunks', schema_name));
+    links := to_regclass(format('%I.amoxtli_chunk_collections', schema_name));
+    -- The cascade amoxtli declares: links.chunk_id to chunks.id.
+    SELECT k.oid INTO cascade FROM pg_constraint k
+    WHERE k.contype = 'f' AND k.conrelid = links AND k.confrelid = chunks
+      AND k.confdeltype = 'c' AND k.convalidated
+      AND k.conkey = ARRAY(SELECT a.attnum FROM pg_attribute a
+          WHERE a.attrelid = links AND a.attname = 'chunk_id' AND NOT a.attisdropped)
+      AND k.confkey = ARRAY(SELECT a.attnum FROM pg_attribute a
+          WHERE a.attrelid = chunks AND a.attname = 'id' AND NOT a.attisdropped)
+    LIMIT 1;
+    FOREACH table_name IN ARRAY tables LOOP
+        relation := to_regclass(format('%I.%I', schema_name, table_name));
+        CONTINUE WHEN relation IS NULL;
+        SELECT c.relkind = 'r' AND NOT c.relrowsecurity
+            AND NOT EXISTS (SELECT 1 FROM pg_rewrite r WHERE r.ev_class = c.oid)
+            AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal)
+            -- ONLY leaves the rows of a child table in place.
+            AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhparent = c.oid)
+            -- No other foreign key reacts to a deletion here.
+            AND NOT EXISTS (SELECT 1 FROM pg_constraint k
+                WHERE k.contype = 'f' AND k.confrelid = c.oid AND k.oid IS DISTINCT FROM cascade)
+            AND CASE table_name
+                WHEN 'amoxtli_chunk_collections' THEN cascade IS NOT NULL
+                ELSE EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'source'
+                    AND a.atttypid = 'text'::regtype AND NOT a.attisdropped)
+            END
+        INTO plain FROM pg_class c WHERE c.oid = relation;
+        IF NOT plain THEN
+            RAISE EXCEPTION 'index table % is not the plain table amoxtli creates; the purge will not run its triggers, rules or policies, nor trust its cascade', relation
+                USING ERRCODE = '55000';
+        END IF;
+        -- The links go with their chunks, through the cascade.
+        CONTINUE WHEN table_name = 'amoxtli_chunk_collections';
+        -- An organization UUID holds no pattern character, and the slash
+        -- ends it: no other organization shares the prefix.
+        EXECUTE format('DELETE FROM ONLY %s WHERE starts_with(source, $1)', relation)
+            USING 'rag://' || target::text || '/';
+    END LOOP;
+END $$;
