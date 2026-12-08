@@ -105,7 +105,9 @@ warning naming the field, such as `manifest: routes[0].prefix: ...` or
 `manifest: permissions: this host does not serve this declaration yet`; on a
 restart it is `plugin not restarted`, and the manifest last accepted stays.
 The other plugins load. A plugin built against an SDK without the manifest
-declares nothing and loads as a tenant plugin; a plugin that declares a value
+declares nothing: it loads as a tenant plugin if it serves no UI, while a
+plugin with pages must declare the tenant admin route of the first example
+below. A plugin that declares a value
 or a field the host does not define, at any depth of the descriptor, is
 refused, so upgrade the host before its plugins.
 

@@ -34,9 +34,16 @@ fi
 # modules stay allowed. The listing covers Linux and this machine's system,
 # with and without cgo and the integration tag, so a file behind one of these
 # constraints, such as a test make test-integration runs, is not missed.
+# Arguments name other plugin directories to check instead, as
+# scripts/test-check-pluginsdk.sh does with its fixture.
+if (($#)); then
+    plugin_dirs=("$@")
+else
+    plugin_dirs=(plugins/*/)
+fi
 plugin_systems="linux"
 [[ "$(go env GOOS)" == linux ]] || plugin_systems="linux $(go env GOOS)"
-for plugin_dir in plugins/*/; do
+for plugin_dir in "${plugin_dirs[@]}"; do
     [[ -d "$plugin_dir" ]] || continue
     plugin_dir="${plugin_dir%/}"
     plugin_package="$root_module/$plugin_dir"
