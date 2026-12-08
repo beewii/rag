@@ -9,15 +9,27 @@
 // resolved one component at a time, following each link and applying ".."
 // to the directory reached, as the kernel does, and that directory is the
 // one scanned. A candidate is a regular
-// executable file, not writable by group or others, whose name matches
-// ^[a-z][a-z0-9-]{0,62}$; a symbolic link must point at a file directly in the
-// directory. A missing or empty directory is only a warning, and a candidate that fails
+// executable file, not writable by group or others, whose name has at most 63
+// bytes and matches ^[a-z](-?[a-z0-9])*$; a symbolic link must point straight at a regular
+// file directly in the directory, with no other link on the way. A missing or empty directory is only a warning, and a candidate that fails
 // any check or the handshake is skipped with a warning. The plugin name in
 // Describe must equal the file name, so names are unique.
 //
-// Each child runs with go-plugin's own variables and only LogLevelEnv and,
-// when configured, GOMEMLIMIT: SkipHostEnv keeps the database URLs and keys of
-// the host out of it. The handshake allows gRPC only, with AutoMTLS. On Linux
+// The manifest of the descriptor is validated before the Host service starts
+// for the plugin: an unspecified scope is TENANT, every enum must hold a
+// defined value, a TENANT plugin declares no base-host route and no command,
+// and prefixes, permissions, navigation, slots, event types, origins and
+// commands follow their grammar. After Initialize, a plugin that declares
+// routes must report a UI port. Plugins returns a copy of each manifest, so a
+// caller never changes the accepted one; a refused restart keeps it.
+//
+// Each child runs with go-plugin's own variables, LogLevelEnv, GOMEMLIMIT when
+// configured, and its own variables only: SkipHostEnv keeps the database URLs
+// and keys of the host out of it. Options.Env holds the variables of each
+// plugin by plugin name; Start logs, by plugin name only, those of a plugin
+// it did not find. The handshake allows gRPC only, with AutoMTLS, and
+// accepts pluginsdk.ProtocolVersion alone (VersionedPlugins): go-plugin
+// refuses a plugin built for another version before Describe. On Linux
 // the kernel kills the child when the host dies. Plugin log lines reach the
 // injected logger at their level; the package never uses slog.Default.
 //

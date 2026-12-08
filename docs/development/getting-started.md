@@ -131,8 +131,8 @@ no module path.
 
 `make plugins` builds every bundled plugin under `plugins/` into
 `bin/plugins/`; `make build` and `make verify` run it, and `make dev` rebuilds
-the plugins and restarts `serve` after any Go, module or `pkg/pluginsdk/`
-change, since bundled plugins may import `internal/`. `make plugins` also
+the plugins and restarts `serve` after any Go, module, `pkg/pluginsdk/` or
+plugin catalog change. `make plugins` also
 removes every other file from `bin/plugins`, which holds bundled plugins only.
 `.env.dist` points `RAG_PLUGINS_DIR` at `bin/plugins`; an existing `.env`
 needs `RAG_PLUGINS_DIR=./bin/plugins` added by hand. A Dependabot update of

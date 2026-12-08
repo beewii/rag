@@ -45,16 +45,17 @@
 // using the same policy as the corresponding route, including HTMX fragments.
 //
 // GET /admin/plugins lists the loaded plugins for manage_plugins, also when
-// Options.Plugins is nil, so the console link never fails. Each title is the
-// translated plugin.<name>.title when the catalog has it, otherwise the
-// descriptor's display name, escaped: the one UI text not from a catalog.
+// Options.Plugins is nil, so the console link never fails. Each title and
+// description is the descriptor's display name (or the plugin name) and
+// description, escaped: the one UI text not from a catalog, since a plugin
+// ships its own catalogs.
 //
 // When Options.Plugins is set, /plugins/{plugin}/ forwards any method to the
 // plugin UI, after requireAuth and the tenant manage_plugins permission and
 // inside every global middleware. The body is read first so the 1 MiB limit
 // answers 413 before the plugin sees anything. The proxy replaces every
-// X-RAG-* header with the host's own (tenant, user, locale, base path,
-// request ID, source URL, UI token), never forwards Cookie or Authorization,
+// X-Plugin-* header with the host's own (tenant, user, locale, base path,
+// request ID, source URL, theme, UI token), never forwards Cookie or Authorization,
 // drops Set-Cookie, the security and cache headers of the response (plugin
 // pages are no-store), skips 1xx responses, and confines Location and the
 // HTMX navigation headers under the base path. Unknown or

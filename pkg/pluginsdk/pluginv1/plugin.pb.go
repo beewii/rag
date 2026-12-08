@@ -26,6 +26,167 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Scope says who the plugin serves: the tenants that enable it, or the
+// platform only, invisible to tenants.
+type Scope int32
+
+const (
+	Scope_SCOPE_UNSPECIFIED Scope = 0
+	Scope_SCOPE_TENANT      Scope = 1
+	Scope_SCOPE_PLATFORM    Scope = 2
+)
+
+// Enum value maps for Scope.
+var (
+	Scope_name = map[int32]string{
+		0: "SCOPE_UNSPECIFIED",
+		1: "SCOPE_TENANT",
+		2: "SCOPE_PLATFORM",
+	}
+	Scope_value = map[string]int32{
+		"SCOPE_UNSPECIFIED": 0,
+		"SCOPE_TENANT":      1,
+		"SCOPE_PLATFORM":    2,
+	}
+)
+
+func (x Scope) Enum() *Scope {
+	p := new(Scope)
+	*p = x
+	return p
+}
+
+func (x Scope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Scope) Descriptor() protoreflect.EnumDescriptor {
+	return file_pluginv1_plugin_proto_enumTypes[0].Descriptor()
+}
+
+func (Scope) Type() protoreflect.EnumType {
+	return &file_pluginv1_plugin_proto_enumTypes[0]
+}
+
+func (x Scope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Scope.Descriptor instead.
+func (Scope) EnumDescriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{0}
+}
+
+type RouteHost int32
+
+const (
+	RouteHost_ROUTE_HOST_UNSPECIFIED RouteHost = 0
+	// The base host of the application, outside any tenant.
+	RouteHost_ROUTE_HOST_BASE RouteHost = 1
+	// A tenant host.
+	RouteHost_ROUTE_HOST_TENANT RouteHost = 2
+)
+
+// Enum value maps for RouteHost.
+var (
+	RouteHost_name = map[int32]string{
+		0: "ROUTE_HOST_UNSPECIFIED",
+		1: "ROUTE_HOST_BASE",
+		2: "ROUTE_HOST_TENANT",
+	}
+	RouteHost_value = map[string]int32{
+		"ROUTE_HOST_UNSPECIFIED": 0,
+		"ROUTE_HOST_BASE":        1,
+		"ROUTE_HOST_TENANT":      2,
+	}
+)
+
+func (x RouteHost) Enum() *RouteHost {
+	p := new(RouteHost)
+	*p = x
+	return p
+}
+
+func (x RouteHost) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RouteHost) Descriptor() protoreflect.EnumDescriptor {
+	return file_pluginv1_plugin_proto_enumTypes[1].Descriptor()
+}
+
+func (RouteHost) Type() protoreflect.EnumType {
+	return &file_pluginv1_plugin_proto_enumTypes[1]
+}
+
+func (x RouteHost) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RouteHost.Descriptor instead.
+func (RouteHost) EnumDescriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{1}
+}
+
+type RouteAccess int32
+
+const (
+	RouteAccess_ROUTE_ACCESS_UNSPECIFIED RouteAccess = 0
+	// Anyone, signed in or not.
+	RouteAccess_ROUTE_ACCESS_ANONYMOUS RouteAccess = 1
+	// A signed-in principal, with or without a tenant.
+	RouteAccess_ROUTE_ACCESS_PRINCIPAL RouteAccess = 2
+	// A member of the tenant.
+	RouteAccess_ROUTE_ACCESS_MEMBER RouteAccess = 3
+	// The administration space of the tenant or of the platform.
+	RouteAccess_ROUTE_ACCESS_ADMIN RouteAccess = 4
+)
+
+// Enum value maps for RouteAccess.
+var (
+	RouteAccess_name = map[int32]string{
+		0: "ROUTE_ACCESS_UNSPECIFIED",
+		1: "ROUTE_ACCESS_ANONYMOUS",
+		2: "ROUTE_ACCESS_PRINCIPAL",
+		3: "ROUTE_ACCESS_MEMBER",
+		4: "ROUTE_ACCESS_ADMIN",
+	}
+	RouteAccess_value = map[string]int32{
+		"ROUTE_ACCESS_UNSPECIFIED": 0,
+		"ROUTE_ACCESS_ANONYMOUS":   1,
+		"ROUTE_ACCESS_PRINCIPAL":   2,
+		"ROUTE_ACCESS_MEMBER":      3,
+		"ROUTE_ACCESS_ADMIN":       4,
+	}
+)
+
+func (x RouteAccess) Enum() *RouteAccess {
+	p := new(RouteAccess)
+	*p = x
+	return p
+}
+
+func (x RouteAccess) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RouteAccess) Descriptor() protoreflect.EnumDescriptor {
+	return file_pluginv1_plugin_proto_enumTypes[2].Descriptor()
+}
+
+func (RouteAccess) Type() protoreflect.EnumType {
+	return &file_pluginv1_plugin_proto_enumTypes[2]
+}
+
+func (x RouteAccess) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RouteAccess.Descriptor instead.
+func (RouteAccess) EnumDescriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{2}
+}
+
 type DescribeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -62,19 +223,475 @@ func (*DescribeRequest) Descriptor() ([]byte, []int) {
 	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{0}
 }
 
-type Descriptor struct {
+type OnEnableRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	DisplayName   string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *OnEnableRequest) Reset() {
+	*x = OnEnableRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OnEnableRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OnEnableRequest) ProtoMessage() {}
+
+func (x *OnEnableRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OnEnableRequest.ProtoReflect.Descriptor instead.
+func (*OnEnableRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *OnEnableRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type OnDisableRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OnDisableRequest) Reset() {
+	*x = OnDisableRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OnDisableRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OnDisableRequest) ProtoMessage() {}
+
+func (x *OnDisableRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OnDisableRequest.ProtoReflect.Descriptor instead.
+func (*OnDisableRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *OnDisableRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type OnTenantPurgeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OnTenantPurgeRequest) Reset() {
+	*x = OnTenantPurgeRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OnTenantPurgeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OnTenantPurgeRequest) ProtoMessage() {}
+
+func (x *OnTenantPurgeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OnTenantPurgeRequest.ProtoReflect.Descriptor instead.
+func (*OnTenantPurgeRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *OnTenantPurgeRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type OnUninstallRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OnUninstallRequest) Reset() {
+	*x = OnUninstallRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OnUninstallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OnUninstallRequest) ProtoMessage() {}
+
+func (x *OnUninstallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OnUninstallRequest.ProtoReflect.Descriptor instead.
+func (*OnUninstallRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{4}
+}
+
+type HookResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HookResponse) Reset() {
+	*x = HookResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HookResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HookResponse) ProtoMessage() {}
+
+func (x *HookResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HookResponse.ProtoReflect.Descriptor instead.
+func (*HookResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{5}
+}
+
+type RenderSlotRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Slot     string                 `protobuf:"bytes,1,opt,name=slot,proto3" json:"slot,omitempty"`
+	TenantId string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	UserId   string                 `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// The organization of the page, on tenant.home.
+	OrganizationSlug string `protobuf:"bytes,4,opt,name=organization_slug,json=organizationSlug,proto3" json:"organization_slug,omitempty"`
+	Locale           string `protobuf:"bytes,5,opt,name=locale,proto3" json:"locale,omitempty"`
+	// The permissions of the plugin the visitor is granted.
+	Permissions   []string `protobuf:"bytes,6,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenderSlotRequest) Reset() {
+	*x = RenderSlotRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenderSlotRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenderSlotRequest) ProtoMessage() {}
+
+func (x *RenderSlotRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenderSlotRequest.ProtoReflect.Descriptor instead.
+func (*RenderSlotRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *RenderSlotRequest) GetSlot() string {
+	if x != nil {
+		return x.Slot
+	}
+	return ""
+}
+
+func (x *RenderSlotRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *RenderSlotRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *RenderSlotRequest) GetOrganizationSlug() string {
+	if x != nil {
+		return x.OrganizationSlug
+	}
+	return ""
+}
+
+func (x *RenderSlotRequest) GetLocale() string {
+	if x != nil {
+		return x.Locale
+	}
+	return ""
+}
+
+func (x *RenderSlotRequest) GetPermissions() []string {
+	if x != nil {
+		return x.Permissions
+	}
+	return nil
+}
+
+type RenderSlotResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Html          string                 `protobuf:"bytes,1,opt,name=html,proto3" json:"html,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenderSlotResponse) Reset() {
+	*x = RenderSlotResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenderSlotResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenderSlotResponse) ProtoMessage() {}
+
+func (x *RenderSlotResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenderSlotResponse.ProtoReflect.Descriptor instead.
+func (*RenderSlotResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RenderSlotResponse) GetHtml() string {
+	if x != nil {
+		return x.Html
+	}
+	return ""
+}
+
+type HandleEventRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Sequence     int64                  `protobuf:"varint,2,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Type         string                 `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
+	TenantId     string                 `protobuf:"bytes,4,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	ResourceType string                 `protobuf:"bytes,5,opt,name=resource_type,json=resourceType,proto3" json:"resource_type,omitempty"`
+	// The key of the resource as a JSON object.
+	ResourceKey          string `protobuf:"bytes,6,opt,name=resource_key,json=resourceKey,proto3" json:"resource_key,omitempty"`
+	Etag                 string `protobuf:"bytes,7,opt,name=etag,proto3" json:"etag,omitempty"`
+	OccurredAtUnixMicros int64  `protobuf:"varint,8,opt,name=occurred_at_unix_micros,json=occurredAtUnixMicros,proto3" json:"occurred_at_unix_micros,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *HandleEventRequest) Reset() {
+	*x = HandleEventRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HandleEventRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HandleEventRequest) ProtoMessage() {}
+
+func (x *HandleEventRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HandleEventRequest.ProtoReflect.Descriptor instead.
+func (*HandleEventRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *HandleEventRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *HandleEventRequest) GetSequence() int64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *HandleEventRequest) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *HandleEventRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *HandleEventRequest) GetResourceType() string {
+	if x != nil {
+		return x.ResourceType
+	}
+	return ""
+}
+
+func (x *HandleEventRequest) GetResourceKey() string {
+	if x != nil {
+		return x.ResourceKey
+	}
+	return ""
+}
+
+func (x *HandleEventRequest) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *HandleEventRequest) GetOccurredAtUnixMicros() int64 {
+	if x != nil {
+		return x.OccurredAtUnixMicros
+	}
+	return 0
+}
+
+type Descriptor struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Version     string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	DisplayName string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Description string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	// The fields below are the manifest. An unspecified scope is TENANT.
+	Scope       Scope              `protobuf:"varint,5,opt,name=scope,proto3,enum=pluginsdk.v1.Scope" json:"scope,omitempty"`
+	Routes      []*Route           `protobuf:"bytes,6,rep,name=routes,proto3" json:"routes,omitempty"`
+	Permissions []*Permission      `protobuf:"bytes,7,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	Navigation  []*NavigationEntry `protobuf:"bytes,8,rep,name=navigation,proto3" json:"navigation,omitempty"`
+	Slots       []*Slot            `protobuf:"bytes,9,rep,name=slots,proto3" json:"slots,omitempty"`
+	// Application event types the plugin subscribes to, such as
+	// member.updated.v1.
+	EventTypes []string `protobuf:"bytes,10,rep,name=event_types,json=eventTypes,proto3" json:"event_types,omitempty"`
+	// External https origins the plugin may redirect to, such as
+	// https://pay.example.com.
+	RedirectOrigins []string `protobuf:"bytes,11,rep,name=redirect_origins,json=redirectOrigins,proto3" json:"redirect_origins,omitempty"`
+	// Host commands the plugin calls beyond its own settings, such as
+	// CreateTenant. Only a PLATFORM plugin declares any.
+	Commands []string `protobuf:"bytes,12,rep,name=commands,proto3" json:"commands,omitempty"`
+	// The version of the plugin's own database schema; 0 means none.
+	DataSchemaVersion uint32 `protobuf:"varint,13,opt,name=data_schema_version,json=dataSchemaVersion,proto3" json:"data_schema_version,omitempty"`
+	// The full names of the gRPC services, beyond Plugin, the plugin serves on
+	// its connection, such as acme.connector.v1.Connector: the extension
+	// points a product defines in its own protocol.
+	ExtensionServices []string `protobuf:"bytes,14,rep,name=extension_services,json=extensionServices,proto3" json:"extension_services,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
 func (x *Descriptor) Reset() {
 	*x = Descriptor{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[1]
+	mi := &file_pluginv1_plugin_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -86,7 +703,7 @@ func (x *Descriptor) String() string {
 func (*Descriptor) ProtoMessage() {}
 
 func (x *Descriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[1]
+	mi := &file_pluginv1_plugin_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -99,7 +716,7 @@ func (x *Descriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Descriptor.ProtoReflect.Descriptor instead.
 func (*Descriptor) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{1}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Descriptor) GetName() string {
@@ -130,6 +747,339 @@ func (x *Descriptor) GetDescription() string {
 	return ""
 }
 
+func (x *Descriptor) GetScope() Scope {
+	if x != nil {
+		return x.Scope
+	}
+	return Scope_SCOPE_UNSPECIFIED
+}
+
+func (x *Descriptor) GetRoutes() []*Route {
+	if x != nil {
+		return x.Routes
+	}
+	return nil
+}
+
+func (x *Descriptor) GetPermissions() []*Permission {
+	if x != nil {
+		return x.Permissions
+	}
+	return nil
+}
+
+func (x *Descriptor) GetNavigation() []*NavigationEntry {
+	if x != nil {
+		return x.Navigation
+	}
+	return nil
+}
+
+func (x *Descriptor) GetSlots() []*Slot {
+	if x != nil {
+		return x.Slots
+	}
+	return nil
+}
+
+func (x *Descriptor) GetEventTypes() []string {
+	if x != nil {
+		return x.EventTypes
+	}
+	return nil
+}
+
+func (x *Descriptor) GetRedirectOrigins() []string {
+	if x != nil {
+		return x.RedirectOrigins
+	}
+	return nil
+}
+
+func (x *Descriptor) GetCommands() []string {
+	if x != nil {
+		return x.Commands
+	}
+	return nil
+}
+
+func (x *Descriptor) GetDataSchemaVersion() uint32 {
+	if x != nil {
+		return x.DataSchemaVersion
+	}
+	return 0
+}
+
+func (x *Descriptor) GetExtensionServices() []string {
+	if x != nil {
+		return x.ExtensionServices
+	}
+	return nil
+}
+
+// Route is a path prefix the plugin serves pages under.
+type Route struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An absolute path of lower-case letters, digits, hyphens and slashes,
+	// such as /pricing.
+	Prefix string      `protobuf:"bytes,1,opt,name=prefix,proto3" json:"prefix,omitempty"`
+	Host   RouteHost   `protobuf:"varint,2,opt,name=host,proto3,enum=pluginsdk.v1.RouteHost" json:"host,omitempty"`
+	Access RouteAccess `protobuf:"varint,3,opt,name=access,proto3,enum=pluginsdk.v1.RouteAccess" json:"access,omitempty"`
+	// The permission of the plugin a visitor needs, one of its declared keys.
+	// A member or admin route names one; a principal route may; an anonymous
+	// route names none.
+	Permission string `protobuf:"bytes,4,opt,name=permission,proto3" json:"permission,omitempty"`
+	// The plugin answers a whole document on this route, such as a showcase
+	// page; otherwise it answers the content and the host renders the page
+	// around it.
+	FullDocument  bool `protobuf:"varint,5,opt,name=full_document,json=fullDocument,proto3" json:"full_document,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Route) Reset() {
+	*x = Route{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Route) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Route) ProtoMessage() {}
+
+func (x *Route) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Route.ProtoReflect.Descriptor instead.
+func (*Route) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Route) GetPrefix() string {
+	if x != nil {
+		return x.Prefix
+	}
+	return ""
+}
+
+func (x *Route) GetHost() RouteHost {
+	if x != nil {
+		return x.Host
+	}
+	return RouteHost_ROUTE_HOST_UNSPECIFIED
+}
+
+func (x *Route) GetAccess() RouteAccess {
+	if x != nil {
+		return x.Access
+	}
+	return RouteAccess_ROUTE_ACCESS_UNSPECIFIED
+}
+
+func (x *Route) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
+func (x *Route) GetFullDocument() bool {
+	if x != nil {
+		return x.FullDocument
+	}
+	return false
+}
+
+// Permission is an action of the plugin that the host grants to roles.
+type Permission struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The plugin name, a dot and a lower-case action, such as
+	// billing.invoices.read.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// The roles granted the permission by default: tenant:owner,
+	// tenant:member, organization:owner, organization:admin,
+	// organization:member or admin:platform.
+	DefaultRoles  []string `protobuf:"bytes,2,rep,name=default_roles,json=defaultRoles,proto3" json:"default_roles,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Permission) Reset() {
+	*x = Permission{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Permission) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Permission) ProtoMessage() {}
+
+func (x *Permission) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Permission.ProtoReflect.Descriptor instead.
+func (*Permission) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Permission) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *Permission) GetDefaultRoles() []string {
+	if x != nil {
+		return x.DefaultRoles
+	}
+	return nil
+}
+
+// NavigationEntry is a link the host adds to its navigation.
+type NavigationEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The link text by language tag; en is required.
+	Label map[string]string `protobuf:"bytes,1,rep,name=label,proto3" json:"label,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// A path under one of the routes of the plugin.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// A permission the plugin declares; empty for none.
+	Permission    string `protobuf:"bytes,3,opt,name=permission,proto3" json:"permission,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NavigationEntry) Reset() {
+	*x = NavigationEntry{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NavigationEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NavigationEntry) ProtoMessage() {}
+
+func (x *NavigationEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NavigationEntry.ProtoReflect.Descriptor instead.
+func (*NavigationEntry) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *NavigationEntry) GetLabel() map[string]string {
+	if x != nil {
+		return x.Label
+	}
+	return nil
+}
+
+func (x *NavigationEntry) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *NavigationEntry) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
+// Slot is a block the plugin renders into a host page.
+type Slot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The host slot: tenant.home or tenant.console.overview.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// A permission the plugin declares, which the visitor must be granted for
+	// the slot to render; empty for none.
+	Permission    string `protobuf:"bytes,2,opt,name=permission,proto3" json:"permission,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Slot) Reset() {
+	*x = Slot{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Slot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Slot) ProtoMessage() {}
+
+func (x *Slot) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Slot.ProtoReflect.Descriptor instead.
+func (*Slot) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *Slot) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Slot) GetPermission() string {
+	if x != nil {
+		return x.Permission
+	}
+	return ""
+}
+
 type InitializeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HostBrokerId  uint32                 `protobuf:"varint,1,opt,name=host_broker_id,json=hostBrokerId,proto3" json:"host_broker_id,omitempty"`
@@ -140,7 +1090,7 @@ type InitializeRequest struct {
 
 func (x *InitializeRequest) Reset() {
 	*x = InitializeRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[2]
+	mi := &file_pluginv1_plugin_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -152,7 +1102,7 @@ func (x *InitializeRequest) String() string {
 func (*InitializeRequest) ProtoMessage() {}
 
 func (x *InitializeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[2]
+	mi := &file_pluginv1_plugin_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -165,7 +1115,7 @@ func (x *InitializeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeRequest.ProtoReflect.Descriptor instead.
 func (*InitializeRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{2}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *InitializeRequest) GetHostBrokerId() uint32 {
@@ -192,7 +1142,7 @@ type InitializeResponse struct {
 
 func (x *InitializeResponse) Reset() {
 	*x = InitializeResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	mi := &file_pluginv1_plugin_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -204,7 +1154,7 @@ func (x *InitializeResponse) String() string {
 func (*InitializeResponse) ProtoMessage() {}
 
 func (x *InitializeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	mi := &file_pluginv1_plugin_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -217,7 +1167,7 @@ func (x *InitializeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializeResponse.ProtoReflect.Descriptor instead.
 func (*InitializeResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{3}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *InitializeResponse) GetUiPort() uint32 {
@@ -236,7 +1186,7 @@ type GetConfigRequest struct {
 
 func (x *GetConfigRequest) Reset() {
 	*x = GetConfigRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	mi := &file_pluginv1_plugin_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -248,7 +1198,7 @@ func (x *GetConfigRequest) String() string {
 func (*GetConfigRequest) ProtoMessage() {}
 
 func (x *GetConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	mi := &file_pluginv1_plugin_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -261,7 +1211,7 @@ func (x *GetConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetConfigRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{4}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetConfigRequest) GetTenantId() string {
@@ -281,7 +1231,7 @@ type GetConfigResponse struct {
 
 func (x *GetConfigResponse) Reset() {
 	*x = GetConfigResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	mi := &file_pluginv1_plugin_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -293,7 +1243,7 @@ func (x *GetConfigResponse) String() string {
 func (*GetConfigResponse) ProtoMessage() {}
 
 func (x *GetConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	mi := &file_pluginv1_plugin_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -306,7 +1256,7 @@ func (x *GetConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfigResponse.ProtoReflect.Descriptor instead.
 func (*GetConfigResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{5}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetConfigResponse) GetConfigJson() string {
@@ -326,7 +1276,7 @@ type SaveConfigRequest struct {
 
 func (x *SaveConfigRequest) Reset() {
 	*x = SaveConfigRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	mi := &file_pluginv1_plugin_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -338,7 +1288,7 @@ func (x *SaveConfigRequest) String() string {
 func (*SaveConfigRequest) ProtoMessage() {}
 
 func (x *SaveConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	mi := &file_pluginv1_plugin_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -351,7 +1301,7 @@ func (x *SaveConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveConfigRequest.ProtoReflect.Descriptor instead.
 func (*SaveConfigRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{6}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SaveConfigRequest) GetTenantId() string {
@@ -376,7 +1326,7 @@ type SaveConfigResponse struct {
 
 func (x *SaveConfigResponse) Reset() {
 	*x = SaveConfigResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	mi := &file_pluginv1_plugin_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -388,7 +1338,7 @@ func (x *SaveConfigResponse) String() string {
 func (*SaveConfigResponse) ProtoMessage() {}
 
 func (x *SaveConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	mi := &file_pluginv1_plugin_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -401,7 +1351,7 @@ func (x *SaveConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveConfigResponse.ProtoReflect.Descriptor instead.
 func (*SaveConfigResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{7}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{19}
 }
 
 type GetSecretRequest struct {
@@ -414,7 +1364,7 @@ type GetSecretRequest struct {
 
 func (x *GetSecretRequest) Reset() {
 	*x = GetSecretRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	mi := &file_pluginv1_plugin_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -426,7 +1376,7 @@ func (x *GetSecretRequest) String() string {
 func (*GetSecretRequest) ProtoMessage() {}
 
 func (x *GetSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	mi := &file_pluginv1_plugin_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -439,7 +1389,7 @@ func (x *GetSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSecretRequest.ProtoReflect.Descriptor instead.
 func (*GetSecretRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{8}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetSecretRequest) GetTenantId() string {
@@ -466,7 +1416,7 @@ type GetSecretResponse struct {
 
 func (x *GetSecretResponse) Reset() {
 	*x = GetSecretResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[9]
+	mi := &file_pluginv1_plugin_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +1428,7 @@ func (x *GetSecretResponse) String() string {
 func (*GetSecretResponse) ProtoMessage() {}
 
 func (x *GetSecretResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[9]
+	mi := &file_pluginv1_plugin_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -491,7 +1441,7 @@ func (x *GetSecretResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSecretResponse.ProtoReflect.Descriptor instead.
 func (*GetSecretResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{9}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetSecretResponse) GetValue() string {
@@ -519,7 +1469,7 @@ type SetSecretRequest struct {
 
 func (x *SetSecretRequest) Reset() {
 	*x = SetSecretRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[10]
+	mi := &file_pluginv1_plugin_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -531,7 +1481,7 @@ func (x *SetSecretRequest) String() string {
 func (*SetSecretRequest) ProtoMessage() {}
 
 func (x *SetSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[10]
+	mi := &file_pluginv1_plugin_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -544,7 +1494,7 @@ func (x *SetSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSecretRequest.ProtoReflect.Descriptor instead.
 func (*SetSecretRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{10}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SetSecretRequest) GetTenantId() string {
@@ -576,7 +1526,7 @@ type SetSecretResponse struct {
 
 func (x *SetSecretResponse) Reset() {
 	*x = SetSecretResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[11]
+	mi := &file_pluginv1_plugin_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -588,7 +1538,7 @@ func (x *SetSecretResponse) String() string {
 func (*SetSecretResponse) ProtoMessage() {}
 
 func (x *SetSecretResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[11]
+	mi := &file_pluginv1_plugin_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -601,7 +1551,7 @@ func (x *SetSecretResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSecretResponse.ProtoReflect.Descriptor instead.
 func (*SetSecretResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{11}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{23}
 }
 
 type DeleteSecretRequest struct {
@@ -614,7 +1564,7 @@ type DeleteSecretRequest struct {
 
 func (x *DeleteSecretRequest) Reset() {
 	*x = DeleteSecretRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[12]
+	mi := &file_pluginv1_plugin_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -626,7 +1576,7 @@ func (x *DeleteSecretRequest) String() string {
 func (*DeleteSecretRequest) ProtoMessage() {}
 
 func (x *DeleteSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[12]
+	mi := &file_pluginv1_plugin_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -639,7 +1589,7 @@ func (x *DeleteSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSecretRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSecretRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{12}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeleteSecretRequest) GetTenantId() string {
@@ -664,7 +1614,7 @@ type DeleteSecretResponse struct {
 
 func (x *DeleteSecretResponse) Reset() {
 	*x = DeleteSecretResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[13]
+	mi := &file_pluginv1_plugin_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -676,7 +1626,7 @@ func (x *DeleteSecretResponse) String() string {
 func (*DeleteSecretResponse) ProtoMessage() {}
 
 func (x *DeleteSecretResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[13]
+	mi := &file_pluginv1_plugin_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -689,7 +1639,678 @@ func (x *DeleteSecretResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSecretResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSecretResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{13}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{25}
+}
+
+type GetInstanceConfigRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetInstanceConfigRequest) Reset() {
+	*x = GetInstanceConfigRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetInstanceConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetInstanceConfigRequest) ProtoMessage() {}
+
+func (x *GetInstanceConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetInstanceConfigRequest.ProtoReflect.Descriptor instead.
+func (*GetInstanceConfigRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{26}
+}
+
+type SaveInstanceConfigRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConfigJson    string                 `protobuf:"bytes,1,opt,name=config_json,json=configJson,proto3" json:"config_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveInstanceConfigRequest) Reset() {
+	*x = SaveInstanceConfigRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveInstanceConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveInstanceConfigRequest) ProtoMessage() {}
+
+func (x *SaveInstanceConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveInstanceConfigRequest.ProtoReflect.Descriptor instead.
+func (*SaveInstanceConfigRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SaveInstanceConfigRequest) GetConfigJson() string {
+	if x != nil {
+		return x.ConfigJson
+	}
+	return ""
+}
+
+type GetInstanceSecretRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetInstanceSecretRequest) Reset() {
+	*x = GetInstanceSecretRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetInstanceSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetInstanceSecretRequest) ProtoMessage() {}
+
+func (x *GetInstanceSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetInstanceSecretRequest.ProtoReflect.Descriptor instead.
+func (*GetInstanceSecretRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GetInstanceSecretRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+type SetInstanceSecretRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetInstanceSecretRequest) Reset() {
+	*x = SetInstanceSecretRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetInstanceSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetInstanceSecretRequest) ProtoMessage() {}
+
+func (x *SetInstanceSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetInstanceSecretRequest.ProtoReflect.Descriptor instead.
+func (*SetInstanceSecretRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SetInstanceSecretRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SetInstanceSecretRequest) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+type DeleteInstanceSecretRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteInstanceSecretRequest) Reset() {
+	*x = DeleteInstanceSecretRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteInstanceSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteInstanceSecretRequest) ProtoMessage() {}
+
+func (x *DeleteInstanceSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteInstanceSecretRequest.ProtoReflect.Descriptor instead.
+func (*DeleteInstanceSecretRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *DeleteInstanceSecretRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+type CreateTenantRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Slug  string                 `protobuf:"bytes,1,opt,name=slug,proto3" json:"slug,omitempty"`
+	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// A hostname of the tenant; empty for none.
+	Domain        string `protobuf:"bytes,3,opt,name=domain,proto3" json:"domain,omitempty"`
+	OwnerEmail    string `protobuf:"bytes,4,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateTenantRequest) Reset() {
+	*x = CreateTenantRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateTenantRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateTenantRequest) ProtoMessage() {}
+
+func (x *CreateTenantRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateTenantRequest.ProtoReflect.Descriptor instead.
+func (*CreateTenantRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *CreateTenantRequest) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *CreateTenantRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateTenantRequest) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *CreateTenantRequest) GetOwnerEmail() string {
+	if x != nil {
+		return x.OwnerEmail
+	}
+	return ""
+}
+
+type CreateTenantResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateTenantResponse) Reset() {
+	*x = CreateTenantResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateTenantResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateTenantResponse) ProtoMessage() {}
+
+func (x *CreateTenantResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateTenantResponse.ProtoReflect.Descriptor instead.
+func (*CreateTenantResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *CreateTenantResponse) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type SetTenantStatusRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	// active or suspended.
+	Status        string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTenantStatusRequest) Reset() {
+	*x = SetTenantStatusRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantStatusRequest) ProtoMessage() {}
+
+func (x *SetTenantStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantStatusRequest.ProtoReflect.Descriptor instead.
+func (*SetTenantStatusRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SetTenantStatusRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *SetTenantStatusRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type SetTenantStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTenantStatusResponse) Reset() {
+	*x = SetTenantStatusResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantStatusResponse) ProtoMessage() {}
+
+func (x *SetTenantStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantStatusResponse.ProtoReflect.Descriptor instead.
+func (*SetTenantStatusResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{34}
+}
+
+type ScheduleTenantDeletionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScheduleTenantDeletionRequest) Reset() {
+	*x = ScheduleTenantDeletionRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScheduleTenantDeletionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScheduleTenantDeletionRequest) ProtoMessage() {}
+
+func (x *ScheduleTenantDeletionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScheduleTenantDeletionRequest.ProtoReflect.Descriptor instead.
+func (*ScheduleTenantDeletionRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ScheduleTenantDeletionRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type ScheduleTenantDeletionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScheduleTenantDeletionResponse) Reset() {
+	*x = ScheduleTenantDeletionResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScheduleTenantDeletionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScheduleTenantDeletionResponse) ProtoMessage() {}
+
+func (x *ScheduleTenantDeletionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScheduleTenantDeletionResponse.ProtoReflect.Descriptor instead.
+func (*ScheduleTenantDeletionResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{36}
+}
+
+type CancelTenantDeletionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelTenantDeletionRequest) Reset() {
+	*x = CancelTenantDeletionRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelTenantDeletionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelTenantDeletionRequest) ProtoMessage() {}
+
+func (x *CancelTenantDeletionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelTenantDeletionRequest.ProtoReflect.Descriptor instead.
+func (*CancelTenantDeletionRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *CancelTenantDeletionRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type CancelTenantDeletionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelTenantDeletionResponse) Reset() {
+	*x = CancelTenantDeletionResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelTenantDeletionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelTenantDeletionResponse) ProtoMessage() {}
+
+func (x *CancelTenantDeletionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelTenantDeletionResponse.ProtoReflect.Descriptor instead.
+func (*CancelTenantDeletionResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{38}
+}
+
+type SetTenantLimitsRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	// The most active members the tenant may have; 0 removes the limit.
+	MaxActiveMembers uint32 `protobuf:"varint,2,opt,name=max_active_members,json=maxActiveMembers,proto3" json:"max_active_members,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SetTenantLimitsRequest) Reset() {
+	*x = SetTenantLimitsRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantLimitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantLimitsRequest) ProtoMessage() {}
+
+func (x *SetTenantLimitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantLimitsRequest.ProtoReflect.Descriptor instead.
+func (*SetTenantLimitsRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SetTenantLimitsRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *SetTenantLimitsRequest) GetMaxActiveMembers() uint32 {
+	if x != nil {
+		return x.MaxActiveMembers
+	}
+	return 0
+}
+
+type SetTenantLimitsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTenantLimitsResponse) Reset() {
+	*x = SetTenantLimitsResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantLimitsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantLimitsResponse) ProtoMessage() {}
+
+func (x *SetTenantLimitsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantLimitsResponse.ProtoReflect.Descriptor instead.
+func (*SetTenantLimitsResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{40}
 }
 
 var File_pluginv1_plugin_proto protoreflect.FileDescriptor
@@ -697,13 +2318,80 @@ var File_pluginv1_plugin_proto protoreflect.FileDescriptor
 const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\n" +
 	"\x15pluginv1/plugin.proto\x12\fpluginsdk.v1\"\x11\n" +
-	"\x0fDescribeRequest\"\x7f\n" +
+	"\x0fDescribeRequest\".\n" +
+	"\x0fOnEnableRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"/\n" +
+	"\x10OnDisableRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"3\n" +
+	"\x14OnTenantPurgeRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\x14\n" +
+	"\x12OnUninstallRequest\"\x0e\n" +
+	"\fHookResponse\"\xc4\x01\n" +
+	"\x11RenderSlotRequest\x12\x12\n" +
+	"\x04slot\x18\x01 \x01(\tR\x04slot\x12\x1b\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x17\n" +
+	"\auser_id\x18\x03 \x01(\tR\x06userId\x12+\n" +
+	"\x11organization_slug\x18\x04 \x01(\tR\x10organizationSlug\x12\x16\n" +
+	"\x06locale\x18\x05 \x01(\tR\x06locale\x12 \n" +
+	"\vpermissions\x18\x06 \x03(\tR\vpermissions\"(\n" +
+	"\x12RenderSlotResponse\x12\x12\n" +
+	"\x04html\x18\x01 \x01(\tR\x04html\"\x84\x02\n" +
+	"\x12HandleEventRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bsequence\x18\x02 \x01(\x03R\bsequence\x12\x12\n" +
+	"\x04type\x18\x03 \x01(\tR\x04type\x12\x1b\n" +
+	"\ttenant_id\x18\x04 \x01(\tR\btenantId\x12#\n" +
+	"\rresource_type\x18\x05 \x01(\tR\fresourceType\x12!\n" +
+	"\fresource_key\x18\x06 \x01(\tR\vresourceKey\x12\x12\n" +
+	"\x04etag\x18\a \x01(\tR\x04etag\x125\n" +
+	"\x17occurred_at_unix_micros\x18\b \x01(\x03R\x14occurredAtUnixMicros\"\xc3\x04\n" +
 	"\n" +
 	"Descriptor\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\"T\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12)\n" +
+	"\x05scope\x18\x05 \x01(\x0e2\x13.pluginsdk.v1.ScopeR\x05scope\x12+\n" +
+	"\x06routes\x18\x06 \x03(\v2\x13.pluginsdk.v1.RouteR\x06routes\x12:\n" +
+	"\vpermissions\x18\a \x03(\v2\x18.pluginsdk.v1.PermissionR\vpermissions\x12=\n" +
+	"\n" +
+	"navigation\x18\b \x03(\v2\x1d.pluginsdk.v1.NavigationEntryR\n" +
+	"navigation\x12(\n" +
+	"\x05slots\x18\t \x03(\v2\x12.pluginsdk.v1.SlotR\x05slots\x12\x1f\n" +
+	"\vevent_types\x18\n" +
+	" \x03(\tR\n" +
+	"eventTypes\x12)\n" +
+	"\x10redirect_origins\x18\v \x03(\tR\x0fredirectOrigins\x12\x1a\n" +
+	"\bcommands\x18\f \x03(\tR\bcommands\x12.\n" +
+	"\x13data_schema_version\x18\r \x01(\rR\x11dataSchemaVersion\x12-\n" +
+	"\x12extension_services\x18\x0e \x03(\tR\x11extensionServices\"\xc4\x01\n" +
+	"\x05Route\x12\x16\n" +
+	"\x06prefix\x18\x01 \x01(\tR\x06prefix\x12+\n" +
+	"\x04host\x18\x02 \x01(\x0e2\x17.pluginsdk.v1.RouteHostR\x04host\x121\n" +
+	"\x06access\x18\x03 \x01(\x0e2\x19.pluginsdk.v1.RouteAccessR\x06access\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x04 \x01(\tR\n" +
+	"permission\x12#\n" +
+	"\rfull_document\x18\x05 \x01(\bR\ffullDocument\"C\n" +
+	"\n" +
+	"Permission\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12#\n" +
+	"\rdefault_roles\x18\x02 \x03(\tR\fdefaultRoles\"\xbf\x01\n" +
+	"\x0fNavigationEntry\x12>\n" +
+	"\x05label\x18\x01 \x03(\v2(.pluginsdk.v1.NavigationEntry.LabelEntryR\x05label\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x03 \x01(\tR\n" +
+	"permission\x1a8\n" +
+	"\n" +
+	"LabelEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\":\n" +
+	"\x04Slot\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x02 \x01(\tR\n" +
+	"permission\"T\n" +
 	"\x11InitializeRequest\x12$\n" +
 	"\x0ehost_broker_id\x18\x01 \x01(\rR\fhostBrokerId\x12\x19\n" +
 	"\bui_token\x18\x02 \x01(\tR\auiToken\"-\n" +
@@ -733,18 +2421,83 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\x13DeleteSecretRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"\x16\n" +
-	"\x14DeleteSecretResponse2\x9e\x01\n" +
+	"\x14DeleteSecretResponse\"\x1a\n" +
+	"\x18GetInstanceConfigRequest\"<\n" +
+	"\x19SaveInstanceConfigRequest\x12\x1f\n" +
+	"\vconfig_json\x18\x01 \x01(\tR\n" +
+	"configJson\",\n" +
+	"\x18GetInstanceSecretRequest\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"B\n" +
+	"\x18SetInstanceSecretRequest\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"/\n" +
+	"\x1bDeleteInstanceSecretRequest\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\"v\n" +
+	"\x13CreateTenantRequest\x12\x12\n" +
+	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
+	"\x06domain\x18\x03 \x01(\tR\x06domain\x12\x1f\n" +
+	"\vowner_email\x18\x04 \x01(\tR\n" +
+	"ownerEmail\"3\n" +
+	"\x14CreateTenantResponse\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"M\n" +
+	"\x16SetTenantStatusRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\"\x19\n" +
+	"\x17SetTenantStatusResponse\"<\n" +
+	"\x1dScheduleTenantDeletionRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\" \n" +
+	"\x1eScheduleTenantDeletionResponse\":\n" +
+	"\x1bCancelTenantDeletionRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\x1e\n" +
+	"\x1cCancelTenantDeletionResponse\"c\n" +
+	"\x16SetTenantLimitsRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12,\n" +
+	"\x12max_active_members\x18\x02 \x01(\rR\x10maxActiveMembers\"\x19\n" +
+	"\x17SetTenantLimitsResponse*D\n" +
+	"\x05Scope\x12\x15\n" +
+	"\x11SCOPE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fSCOPE_TENANT\x10\x01\x12\x12\n" +
+	"\x0eSCOPE_PLATFORM\x10\x02*S\n" +
+	"\tRouteHost\x12\x1a\n" +
+	"\x16ROUTE_HOST_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fROUTE_HOST_BASE\x10\x01\x12\x15\n" +
+	"\x11ROUTE_HOST_TENANT\x10\x02*\x94\x01\n" +
+	"\vRouteAccess\x12\x1c\n" +
+	"\x18ROUTE_ACCESS_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16ROUTE_ACCESS_ANONYMOUS\x10\x01\x12\x1a\n" +
+	"\x16ROUTE_ACCESS_PRINCIPAL\x10\x02\x12\x17\n" +
+	"\x13ROUTE_ACCESS_MEMBER\x10\x03\x12\x16\n" +
+	"\x12ROUTE_ACCESS_ADMIN\x10\x042\xea\x04\n" +
 	"\x06Plugin\x12C\n" +
 	"\bDescribe\x12\x1d.pluginsdk.v1.DescribeRequest\x1a\x18.pluginsdk.v1.Descriptor\x12O\n" +
 	"\n" +
-	"Initialize\x12\x1f.pluginsdk.v1.InitializeRequest\x1a .pluginsdk.v1.InitializeResponse2\x98\x03\n" +
+	"Initialize\x12\x1f.pluginsdk.v1.InitializeRequest\x1a .pluginsdk.v1.InitializeResponse\x12E\n" +
+	"\bOnEnable\x12\x1d.pluginsdk.v1.OnEnableRequest\x1a\x1a.pluginsdk.v1.HookResponse\x12G\n" +
+	"\tOnDisable\x12\x1e.pluginsdk.v1.OnDisableRequest\x1a\x1a.pluginsdk.v1.HookResponse\x12O\n" +
+	"\rOnTenantPurge\x12\".pluginsdk.v1.OnTenantPurgeRequest\x1a\x1a.pluginsdk.v1.HookResponse\x12K\n" +
+	"\vOnUninstall\x12 .pluginsdk.v1.OnUninstallRequest\x1a\x1a.pluginsdk.v1.HookResponse\x12K\n" +
+	"\vHandleEvent\x12 .pluginsdk.v1.HandleEventRequest\x1a\x1a.pluginsdk.v1.HookResponse\x12O\n" +
+	"\n" +
+	"RenderSlot\x12\x1f.pluginsdk.v1.RenderSlotRequest\x1a .pluginsdk.v1.RenderSlotResponse2\xf5\n" +
+	"\n" +
 	"\x04Host\x12L\n" +
 	"\tGetConfig\x12\x1e.pluginsdk.v1.GetConfigRequest\x1a\x1f.pluginsdk.v1.GetConfigResponse\x12O\n" +
 	"\n" +
 	"SaveConfig\x12\x1f.pluginsdk.v1.SaveConfigRequest\x1a .pluginsdk.v1.SaveConfigResponse\x12L\n" +
 	"\tGetSecret\x12\x1e.pluginsdk.v1.GetSecretRequest\x1a\x1f.pluginsdk.v1.GetSecretResponse\x12L\n" +
 	"\tSetSecret\x12\x1e.pluginsdk.v1.SetSecretRequest\x1a\x1f.pluginsdk.v1.SetSecretResponse\x12U\n" +
-	"\fDeleteSecret\x12!.pluginsdk.v1.DeleteSecretRequest\x1a\".pluginsdk.v1.DeleteSecretResponseb\x06proto3"
+	"\fDeleteSecret\x12!.pluginsdk.v1.DeleteSecretRequest\x1a\".pluginsdk.v1.DeleteSecretResponse\x12\\\n" +
+	"\x11GetInstanceConfig\x12&.pluginsdk.v1.GetInstanceConfigRequest\x1a\x1f.pluginsdk.v1.GetConfigResponse\x12_\n" +
+	"\x12SaveInstanceConfig\x12'.pluginsdk.v1.SaveInstanceConfigRequest\x1a .pluginsdk.v1.SaveConfigResponse\x12\\\n" +
+	"\x11GetInstanceSecret\x12&.pluginsdk.v1.GetInstanceSecretRequest\x1a\x1f.pluginsdk.v1.GetSecretResponse\x12\\\n" +
+	"\x11SetInstanceSecret\x12&.pluginsdk.v1.SetInstanceSecretRequest\x1a\x1f.pluginsdk.v1.SetSecretResponse\x12e\n" +
+	"\x14DeleteInstanceSecret\x12).pluginsdk.v1.DeleteInstanceSecretRequest\x1a\".pluginsdk.v1.DeleteSecretResponse\x12U\n" +
+	"\fCreateTenant\x12!.pluginsdk.v1.CreateTenantRequest\x1a\".pluginsdk.v1.CreateTenantResponse\x12^\n" +
+	"\x0fSetTenantStatus\x12$.pluginsdk.v1.SetTenantStatusRequest\x1a%.pluginsdk.v1.SetTenantStatusResponse\x12s\n" +
+	"\x16ScheduleTenantDeletion\x12+.pluginsdk.v1.ScheduleTenantDeletionRequest\x1a,.pluginsdk.v1.ScheduleTenantDeletionResponse\x12m\n" +
+	"\x14CancelTenantDeletion\x12).pluginsdk.v1.CancelTenantDeletionRequest\x1a*.pluginsdk.v1.CancelTenantDeletionResponse\x12^\n" +
+	"\x0fSetTenantLimits\x12$.pluginsdk.v1.SetTenantLimitsRequest\x1a%.pluginsdk.v1.SetTenantLimitsResponseb\x06proto3"
 
 var (
 	file_pluginv1_plugin_proto_rawDescOnce sync.Once
@@ -758,43 +2511,115 @@ func file_pluginv1_plugin_proto_rawDescGZIP() []byte {
 	return file_pluginv1_plugin_proto_rawDescData
 }
 
-var file_pluginv1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_pluginv1_plugin_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_pluginv1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_pluginv1_plugin_proto_goTypes = []any{
-	(*DescribeRequest)(nil),      // 0: pluginsdk.v1.DescribeRequest
-	(*Descriptor)(nil),           // 1: pluginsdk.v1.Descriptor
-	(*InitializeRequest)(nil),    // 2: pluginsdk.v1.InitializeRequest
-	(*InitializeResponse)(nil),   // 3: pluginsdk.v1.InitializeResponse
-	(*GetConfigRequest)(nil),     // 4: pluginsdk.v1.GetConfigRequest
-	(*GetConfigResponse)(nil),    // 5: pluginsdk.v1.GetConfigResponse
-	(*SaveConfigRequest)(nil),    // 6: pluginsdk.v1.SaveConfigRequest
-	(*SaveConfigResponse)(nil),   // 7: pluginsdk.v1.SaveConfigResponse
-	(*GetSecretRequest)(nil),     // 8: pluginsdk.v1.GetSecretRequest
-	(*GetSecretResponse)(nil),    // 9: pluginsdk.v1.GetSecretResponse
-	(*SetSecretRequest)(nil),     // 10: pluginsdk.v1.SetSecretRequest
-	(*SetSecretResponse)(nil),    // 11: pluginsdk.v1.SetSecretResponse
-	(*DeleteSecretRequest)(nil),  // 12: pluginsdk.v1.DeleteSecretRequest
-	(*DeleteSecretResponse)(nil), // 13: pluginsdk.v1.DeleteSecretResponse
+	(Scope)(0),                             // 0: pluginsdk.v1.Scope
+	(RouteHost)(0),                         // 1: pluginsdk.v1.RouteHost
+	(RouteAccess)(0),                       // 2: pluginsdk.v1.RouteAccess
+	(*DescribeRequest)(nil),                // 3: pluginsdk.v1.DescribeRequest
+	(*OnEnableRequest)(nil),                // 4: pluginsdk.v1.OnEnableRequest
+	(*OnDisableRequest)(nil),               // 5: pluginsdk.v1.OnDisableRequest
+	(*OnTenantPurgeRequest)(nil),           // 6: pluginsdk.v1.OnTenantPurgeRequest
+	(*OnUninstallRequest)(nil),             // 7: pluginsdk.v1.OnUninstallRequest
+	(*HookResponse)(nil),                   // 8: pluginsdk.v1.HookResponse
+	(*RenderSlotRequest)(nil),              // 9: pluginsdk.v1.RenderSlotRequest
+	(*RenderSlotResponse)(nil),             // 10: pluginsdk.v1.RenderSlotResponse
+	(*HandleEventRequest)(nil),             // 11: pluginsdk.v1.HandleEventRequest
+	(*Descriptor)(nil),                     // 12: pluginsdk.v1.Descriptor
+	(*Route)(nil),                          // 13: pluginsdk.v1.Route
+	(*Permission)(nil),                     // 14: pluginsdk.v1.Permission
+	(*NavigationEntry)(nil),                // 15: pluginsdk.v1.NavigationEntry
+	(*Slot)(nil),                           // 16: pluginsdk.v1.Slot
+	(*InitializeRequest)(nil),              // 17: pluginsdk.v1.InitializeRequest
+	(*InitializeResponse)(nil),             // 18: pluginsdk.v1.InitializeResponse
+	(*GetConfigRequest)(nil),               // 19: pluginsdk.v1.GetConfigRequest
+	(*GetConfigResponse)(nil),              // 20: pluginsdk.v1.GetConfigResponse
+	(*SaveConfigRequest)(nil),              // 21: pluginsdk.v1.SaveConfigRequest
+	(*SaveConfigResponse)(nil),             // 22: pluginsdk.v1.SaveConfigResponse
+	(*GetSecretRequest)(nil),               // 23: pluginsdk.v1.GetSecretRequest
+	(*GetSecretResponse)(nil),              // 24: pluginsdk.v1.GetSecretResponse
+	(*SetSecretRequest)(nil),               // 25: pluginsdk.v1.SetSecretRequest
+	(*SetSecretResponse)(nil),              // 26: pluginsdk.v1.SetSecretResponse
+	(*DeleteSecretRequest)(nil),            // 27: pluginsdk.v1.DeleteSecretRequest
+	(*DeleteSecretResponse)(nil),           // 28: pluginsdk.v1.DeleteSecretResponse
+	(*GetInstanceConfigRequest)(nil),       // 29: pluginsdk.v1.GetInstanceConfigRequest
+	(*SaveInstanceConfigRequest)(nil),      // 30: pluginsdk.v1.SaveInstanceConfigRequest
+	(*GetInstanceSecretRequest)(nil),       // 31: pluginsdk.v1.GetInstanceSecretRequest
+	(*SetInstanceSecretRequest)(nil),       // 32: pluginsdk.v1.SetInstanceSecretRequest
+	(*DeleteInstanceSecretRequest)(nil),    // 33: pluginsdk.v1.DeleteInstanceSecretRequest
+	(*CreateTenantRequest)(nil),            // 34: pluginsdk.v1.CreateTenantRequest
+	(*CreateTenantResponse)(nil),           // 35: pluginsdk.v1.CreateTenantResponse
+	(*SetTenantStatusRequest)(nil),         // 36: pluginsdk.v1.SetTenantStatusRequest
+	(*SetTenantStatusResponse)(nil),        // 37: pluginsdk.v1.SetTenantStatusResponse
+	(*ScheduleTenantDeletionRequest)(nil),  // 38: pluginsdk.v1.ScheduleTenantDeletionRequest
+	(*ScheduleTenantDeletionResponse)(nil), // 39: pluginsdk.v1.ScheduleTenantDeletionResponse
+	(*CancelTenantDeletionRequest)(nil),    // 40: pluginsdk.v1.CancelTenantDeletionRequest
+	(*CancelTenantDeletionResponse)(nil),   // 41: pluginsdk.v1.CancelTenantDeletionResponse
+	(*SetTenantLimitsRequest)(nil),         // 42: pluginsdk.v1.SetTenantLimitsRequest
+	(*SetTenantLimitsResponse)(nil),        // 43: pluginsdk.v1.SetTenantLimitsResponse
+	nil,                                    // 44: pluginsdk.v1.NavigationEntry.LabelEntry
 }
 var file_pluginv1_plugin_proto_depIdxs = []int32{
-	0,  // 0: pluginsdk.v1.Plugin.Describe:input_type -> pluginsdk.v1.DescribeRequest
-	2,  // 1: pluginsdk.v1.Plugin.Initialize:input_type -> pluginsdk.v1.InitializeRequest
-	4,  // 2: pluginsdk.v1.Host.GetConfig:input_type -> pluginsdk.v1.GetConfigRequest
-	6,  // 3: pluginsdk.v1.Host.SaveConfig:input_type -> pluginsdk.v1.SaveConfigRequest
-	8,  // 4: pluginsdk.v1.Host.GetSecret:input_type -> pluginsdk.v1.GetSecretRequest
-	10, // 5: pluginsdk.v1.Host.SetSecret:input_type -> pluginsdk.v1.SetSecretRequest
-	12, // 6: pluginsdk.v1.Host.DeleteSecret:input_type -> pluginsdk.v1.DeleteSecretRequest
-	1,  // 7: pluginsdk.v1.Plugin.Describe:output_type -> pluginsdk.v1.Descriptor
-	3,  // 8: pluginsdk.v1.Plugin.Initialize:output_type -> pluginsdk.v1.InitializeResponse
-	5,  // 9: pluginsdk.v1.Host.GetConfig:output_type -> pluginsdk.v1.GetConfigResponse
-	7,  // 10: pluginsdk.v1.Host.SaveConfig:output_type -> pluginsdk.v1.SaveConfigResponse
-	9,  // 11: pluginsdk.v1.Host.GetSecret:output_type -> pluginsdk.v1.GetSecretResponse
-	11, // 12: pluginsdk.v1.Host.SetSecret:output_type -> pluginsdk.v1.SetSecretResponse
-	13, // 13: pluginsdk.v1.Host.DeleteSecret:output_type -> pluginsdk.v1.DeleteSecretResponse
-	7,  // [7:14] is the sub-list for method output_type
-	0,  // [0:7] is the sub-list for method input_type
-	0,  // [0:0] is the sub-list for extension type_name
-	0,  // [0:0] is the sub-list for extension extendee
-	0,  // [0:0] is the sub-list for field type_name
+	0,  // 0: pluginsdk.v1.Descriptor.scope:type_name -> pluginsdk.v1.Scope
+	13, // 1: pluginsdk.v1.Descriptor.routes:type_name -> pluginsdk.v1.Route
+	14, // 2: pluginsdk.v1.Descriptor.permissions:type_name -> pluginsdk.v1.Permission
+	15, // 3: pluginsdk.v1.Descriptor.navigation:type_name -> pluginsdk.v1.NavigationEntry
+	16, // 4: pluginsdk.v1.Descriptor.slots:type_name -> pluginsdk.v1.Slot
+	1,  // 5: pluginsdk.v1.Route.host:type_name -> pluginsdk.v1.RouteHost
+	2,  // 6: pluginsdk.v1.Route.access:type_name -> pluginsdk.v1.RouteAccess
+	44, // 7: pluginsdk.v1.NavigationEntry.label:type_name -> pluginsdk.v1.NavigationEntry.LabelEntry
+	3,  // 8: pluginsdk.v1.Plugin.Describe:input_type -> pluginsdk.v1.DescribeRequest
+	17, // 9: pluginsdk.v1.Plugin.Initialize:input_type -> pluginsdk.v1.InitializeRequest
+	4,  // 10: pluginsdk.v1.Plugin.OnEnable:input_type -> pluginsdk.v1.OnEnableRequest
+	5,  // 11: pluginsdk.v1.Plugin.OnDisable:input_type -> pluginsdk.v1.OnDisableRequest
+	6,  // 12: pluginsdk.v1.Plugin.OnTenantPurge:input_type -> pluginsdk.v1.OnTenantPurgeRequest
+	7,  // 13: pluginsdk.v1.Plugin.OnUninstall:input_type -> pluginsdk.v1.OnUninstallRequest
+	11, // 14: pluginsdk.v1.Plugin.HandleEvent:input_type -> pluginsdk.v1.HandleEventRequest
+	9,  // 15: pluginsdk.v1.Plugin.RenderSlot:input_type -> pluginsdk.v1.RenderSlotRequest
+	19, // 16: pluginsdk.v1.Host.GetConfig:input_type -> pluginsdk.v1.GetConfigRequest
+	21, // 17: pluginsdk.v1.Host.SaveConfig:input_type -> pluginsdk.v1.SaveConfigRequest
+	23, // 18: pluginsdk.v1.Host.GetSecret:input_type -> pluginsdk.v1.GetSecretRequest
+	25, // 19: pluginsdk.v1.Host.SetSecret:input_type -> pluginsdk.v1.SetSecretRequest
+	27, // 20: pluginsdk.v1.Host.DeleteSecret:input_type -> pluginsdk.v1.DeleteSecretRequest
+	29, // 21: pluginsdk.v1.Host.GetInstanceConfig:input_type -> pluginsdk.v1.GetInstanceConfigRequest
+	30, // 22: pluginsdk.v1.Host.SaveInstanceConfig:input_type -> pluginsdk.v1.SaveInstanceConfigRequest
+	31, // 23: pluginsdk.v1.Host.GetInstanceSecret:input_type -> pluginsdk.v1.GetInstanceSecretRequest
+	32, // 24: pluginsdk.v1.Host.SetInstanceSecret:input_type -> pluginsdk.v1.SetInstanceSecretRequest
+	33, // 25: pluginsdk.v1.Host.DeleteInstanceSecret:input_type -> pluginsdk.v1.DeleteInstanceSecretRequest
+	34, // 26: pluginsdk.v1.Host.CreateTenant:input_type -> pluginsdk.v1.CreateTenantRequest
+	36, // 27: pluginsdk.v1.Host.SetTenantStatus:input_type -> pluginsdk.v1.SetTenantStatusRequest
+	38, // 28: pluginsdk.v1.Host.ScheduleTenantDeletion:input_type -> pluginsdk.v1.ScheduleTenantDeletionRequest
+	40, // 29: pluginsdk.v1.Host.CancelTenantDeletion:input_type -> pluginsdk.v1.CancelTenantDeletionRequest
+	42, // 30: pluginsdk.v1.Host.SetTenantLimits:input_type -> pluginsdk.v1.SetTenantLimitsRequest
+	12, // 31: pluginsdk.v1.Plugin.Describe:output_type -> pluginsdk.v1.Descriptor
+	18, // 32: pluginsdk.v1.Plugin.Initialize:output_type -> pluginsdk.v1.InitializeResponse
+	8,  // 33: pluginsdk.v1.Plugin.OnEnable:output_type -> pluginsdk.v1.HookResponse
+	8,  // 34: pluginsdk.v1.Plugin.OnDisable:output_type -> pluginsdk.v1.HookResponse
+	8,  // 35: pluginsdk.v1.Plugin.OnTenantPurge:output_type -> pluginsdk.v1.HookResponse
+	8,  // 36: pluginsdk.v1.Plugin.OnUninstall:output_type -> pluginsdk.v1.HookResponse
+	8,  // 37: pluginsdk.v1.Plugin.HandleEvent:output_type -> pluginsdk.v1.HookResponse
+	10, // 38: pluginsdk.v1.Plugin.RenderSlot:output_type -> pluginsdk.v1.RenderSlotResponse
+	20, // 39: pluginsdk.v1.Host.GetConfig:output_type -> pluginsdk.v1.GetConfigResponse
+	22, // 40: pluginsdk.v1.Host.SaveConfig:output_type -> pluginsdk.v1.SaveConfigResponse
+	24, // 41: pluginsdk.v1.Host.GetSecret:output_type -> pluginsdk.v1.GetSecretResponse
+	26, // 42: pluginsdk.v1.Host.SetSecret:output_type -> pluginsdk.v1.SetSecretResponse
+	28, // 43: pluginsdk.v1.Host.DeleteSecret:output_type -> pluginsdk.v1.DeleteSecretResponse
+	20, // 44: pluginsdk.v1.Host.GetInstanceConfig:output_type -> pluginsdk.v1.GetConfigResponse
+	22, // 45: pluginsdk.v1.Host.SaveInstanceConfig:output_type -> pluginsdk.v1.SaveConfigResponse
+	24, // 46: pluginsdk.v1.Host.GetInstanceSecret:output_type -> pluginsdk.v1.GetSecretResponse
+	26, // 47: pluginsdk.v1.Host.SetInstanceSecret:output_type -> pluginsdk.v1.SetSecretResponse
+	28, // 48: pluginsdk.v1.Host.DeleteInstanceSecret:output_type -> pluginsdk.v1.DeleteSecretResponse
+	35, // 49: pluginsdk.v1.Host.CreateTenant:output_type -> pluginsdk.v1.CreateTenantResponse
+	37, // 50: pluginsdk.v1.Host.SetTenantStatus:output_type -> pluginsdk.v1.SetTenantStatusResponse
+	39, // 51: pluginsdk.v1.Host.ScheduleTenantDeletion:output_type -> pluginsdk.v1.ScheduleTenantDeletionResponse
+	41, // 52: pluginsdk.v1.Host.CancelTenantDeletion:output_type -> pluginsdk.v1.CancelTenantDeletionResponse
+	43, // 53: pluginsdk.v1.Host.SetTenantLimits:output_type -> pluginsdk.v1.SetTenantLimitsResponse
+	31, // [31:54] is the sub-list for method output_type
+	8,  // [8:31] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_pluginv1_plugin_proto_init() }
@@ -807,13 +2632,14 @@ func file_pluginv1_plugin_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pluginv1_plugin_proto_rawDesc), len(file_pluginv1_plugin_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   14,
+			NumEnums:      3,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
 		GoTypes:           file_pluginv1_plugin_proto_goTypes,
 		DependencyIndexes: file_pluginv1_plugin_proto_depIdxs,
+		EnumInfos:         file_pluginv1_plugin_proto_enumTypes,
 		MessageInfos:      file_pluginv1_plugin_proto_msgTypes,
 	}.Build()
 	File_pluginv1_plugin_proto = out.File

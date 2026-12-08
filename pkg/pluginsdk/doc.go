@@ -6,16 +6,40 @@
 //
 // A plugin is an executable that the host starts as a child process and talks
 // to over gRPC through hashicorp/go-plugin. Its main calls Serve with a Plugin
-// implementation. Handshake and ProtocolVersion are frozen per protocol
-// version; a breaking change to pluginv1 increments ProtocolVersion.
+// implementation. Handshake, the header names, LogLevelEnv and LifecycleEnv are frozen per
+// protocol version; a breaking change to them or to pluginv1 increments
+// ProtocolVersion. They name no product: every product built from the
+// template shares this module unchanged, so one plugin binary runs in all of
+// them.
 //
-// The Plugin service (Describe, Initialize) is served by the plugin. The Host
+// The Plugin service (Describe, Initialize) is served by the plugin. Describe
+// returns the Descriptor: the identity and the Manifest of everything the
+// plugin declares it does, which the host validates on load. The Host
 // service is served by the host on the broker connection of one plugin, so
 // the host binds each call to that plugin. A plugin that implements
-// HostClientSetter receives a HostClient during Initialize. ServeWithUI also
+// HostClientSetter receives a HostClient during Initialize, which reads and
+// writes its settings per tenant or per instance. ServeWithUI also
 // serves an http.Handler on a loopback port, behind the UI token the host
 // passes to Initialize; each request carries the HostClient and the Request
 // in its context. The header constants name the host's request contract.
+// A platform plugin that declares them in Manifest.Commands runs the
+// TenancyCommands of the Host service, which the HostClient implements.
+// A plugin may implement the lifecycle hooks Enabler, Disabler, TenantPurger
+// and Uninstaller, which the host calls under a deadline and may repeat; the
+// Plugin service answers a hook a plugin lacks with success. An EventHandler
+// receives the application events of the types Manifest.EventTypes lists,
+// at least once and in order, and must be idempotent on Event.ID. A
+// SlotRenderer answers the HTML of the Slots of a tenant plugin, which the
+// host inserts into its page under a short deadline. ServeWithServices
+// also serves ExtensionService values, gRPC services of a product's own
+// protocol the manifest lists in ExtensionServices, on the plugin's
+// connection, which the host dispenses as Client.Conn. Migrator applies
+// a plugin's embedded migrations to its own PostgreSQL schema through a
+// database/sql connection it opens with its own role and driver, and drops
+// the schema on uninstall; Up does nothing on an uninstall start, which the
+// host marks with LifecycleEnv.
+// LoadCatalogs reads the plugin's own UI copy, which Catalogs.For resolves in
+// the language of Request.Locale: the host catalogs hold no plugin text.
 // Configuration JSON and secret values are limited to MaxPayloadSize. Serve points
 // slog.Default at stderr, at the level the host passes in LogLevelEnv, in the
 // format go-plugin forwards to the host log.

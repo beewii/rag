@@ -106,14 +106,6 @@ func load(locales fs.FS) (*Bundle, error) {
 	return bundle, nil
 }
 
-// Has reports whether the source catalog defines key. A printer renders a
-// missing key as itself, so only Has tells an optional key apart, such as the
-// plugin.<name>.title of a plugin that may have none.
-func (b *Bundle) Has(key string) bool {
-	_, ok := b.keys[key]
-	return ok
-}
-
 func compile(value any) catalog.Message {
 	forms, ok := value.(map[string]string)
 	if !ok {

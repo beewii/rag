@@ -13,7 +13,9 @@ import (
 type fixture struct{}
 
 func (fixture) Describe(context.Context) (pluginsdk.Descriptor, error) {
-	return pluginsdk.Descriptor{Name: "ui-plugin", Version: "0.0.0"}, nil
+	return pluginsdk.Descriptor{Name: "ui-plugin", Version: "0.0.0", Manifest: pluginsdk.Manifest{
+		Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}},
+	}}, nil
 }
 
 func main() {

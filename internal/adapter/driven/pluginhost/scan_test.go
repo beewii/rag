@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -224,5 +225,40 @@ func TestTrustedOwnerOfALink(t *testing.T) {
 	}
 	if !trustedOwner(info) {
 		t.Fatal("a link of the running account is not trusted")
+	}
+}
+
+// A link must point straight at a file in the directory: a hop elsewhere
+// could be repointed by another account at a plugin that would then receive
+// the variables of the link's name.
+func TestInspectAcceptsOnlyADirectLink(t *testing.T) {
+	dir := t.TempDir()
+	elsewhere := t.TempDir()
+	writeExecutable(t, filepath.Join(dir, "billing"), 0o755)
+	for link, target := range map[string]string{
+		"relative": "billing",
+		"absolute": filepath.Join(dir, "billing"),
+		"through":  filepath.Join(elsewhere, "hop"),
+		"chained":  "relative",
+		// The kernel stops at missing, so the link dangles; cleaning it
+		// first would name billing.
+		"unclean": "missing/../billing",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(dir, "billing"), filepath.Join(elsewhere, "hop")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"relative", "absolute"} {
+		if found, err := inspect(dir, name); err != nil || found.path != filepath.Join(dir, "billing") {
+			t.Errorf("inspect(%q) = %+v, %v", name, found, err)
+		}
+	}
+	for name, want := range map[string]string{"through": "outside the plugins directory", "chained": "points at another link", "unclean": "not a clean path"} {
+		if _, err := inspect(dir, name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("inspect(%q) error = %v, want %q", name, err, want)
+		}
 	}
 }

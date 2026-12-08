@@ -40,7 +40,7 @@ func (l *serveLogs) String() string {
 
 // startServe runs serve with the example plugin and returns it once the
 // plugin is loaded, with the PID of the plugin process.
-func startServe(t *testing.T, binary, pluginsDir, databaseURL string) (*exec.Cmd, int, *serveLogs) {
+func startServe(t *testing.T, binary, pluginsDir, databaseURL string, extraEnv ...string) (*exec.Cmd, int, *serveLogs) {
 	t.Helper()
 	serve := exec.Command(binary, "serve")
 	serve.Env = []string{
@@ -54,6 +54,7 @@ func startServe(t *testing.T, binary, pluginsDir, databaseURL string) (*exec.Cmd
 		"RAG_WEBHOOK_DATABASE_URL=" + databaseURL,
 		"RAG_PLUGINS_DIR=" + pluginsDir,
 	}
+	serve.Env = append(serve.Env, extraEnv...)
 	stderr, err := serve.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -145,17 +146,29 @@ func TestServeRunsPluginsWithoutTheHostEnvironment(t *testing.T) {
 	buildBinary(t, filepath.Join(pluginsDir, "example"), "../../plugins/example")
 
 	t.Run("environment and SIGTERM", func(t *testing.T) {
-		serve, child, logs := startServe(t, binary, pluginsDir, databaseURL)
+		serve, child, logs := startServe(t, binary, pluginsDir, databaseURL,
+			"RAG_PLUGIN_EXAMPLE__API_TOKEN=example-token",
+			"RAG_PLUGIN_OTHER__API_TOKEN=other-token")
 		environ, err := os.ReadFile("/proc/" + strconv.Itoa(child) + "/environ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Never print the environment: it would hold the database URL.
-		if bytes.Contains(environ, []byte("RAG_DATABASE_URL")) {
-			t.Fatal("the plugin inherited RAG_DATABASE_URL")
+		variables := map[string]bool{}
+		for _, variable := range bytes.Split(environ, []byte{0}) {
+			variables[string(variable)] = true
 		}
-		if !bytes.Contains(environ, []byte("RAG_PLUGIN_LOG_LEVEL=INFO")) {
-			t.Fatal("the plugin did not receive RAG_PLUGIN_LOG_LEVEL")
+		// Never print the environment: it would hold the database URL.
+		if bytes.Contains(environ, []byte("RAG_")) || bytes.Contains(environ, []byte(databaseURL)) {
+			t.Fatal("the plugin inherited a host variable")
+		}
+		if !variables["API_TOKEN=example-token"] || bytes.Contains(environ, []byte("other-token")) {
+			t.Fatal("the plugin did not receive its own variable only")
+		}
+		if !strings.Contains(logs.String(), `msg="plugin variables ignored, no plugin has their name" plugin=other`) {
+			t.Fatalf("unclaimed variable not reported:\n%s", logs.String())
+		}
+		if !bytes.Contains(environ, []byte("PLUGIN_LOG_LEVEL=INFO")) {
+			t.Fatal("the plugin did not receive PLUGIN_LOG_LEVEL")
 		}
 		if err := serve.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Fatal(err)

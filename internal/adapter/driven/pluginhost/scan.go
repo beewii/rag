@@ -10,7 +10,13 @@ import (
 	"strings"
 )
 
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+// namePattern is a plugin name, with at most maxNameLength bytes: lower-case
+// letters, digits and single hyphens, starting with a letter and not ending
+// with a hyphen, so its variable form never holds the "__" that ends it in
+// RAG_PLUGIN_ keys.
+var namePattern = regexp.MustCompile(`^[a-z](?:-?[a-z0-9])*$`)
+
+const maxNameLength = 63
 
 type candidate struct {
 	name string
@@ -162,17 +168,39 @@ func checkAncestors(path string) error {
 // inspect checks one directory entry; restarts call it again after
 // checkDirectory, so a binary replaced since Start is checked before it runs.
 func inspect(root, name string) (candidate, error) {
-	if !namePattern.MatchString(name) {
+	if len(name) > maxNameLength || !namePattern.MatchString(name) {
 		return candidate{}, errors.New("the file name is not a plugin name")
 	}
-	resolved, err := filepath.EvalSymlinks(filepath.Join(root, name))
-	if err != nil {
-		return candidate{}, fmt.Errorf("resolve: %w", err)
-	}
 	// Only the directory itself is checked for writers, so a link must point
-	// at a file directly in it.
-	if filepath.Dir(resolved) != root {
-		return candidate{}, errors.New("the symbolic link points outside the plugins directory")
+	// straight at a file directly in it: a hop elsewhere could be repointed
+	// by another account, and the target gets the variables of this name.
+	resolved := filepath.Join(root, name)
+	entry, err := os.Lstat(resolved)
+	if err != nil {
+		return candidate{}, fmt.Errorf("stat: %w", err)
+	}
+	if entry.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(resolved)
+		if err != nil {
+			return candidate{}, fmt.Errorf("read link: %w", err)
+		}
+		// The target is checked as the kernel reads it: an unclean one, such
+		// as missing/../binary, would be cleaned into a file of the directory
+		// the kernel never resolves it to.
+		if filepath.Clean(target) != target {
+			return candidate{}, errors.New("the symbolic link target is not a clean path")
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(root, target)
+		}
+		if resolved = target; filepath.Dir(resolved) != root {
+			return candidate{}, errors.New("the symbolic link points outside the plugins directory")
+		}
+		if hop, err := os.Lstat(resolved); err != nil {
+			return candidate{}, fmt.Errorf("stat link target: %w", err)
+		} else if hop.Mode()&os.ModeSymlink != 0 {
+			return candidate{}, errors.New("the symbolic link points at another link")
+		}
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {

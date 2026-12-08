@@ -138,6 +138,7 @@ lint: $(STATICCHECK)
 architecture:
 	env GOCACHE=$(GOCACHE) ./scripts/check-core-dependencies.sh
 	env GOCACHE=$(GOCACHE) ./scripts/check-pluginsdk.sh
+	env GOCACHE=$(GOCACHE) ./scripts/test-check-pluginsdk.sh
 
 vuln: $(GOVULNCHECK)
 	env GOCACHE=$(GOCACHE) $(GOVULNCHECK) ./...

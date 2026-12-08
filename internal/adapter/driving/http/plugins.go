@@ -183,8 +183,10 @@ func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 			out.URL.Path, out.URL.RawPath = upstreamPath, escapedUpstreamPath
 			out.URL.RawQuery = r.URL.RawQuery
 			for header := range out.Header {
+				// delete, not Del: Del canonicalizes the key and would miss a
+				// field stored under another spelling.
 				if strings.HasPrefix(http.CanonicalHeaderKey(header), http.CanonicalHeaderKey(pluginsdk.HeaderPrefix)) {
-					out.Header.Del(header)
+					delete(out.Header, header)
 				}
 			}
 			out.Header.Del("Cookie")
@@ -196,6 +198,7 @@ func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 			out.Header.Set(pluginsdk.HeaderBasePath, basePath)
 			out.Header.Set(pluginsdk.HeaderRequestID, actor.RequestID)
 			out.Header.Set(pluginsdk.HeaderSourceURL, h.sourceCodeURL)
+			out.Header.Set(pluginsdk.HeaderTheme, themeFromContext(r.Context()))
 			out.Header.Set(pluginsdk.HeaderToken, target.Token)
 			// Trailers of the client request would carry fields past this
 			// filter; an empty body is sent without chunking, which carries
@@ -219,7 +222,7 @@ func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 			response.Header.Set("Cache-Control", "no-store")
 			for header := range response.Header {
 				if strings.HasPrefix(http.CanonicalHeaderKey(header), http.CanonicalHeaderKey(pluginsdk.HeaderPrefix)) {
-					response.Header.Del(header)
+					delete(response.Header, header)
 				}
 			}
 			if location := response.Header.Get("Location"); location != "" {
@@ -259,26 +262,14 @@ func (h *handler) adminPlugins(w http.ResponseWriter, r *http.Request) {
 	h.renderPageOrFragment(w, r, http.StatusOK, adminPluginsPage(state), adminPluginsMain(state))
 }
 
-// pluginTitle is the translated plugin.<name>.title when the catalog has it.
-// Otherwise it is the display name the plugin describes itself with: the only
-// UI text the host does not take from its catalogs, since a third-party
-// plugin brings no key. templ escapes it like any value.
-func pluginTitle(ctx context.Context, plugin PluginInfo) string {
-	if key := "plugin." + plugin.Name + ".title"; localizationFrom(ctx).bundle.Has(key) {
-		return t(ctx, key)
-	}
+// pluginTitle is the display name the plugin describes itself with, or its
+// name. A plugin ships its own catalogs, so the host translates no plugin
+// text; templ escapes it like any value.
+func pluginTitle(plugin PluginInfo) string {
 	if plugin.DisplayName != "" {
 		return plugin.DisplayName
 	}
 	return plugin.Name
-}
-
-// pluginDescription follows pluginTitle with plugin.<name>.description.
-func pluginDescription(ctx context.Context, plugin PluginInfo) string {
-	if key := "plugin." + plugin.Name + ".description"; localizationFrom(ctx).bundle.Has(key) {
-		return t(ctx, key)
-	}
-	return plugin.Description
 }
 
 // pluginRequestPath is the request path below /plugins/{plugin}, decoded and

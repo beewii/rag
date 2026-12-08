@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type describingPlugin struct {
@@ -62,8 +63,12 @@ func TestDescribeAndInitializeWithoutUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := (Descriptor{Name: descriptor.GetName(), Version: descriptor.GetVersion(), DisplayName: descriptor.GetDisplayName(), Description: descriptor.GetDescription()}); got != want {
-		t.Fatalf("descriptor = %+v, want %+v", got, want)
+	if descriptor.GetName() != want.Name || descriptor.GetVersion() != want.Version || descriptor.GetDisplayName() != want.DisplayName || descriptor.GetDescription() != want.Description {
+		t.Fatalf("descriptor = %+v, want %+v", descriptor, want)
+	}
+	// An identity-only descriptor declares the tenant scope and nothing else.
+	if !proto.Equal(descriptor, &pluginv1.Descriptor{Name: want.Name, Version: want.Version, DisplayName: want.DisplayName, Description: want.Description, Scope: pluginv1.Scope_SCOPE_TENANT}) {
+		t.Fatalf("identity-only descriptor = %+v", descriptor)
 	}
 	response, err := client.Plugin.Initialize(t.Context(), &pluginv1.InitializeRequest{UiToken: "token"})
 	if err != nil {
