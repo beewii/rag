@@ -132,6 +132,32 @@ domain, member, and collection rules on every call.
   through the same core services and authorization checks. No access protocol
   can bypass collection access lists.
 
+### Plugins
+
+- Out-of-process programs extend RAG. A platform plugin serves the whole
+  instance from the platform pages. A tenant plugin is offered by the
+  platform and enabled by each tenant owner, and serves only the tenants that
+  enabled it.
+- Plugin pages render inside the RAG shell, with their own navigation, behind
+  permissions granted to RAG roles. A plugin can keep its own data, receive
+  RAG's change events, render blocks in RAG pages, and serve extension
+  services that a core context consumes through a port of its own
+  ([Plugins](../development/plugins.md)).
+- No document, passage, extracted text, source credential or access token
+  ever reaches a plugin. Events carry identifiers; views carry identifiers,
+  names, slugs, roles and statuses.
+- A plugin never receives RAG's credentials, its environment, or access to a
+  core table or a tenant index schema. It owns one database role and one
+  schema, and reads the core only through the frozen views of
+  `plugin_api_v1`, which expose no email, display name or locale.
+- A plugin that needs credentials for an external system keeps them in its
+  Host secrets, encrypted by RAG, never in its own schema.
+- Plugin permissions and activation never open a collection: retrieval stays
+  within the effective access service.
+- Plugin processes are started by the server, which also delivers their
+  events, by the purge worker to notify a tenant purge, and by the uninstall
+  command. No other job starts a plugin.
+
 ## Document handling constraint
 
 RAG never keeps a durable local copy of source files. Documents stay in
@@ -202,6 +228,10 @@ DOCX and ODT.
 - Teams grant no access by themselves. A collection grant that names a team is
   what opens access to its members. Removing a membership or a team removes
   the grants that name it.
+- A tenant plugin is off for a tenant until that tenant enables it. Its
+  pages, settings, events and views reach the tenants that enabled it only.
+  Its own schema sits outside the core tables and their RLS: the views of
+  `plugin_api_v1` scope what it reads, and the plugin scopes its own data.
 - Product resources take part in the [resource lifecycle](../operations/resource-lifecycle.md):
   write barrier, export coverage, and transactional purge.
 - New product behavior follows [Add a vertical slice](../development/adding-a-vertical-slice.md)
