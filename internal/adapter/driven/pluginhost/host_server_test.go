@@ -57,6 +57,27 @@ func (f *fakeSettings) DeleteSecret(_ context.Context, _, plugin, _ string) erro
 	return f.record(plugin)
 }
 
+func (f *fakeSettings) InstanceConfig(_ context.Context, plugin string) (string, error) {
+	return `{"instance":true}`, f.record(plugin)
+}
+
+func (f *fakeSettings) SaveInstanceConfig(_ context.Context, plugin, _ string) error {
+	return f.record(plugin)
+}
+
+func (f *fakeSettings) InstanceSecret(_ context.Context, plugin, key string) (string, bool, error) {
+	value, found := f.values["instance/"+key]
+	return value, found, f.record(plugin)
+}
+
+func (f *fakeSettings) SetInstanceSecret(_ context.Context, plugin, _, _ string) error {
+	return f.record(plugin)
+}
+
+func (f *fakeSettings) DeleteInstanceSecret(_ context.Context, plugin, _ string) error {
+	return f.record(plugin)
+}
+
 func dialHost(t *testing.T, host *hostServer) pluginv1.HostClient {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20)
@@ -184,21 +205,83 @@ func TestHostServerMapsStoreErrors(t *testing.T) {
 	}
 }
 
-// The Host RPCs of the contract this host does not serve yet answer
+func TestHostServerBindsInstanceCallsToItsPlugin(t *testing.T) {
+	settings := &fakeSettings{values: map[string]string{"instance/token": "s3cret"}}
+	for _, plugin := range []string{"billing", "other"} {
+		client := dialHost(t, &hostServer{plugin: plugin, settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+		ctx := t.Context()
+		if response, err := client.GetInstanceConfig(ctx, &pluginv1.GetInstanceConfigRequest{}); err != nil || response.GetConfigJson() != `{"instance":true}` {
+			t.Fatalf("GetInstanceConfig = %v, %v", response, err)
+		}
+		if _, err := client.SaveInstanceConfig(ctx, &pluginv1.SaveInstanceConfigRequest{ConfigJson: `{"plan":"pro"}`}); err != nil {
+			t.Fatal(err)
+		}
+		if response, err := client.GetInstanceSecret(ctx, &pluginv1.GetInstanceSecretRequest{Key: "token"}); err != nil || !response.GetFound() || response.GetValue() != "s3cret" {
+			t.Fatalf("GetInstanceSecret = %v, %v", response, err)
+		}
+		if _, err := client.SetInstanceSecret(ctx, &pluginv1.SetInstanceSecretRequest{Key: "api.key-2", Value: "v"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.DeleteInstanceSecret(ctx, &pluginv1.DeleteInstanceSecretRequest{Key: "token"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"billing", "billing", "billing", "billing", "billing", "other", "other", "other", "other", "other"}
+	if strings.Join(settings.plugins, ",") != strings.Join(want, ",") {
+		t.Fatalf("store calls = %v, want each connection's plugin", settings.plugins)
+	}
+}
+
+func TestHostServerValidatesInstanceCallsBeforeTheStore(t *testing.T) {
+	settings := &fakeSettings{}
+	client := dialHost(t, &hostServer{plugin: "billing", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	ctx := t.Context()
+	oversized := strings.Repeat("a", pluginsdk.MaxPayloadSize+1)
+	for name, call := range map[string]func() error{
+		"config array": func() error {
+			_, err := client.SaveInstanceConfig(ctx, &pluginv1.SaveInstanceConfigRequest{ConfigJson: `["a"]`})
+			return err
+		},
+		"config oversized": func() error {
+			_, err := client.SaveInstanceConfig(ctx, &pluginv1.SaveInstanceConfigRequest{ConfigJson: `{"a":"` + oversized + `"}`})
+			return err
+		},
+		"secret key format": func() error {
+			_, err := client.GetInstanceSecret(ctx, &pluginv1.GetInstanceSecretRequest{Key: "Token"})
+			return err
+		},
+		"secret key empty": func() error {
+			_, err := client.DeleteInstanceSecret(ctx, &pluginv1.DeleteInstanceSecretRequest{})
+			return err
+		},
+		"secret oversized": func() error {
+			_, err := client.SetInstanceSecret(ctx, &pluginv1.SetInstanceSecretRequest{Key: "token", Value: oversized})
+			return err
+		},
+	} {
+		if err := call(); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: error = %v, want InvalidArgument", name, err)
+		}
+	}
+	if len(settings.plugins) != 0 {
+		t.Fatalf("an invalid request reached the store: %v", settings.plugins)
+	}
+	disabled := dialHost(t, &hostServer{plugin: "billing", settings: settings, logger: slog.New(slog.DiscardHandler)})
+	if _, err := disabled.SetInstanceSecret(ctx, &pluginv1.SetInstanceSecretRequest{Key: "token", Value: "v"}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("instance secret without a key: %v", err)
+	}
+	if _, err := disabled.GetInstanceConfig(ctx, &pluginv1.GetInstanceConfigRequest{}); err != nil {
+		t.Fatalf("instance config refused without a secret key: %v", err)
+	}
+}
+
+// The tenancy commands of the contract this host does not serve yet answer
 // Unimplemented and never reach the settings store.
 func TestHostServerAnswersUnservedCallsUnimplemented(t *testing.T) {
 	settings := &fakeSettings{}
 	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
 	ctx := t.Context()
 	calls := map[string]func() error{
-		"GetInstanceConfig": func() error {
-			_, err := client.GetInstanceConfig(ctx, &pluginv1.GetInstanceConfigRequest{})
-			return err
-		},
-		"SaveInstanceConfig": func() error {
-			_, err := client.SaveInstanceConfig(ctx, &pluginv1.SaveInstanceConfigRequest{ConfigJson: "{}"})
-			return err
-		},
 		"CreateTenant": func() error { _, err := client.CreateTenant(ctx, &pluginv1.CreateTenantRequest{}); return err },
 		"SetTenantLimits": func() error {
 			_, err := client.SetTenantLimits(ctx, &pluginv1.SetTenantLimitsRequest{})

@@ -69,7 +69,11 @@ type Options struct {
 	// The production composition root always supplies every built-in owner.
 	TenantConsoleWrites bool
 	Standalone          bool
-	Development         bool
+	// PlatformPlugins mounts the platform plugin console, /platform/plugins,
+	// for a standalone deployment only: in managed mode the control plane
+	// runs the platform, even when some administration resources are local.
+	PlatformPlugins bool
+	Development     bool
 	// Locales defaults to the embedded catalogs. DefaultLocale is the
 	// canonical tag used when the request selects no supported language;
 	// empty means the source language.
@@ -108,6 +112,7 @@ type handler struct {
 	secureCookies          bool
 	consoleWrites          bool
 	standalone             bool
+	platformPluginsConsole bool
 	development            bool
 	sessionCookieName      string
 	authRequestCookieName  string
@@ -163,6 +168,7 @@ func NewHandler(options Options) http.Handler {
 		secureCookies:          !options.Development,
 		consoleWrites:          options.TenantConsoleWrites,
 		standalone:             options.Standalone,
+		platformPluginsConsole: options.Standalone && options.PlatformPlugins,
 		development:            options.Development,
 		sessionCookieName:      sessionCookieName(options.Development),
 		authRequestCookieName:  authRequestCookieName(options.Development),
@@ -200,6 +206,14 @@ func NewHandler(options Options) http.Handler {
 		h.baseMux.HandleFunc("POST /platform/tenants/{tenantID}/status", h.requirePlatform(h.requireConsoleWrites("tenant", h.platformSetTenantStatus)))
 		h.baseMux.HandleFunc("POST /platform/tenants/{tenantID}/domains/{hostname}/status", h.requirePlatform(h.requireConsoleWrites("tenant_domain", h.platformSetDomainStatus)))
 	}
+	if h.platformPluginsConsole {
+		// Registered without plugins too, so the console link never leads to a
+		// 404; only a platform plugin opens under it.
+		h.baseMux.HandleFunc("GET /platform/plugins", h.requirePlatform(h.platformPlugins))
+		if h.plugins != nil {
+			h.baseMux.HandleFunc("/platform/plugins/{plugin}/{path...}", h.requirePlatform(h.platformPluginProxy))
+		}
+	}
 	continueSignIn := authLimiter.middleware(h.continueSignIn)
 	h.baseMux.HandleFunc("GET /oidc/continue", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -216,10 +230,17 @@ func NewHandler(options Options) http.Handler {
 		h.baseMux.HandleFunc("GET /oidc/google/callback", h.providerCallback("google"))
 		h.baseMux.HandleFunc("GET /oauth/github/callback", h.providerCallback("github"))
 	}
-	h.baseMux.HandleFunc("/", h.notFound)
-
 	h.tenantMux = http.NewServeMux()
 	h.registerApplicationRoutes(h.tenantMux, authLimiter)
+	h.tenantMux.HandleFunc("GET /{$}", h.requireAuth(h.home))
+	// Public plugin routes come after every host route, which they never
+	// shadow; a plugin that owns the base root replaces the home page there.
+	// Public plugin pages get limiters of their own, so browsing them never
+	// spends the sign-in budget.
+	if !h.registerPublicPluginRoutes(newAuthRateLimiter(perClientLimit, globalLimit, options.TrustedProxies)) {
+		h.baseMux.HandleFunc("GET /{$}", h.requireAuth(h.home))
+	}
+	h.baseMux.HandleFunc("/", h.notFound)
 	h.tenantMux.HandleFunc("/", h.notFound)
 
 	var result http.Handler = http.HandlerFunc(h.dispatch)
@@ -239,7 +260,6 @@ func NewHandler(options Options) http.Handler {
 }
 
 func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *authRateLimiter) {
-	mux.HandleFunc("GET /{$}", h.requireAuth(h.home))
 	mux.HandleFunc("GET /sign-in", h.signInForm)
 	mux.HandleFunc("POST /sign-in/{provider}", authLimiter.middleware(h.signIn))
 	mux.HandleFunc("GET /auth/complete", h.sessionHandoff)

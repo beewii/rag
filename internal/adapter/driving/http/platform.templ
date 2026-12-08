@@ -18,6 +18,9 @@ templ platformMain(state platformState) {
 			<h1 class="bw-page-title">{ t(ctx, "platform.title") }</h1>
 			<div class="flex flex-wrap items-center gap-4">
 				<a href="/tenants" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "platform.tenant_selector") }</a>
+				if state.Plugins {
+					<a href="/platform/plugins" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "platform.plugins.title") }</a>
+				}
 				@sourceCodeLink("")
 				<div class="flex flex-wrap gap-3">
 					@preferences.Theme(themeSwitch(ctx))

@@ -25,7 +25,9 @@ var ErrSecretsDisabled = errors.New("plugin secrets are disabled")
 // longer opens. Every call for an unknown tenant returns domain.ErrNotFound,
 // and every write for a tenant pending deletion domain.ErrDeleted; reads stay
 // allowed then. A configuration that jsonb renders above 64 KiB, or that jsonb
-// cannot hold, is a *domain.ValidationError.
+// cannot hold, is a *domain.ValidationError. The Instance methods keep the
+// settings a plugin shares across tenants, under the same key, with the
+// additional data instance|plugin|key.
 type PluginSettingsStore struct {
 	pool *pgxpool.Pool
 	aead cipher.AEAD
@@ -108,27 +110,22 @@ func (s *PluginSettingsStore) Secret(ctx context.Context, tenantID, plugin, key 
 	if err != nil {
 		return "", false, fmt.Errorf("read plugin secret: %w", err)
 	}
-	size := s.aead.NonceSize()
-	if len(sealed) < size {
-		return "", false, errors.New("open plugin secret: sealed value too short")
-	}
-	value, err := s.aead.Open(nil, sealed[:size], sealed[size:], secretData(tenantID, plugin, key))
+	value, err := s.open(sealed, secretData(tenantID, plugin, key))
 	if err != nil {
-		return "", false, fmt.Errorf("open plugin secret: %w", err)
+		return "", false, err
 	}
-	return string(value), true, nil
+	return value, true, nil
 }
 
 func (s *PluginSettingsStore) SetSecret(ctx context.Context, tenantID, plugin, key, value string) error {
 	if s.aead == nil {
 		return ErrSecretsDisabled
 	}
-	nonce := make([]byte, s.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return fmt.Errorf("seal plugin secret: %w", err)
+	sealed, err := s.seal(value, secretData(tenantID, plugin, key))
+	if err != nil {
+		return err
 	}
-	sealed := s.aead.Seal(nonce, nonce, []byte(value), secretData(tenantID, plugin, key))
-	err := withTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
+	err = withTenant(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
 		if err := checkTenant(ctx, tx, tenantID, true); err != nil {
 			return err
 		}
@@ -155,6 +152,91 @@ func (s *PluginSettingsStore) DeleteSecret(ctx context.Context, tenantID, plugin
 	return settingsError("delete plugin secret", err)
 }
 
+// InstanceConfig returns the instance-level configuration JSON object of a
+// plugin, shared by every tenant, "{}" when none is stored.
+func (s *PluginSettingsStore) InstanceConfig(ctx context.Context, plugin string) (string, error) {
+	config := "{}"
+	err := s.pool.QueryRow(ctx, `SELECT config::text FROM plugin_instance_configs WHERE plugin_name=$1`, plugin).Scan(&config)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("read plugin instance config: %w", err)
+	}
+	return config, nil
+}
+
+func (s *PluginSettingsStore) SaveInstanceConfig(ctx context.Context, plugin, config string) error {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO plugin_instance_configs (plugin_name, config)
+		SELECT $1, document FROM (SELECT $2::jsonb AS document) AS input WHERE octet_length(document::text) <= $3
+		ON CONFLICT (plugin_name) DO UPDATE SET config = EXCLUDED.config, updated_at = now()`, plugin, config, maxPluginConfigSize)
+	if err == nil && tag.RowsAffected() == 0 {
+		err = &domain.ValidationError{Field: "config", Message: "exceeds 64 KiB once stored"}
+	}
+	return settingsError("save plugin instance config", err)
+}
+
+// InstanceSecret returns the instance-level value stored under key and
+// whether one exists.
+func (s *PluginSettingsStore) InstanceSecret(ctx context.Context, plugin, key string) (string, bool, error) {
+	if s.aead == nil {
+		return "", false, ErrSecretsDisabled
+	}
+	var sealed []byte
+	err := s.pool.QueryRow(ctx, `SELECT sealed FROM plugin_instance_secrets WHERE plugin_name=$1 AND key=$2`, plugin, key).Scan(&sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read plugin instance secret: %w", err)
+	}
+	value, err := s.open(sealed, instanceSecretData(plugin, key))
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
+func (s *PluginSettingsStore) SetInstanceSecret(ctx context.Context, plugin, key, value string) error {
+	if s.aead == nil {
+		return ErrSecretsDisabled
+	}
+	sealed, err := s.seal(value, instanceSecretData(plugin, key))
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO plugin_instance_secrets (plugin_name, key, sealed) VALUES ($1, $2, $3)
+		ON CONFLICT (plugin_name, key) DO UPDATE SET sealed = EXCLUDED.sealed, updated_at = now()`, plugin, key, sealed)
+	return settingsError("save plugin instance secret", err)
+}
+
+// DeleteInstanceSecret removes the instance-level value stored under key; a
+// missing value is not an error.
+func (s *PluginSettingsStore) DeleteInstanceSecret(ctx context.Context, plugin, key string) error {
+	if s.aead == nil {
+		return ErrSecretsDisabled
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM plugin_instance_secrets WHERE plugin_name=$1 AND key=$2`, plugin, key)
+	return settingsError("delete plugin instance secret", err)
+}
+
+func (s *PluginSettingsStore) seal(value string, data []byte) ([]byte, error) {
+	nonce := make([]byte, s.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, fmt.Errorf("seal plugin secret: %w", err)
+	}
+	return s.aead.Seal(nonce, nonce, []byte(value), data), nil
+}
+
+func (s *PluginSettingsStore) open(sealed, data []byte) (string, error) {
+	size := s.aead.NonceSize()
+	if len(sealed) < size {
+		return "", errors.New("open plugin secret: sealed value too short")
+	}
+	value, err := s.aead.Open(nil, sealed[:size], sealed[size:], data)
+	if err != nil {
+		return "", fmt.Errorf("open plugin secret: %w", err)
+	}
+	return string(value), nil
+}
+
 // maxPluginConfigSize bounds a configuration as jsonb renders it.
 const maxPluginConfigSize = 64 << 10
 
@@ -179,6 +261,12 @@ func secretData(tenantID, plugin, key string) []byte {
 	return []byte(tenantID + "|" + plugin + "|" + key)
 }
 
+// instanceSecretData starts with a word, never a tenant UUID, so an instance
+// secret never opens as a tenant secret or the reverse.
+func instanceSecretData(plugin, key string) []byte {
+	return []byte("instance|" + plugin + "|" + key)
+}
+
 func settingsError(action string, err error) error {
 	switch {
 	case err == nil:
@@ -187,6 +275,11 @@ func settingsError(action string, err error) error {
 		return fmt.Errorf("%s: %w", action, domain.ErrNotFound)
 	case pgCode(err, "22P05"):
 		return fmt.Errorf("%s: %w", action, &domain.ValidationError{Field: "config", Message: "contains text jsonb cannot store, such as \\u0000"})
+	case pgCode(err, "22003"):
+		return fmt.Errorf("%s: %w", action, &domain.ValidationError{Field: "config", Message: "contains a number jsonb cannot store"})
+	case pgCode(err, "22P02"):
+		// Go accepts an unpaired surrogate escape that jsonb refuses.
+		return fmt.Errorf("%s: %w", action, &domain.ValidationError{Field: "config", Message: "contains text jsonb cannot parse, such as an unpaired surrogate"})
 	default:
 		return fmt.Errorf("%s: %w", action, err)
 	}

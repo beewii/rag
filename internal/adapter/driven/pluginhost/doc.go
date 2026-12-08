@@ -50,6 +50,13 @@
 // since replacing a file needs write access to the directory only, nor any
 // parent without the sticky bit, which could swap the whole directory.
 //
+// UITarget returns the UI of a plugin of the scope the caller mounts it for,
+// with the routes the serving process declares;
+// another scope is ErrNotFound, checked on the live process and again on a
+// restarted one, so a request never reaches a plugin of another scope. The
+// Host service serves tenant and instance settings to a plugin of either
+// scope, bound to its connection.
+//
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin
 // restart lock. The request that starts a restart cannot cancel it, since the

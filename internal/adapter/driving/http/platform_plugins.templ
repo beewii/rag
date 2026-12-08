@@ -1,0 +1,92 @@
+package httpadapter
+
+import (
+	"strings"
+
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	"github.com/beewii/rag/pkg/pluginsdk"
+)
+
+templ platformPluginsPage(plugins []PluginInfo) {
+	@layout(t(ctx, "platform.plugins.title")) {
+		@platformPluginsMain(plugins)
+	}
+}
+
+// platformPluginsMain lists every plugin with what its manifest declares.
+// Only a platform plugin opens here: a tenant plugin serves tenant owners.
+templ platformPluginsMain(plugins []PluginInfo) {
+	<title>{ t(ctx, "platform.plugins.title") }</title>
+	<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 text-foreground sm:px-8">
+		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+			<h1 class="bw-page-title">{ t(ctx, "platform.plugins.title") }</h1>
+			<a href="/platform" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "platform.title") }</a>
+		</div>
+		<p class="mt-5 text-sm text-muted-foreground">{ t(ctx, "platform.plugins.intro") }</p>
+		if len(plugins) == 0 {
+			<div class="mt-6">
+				@emptyState(icon.Puzzle, t(ctx, "plugins.empty"))
+			</div>
+		} else {
+			<ul class="bw-panel mt-6 divide-y divide-border overflow-hidden">
+				for _, plugin := range plugins {
+					<li class="grid gap-3 px-4 py-3">
+						<div class="flex flex-wrap items-start gap-3">
+							@iconTile("bw-veil-neutral", "size-8 rounded-lg", 16, icon.Puzzle)
+							<span class="grid min-w-0 flex-1 gap-0.5">
+								<span class="font-medium">{ pluginTitle(plugin) }</span>
+								if plugin.Description != "" {
+									<span class="text-sm text-muted-foreground">{ plugin.Description }</span>
+								}
+								<span class="flex flex-wrap gap-3 font-mono text-xs text-muted-foreground">
+									<span>{ plugin.Name }</span>
+									<span>{ t(ctx, "plugins.version", plugin.Version) }</span>
+									if plugin.Manifest.Scope == pluginsdk.ScopePlatform {
+										<span>{ t(ctx, "platform.plugins.scope_platform") }</span>
+									} else {
+										<span>{ t(ctx, "platform.plugins.scope_tenant") }</span>
+									}
+								</span>
+							</span>
+							if plugin.HasUI && plugin.Manifest.Scope == pluginsdk.ScopePlatform {
+								// A plugin page is its own document: see adminPluginsMain.
+								@button.Button(button.Props{Href: "/platform/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
+									{ t(ctx, "plugins.open") }
+								}
+							} else if !plugin.HasUI {
+								<span class="text-sm text-muted-foreground">{ t(ctx, "plugins.no_ui") }</span>
+							}
+						</div>
+						if len(plugin.Manifest.Routes) > 0 {
+							<div class="text-sm">
+								<h2 class="font-medium">{ t(ctx, "platform.plugins.routes") }</h2>
+								<ul class="mt-1 grid gap-1 font-mono text-xs text-muted-foreground">
+									for _, route := range plugin.Manifest.Routes {
+										<li>{ route.Prefix } &middot; { t(ctx, routeHostKey(route.Host)) } &middot; { t(ctx, routeAccessKey(route.Access)) }</li>
+									}
+								</ul>
+							</div>
+						}
+						if len(plugin.Manifest.Permissions) > 0 {
+							<div class="text-sm">
+								<h2 class="font-medium">{ t(ctx, "platform.plugins.permissions") }</h2>
+								<ul class="mt-1 grid gap-1 font-mono text-xs text-muted-foreground">
+									for _, permission := range plugin.Manifest.Permissions {
+										<li>{ permission.Key } { strings.Join(permission.DefaultRoles, ", ") }</li>
+									}
+								</ul>
+							</div>
+						}
+						if len(plugin.Manifest.EventTypes) > 0 {
+							<div class="text-sm">
+								<h2 class="font-medium">{ t(ctx, "platform.plugins.events") }</h2>
+								<p class="mt-1 font-mono text-xs text-muted-foreground">{ strings.Join(plugin.Manifest.EventTypes, ", ") }</p>
+							</div>
+						}
+					</li>
+				}
+			</ul>
+		}
+	</main>
+}

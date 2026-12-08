@@ -16,13 +16,18 @@ import (
 	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
 )
 
-// Settings stores the tenant-scoped settings of plugins.
+// Settings stores the settings of plugins, per tenant and per instance.
 type Settings interface {
 	Config(ctx context.Context, tenantID, plugin string) (string, error)
 	SaveConfig(ctx context.Context, tenantID, plugin, config string) error
 	Secret(ctx context.Context, tenantID, plugin, key string) (string, bool, error)
 	SetSecret(ctx context.Context, tenantID, plugin, key, value string) error
 	DeleteSecret(ctx context.Context, tenantID, plugin, key string) error
+	InstanceConfig(ctx context.Context, plugin string) (string, error)
+	SaveInstanceConfig(ctx context.Context, plugin, config string) error
+	InstanceSecret(ctx context.Context, plugin, key string) (string, bool, error)
+	SetInstanceSecret(ctx context.Context, plugin, key, value string) error
+	DeleteInstanceSecret(ctx context.Context, plugin, key string) error
 }
 
 var (
@@ -57,12 +62,8 @@ func (s *hostServer) SaveConfig(ctx context.Context, request *pluginv1.SaveConfi
 		return nil, err
 	}
 	config := request.GetConfigJson()
-	if len(config) > pluginsdk.MaxPayloadSize {
-		return nil, status.Error(codes.InvalidArgument, "config exceeds 64 KiB")
-	}
-	var object map[string]json.RawMessage
-	if !strings.HasPrefix(strings.TrimSpace(config), "{") || json.Unmarshal([]byte(config), &object) != nil {
-		return nil, status.Error(codes.InvalidArgument, "config must be a JSON object")
+	if err := checkConfig(config); err != nil {
+		return nil, err
 	}
 	if err := s.settings.SaveConfig(ctx, request.GetTenantId(), s.plugin, config); err != nil {
 		return nil, s.failure(ctx, "save plugin config", err)
@@ -102,6 +103,90 @@ func (s *hostServer) DeleteSecret(ctx context.Context, request *pluginv1.DeleteS
 		return nil, s.failure(ctx, "delete plugin secret", err)
 	}
 	return &pluginv1.DeleteSecretResponse{}, nil
+}
+
+func (s *hostServer) GetInstanceConfig(ctx context.Context, _ *pluginv1.GetInstanceConfigRequest) (*pluginv1.GetConfigResponse, error) {
+	if err := s.checkInstance("", false); err != nil {
+		return nil, err
+	}
+	config, err := s.settings.InstanceConfig(ctx, s.plugin)
+	if err != nil {
+		return nil, s.failure(ctx, "read plugin instance config", err)
+	}
+	return &pluginv1.GetConfigResponse{ConfigJson: config}, nil
+}
+
+func (s *hostServer) SaveInstanceConfig(ctx context.Context, request *pluginv1.SaveInstanceConfigRequest) (*pluginv1.SaveConfigResponse, error) {
+	if err := s.checkInstance("", false); err != nil {
+		return nil, err
+	}
+	if err := checkConfig(request.GetConfigJson()); err != nil {
+		return nil, err
+	}
+	if err := s.settings.SaveInstanceConfig(ctx, s.plugin, request.GetConfigJson()); err != nil {
+		return nil, s.failure(ctx, "save plugin instance config", err)
+	}
+	return &pluginv1.SaveConfigResponse{}, nil
+}
+
+func (s *hostServer) GetInstanceSecret(ctx context.Context, request *pluginv1.GetInstanceSecretRequest) (*pluginv1.GetSecretResponse, error) {
+	if err := s.checkInstance(request.GetKey(), true); err != nil {
+		return nil, err
+	}
+	value, found, err := s.settings.InstanceSecret(ctx, s.plugin, request.GetKey())
+	if err != nil {
+		return nil, s.failure(ctx, "read plugin instance secret", err)
+	}
+	return &pluginv1.GetSecretResponse{Value: value, Found: found}, nil
+}
+
+func (s *hostServer) SetInstanceSecret(ctx context.Context, request *pluginv1.SetInstanceSecretRequest) (*pluginv1.SetSecretResponse, error) {
+	if err := s.checkInstance(request.GetKey(), true); err != nil {
+		return nil, err
+	}
+	if len(request.GetValue()) > pluginsdk.MaxPayloadSize {
+		return nil, status.Error(codes.InvalidArgument, "secret exceeds 64 KiB")
+	}
+	if err := s.settings.SetInstanceSecret(ctx, s.plugin, request.GetKey(), request.GetValue()); err != nil {
+		return nil, s.failure(ctx, "save plugin instance secret", err)
+	}
+	return &pluginv1.SetSecretResponse{}, nil
+}
+
+func (s *hostServer) DeleteInstanceSecret(ctx context.Context, request *pluginv1.DeleteInstanceSecretRequest) (*pluginv1.DeleteSecretResponse, error) {
+	if err := s.checkInstance(request.GetKey(), true); err != nil {
+		return nil, err
+	}
+	if err := s.settings.DeleteInstanceSecret(ctx, s.plugin, request.GetKey()); err != nil {
+		return nil, s.failure(ctx, "delete plugin instance secret", err)
+	}
+	return &pluginv1.DeleteSecretResponse{}, nil
+}
+
+// checkConfig refuses a configuration that is too large or not a JSON
+// object.
+func checkConfig(config string) error {
+	if len(config) > pluginsdk.MaxPayloadSize {
+		return status.Error(codes.InvalidArgument, "config exceeds 64 KiB")
+	}
+	var object map[string]json.RawMessage
+	if !strings.HasPrefix(strings.TrimSpace(config), "{") || json.Unmarshal([]byte(config), &object) != nil {
+		return status.Error(codes.InvalidArgument, "config must be a JSON object")
+	}
+	return nil
+}
+
+// checkInstance validates an instance request like check, without a tenant.
+func (s *hostServer) checkInstance(key string, secret bool) error {
+	switch {
+	case s.settings == nil:
+		return status.Error(codes.FailedPrecondition, "plugin settings are not configured")
+	case secret && !s.secrets:
+		return status.Error(codes.FailedPrecondition, "plugin secrets are disabled")
+	case secret && !secretKeyPattern.MatchString(key):
+		return status.Error(codes.InvalidArgument, "secret key must match ^[a-z][a-z0-9_.-]{0,62}$")
+	}
+	return nil
 }
 
 // check validates the request before any store call. The tenant ID must be a

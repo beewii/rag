@@ -559,7 +559,7 @@ templ noticeMain(titleKey, headingKey, messageKey string) {
 	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, headingKey) }</h1>
 		<p class="mt-3 leading-7 text-muted-foreground">{ t(ctx, messageKey) }</p>
-		<p class="mt-8 text-sm"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p>
+		<p class="mt-8 text-sm"><a class="underline underline-offset-4" href="/" hx-boost="false">{ t(ctx, "action.return_home") }</a></p>
 		@sourceCodeLink("mt-10 block w-fit")
 	</main>
 }
@@ -594,7 +594,7 @@ templ notFoundMain() {
 	<title>{ t(ctx, "not_found.title") }</title>
 	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-foreground sm:px-8">
 		<h1 class="text-2xl font-semibold">{ t(ctx, "not_found.title") }</h1>
-		<p class="mt-3 text-muted-foreground"><a class="underline underline-offset-4" href="/">{ t(ctx, "action.return_home") }</a></p>
+		<p class="mt-3 text-muted-foreground"><a class="underline underline-offset-4" href="/" hx-boost="false">{ t(ctx, "action.return_home") }</a></p>
 		@sourceCodeLink("mt-10 block w-fit")
 	</main>
 }
