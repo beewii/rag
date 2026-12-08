@@ -113,6 +113,9 @@ type handler struct {
 	consoleWrites          bool
 	standalone             bool
 	platformPluginsConsole bool
+	// basePluginRoot is set when a platform plugin owns the base root, so the
+	// signed-in landing moves to /home there.
+	basePluginRoot         bool
 	development            bool
 	sessionCookieName      string
 	authRequestCookieName  string
@@ -237,7 +240,10 @@ func NewHandler(options Options) http.Handler {
 	// shadow; a plugin that owns the base root replaces the home page there.
 	// Public plugin pages get limiters of their own, so browsing them never
 	// spends the sign-in budget.
-	if !h.registerPublicPluginRoutes(newAuthRateLimiter(perClientLimit, globalLimit, options.TrustedProxies)) {
+	h.basePluginRoot = h.registerPublicPluginRoutes(newAuthRateLimiter(perClientLimit, globalLimit, options.TrustedProxies))
+	if h.basePluginRoot {
+		h.baseMux.HandleFunc("GET /home", h.requireAuth(h.home))
+	} else {
 		h.baseMux.HandleFunc("GET /{$}", h.requireAuth(h.home))
 	}
 	h.baseMux.HandleFunc("/", h.notFound)
@@ -438,6 +444,18 @@ func assetHandler(development bool) http.Handler {
 		}
 		fileSystem.ServeHTTP(w, r)
 	}))
+}
+
+// landingPath is where a signed-in member lands: the root, or /home on the
+// base host when a platform plugin owns its root, so sign-in and tenant
+// selection still reach the workspace.
+func (h *handler) landingPath(r *http.Request) string {
+	if h.basePluginRoot {
+		if hostname, err := normalizeRequestHostname(r.Host); err == nil && hostname == h.baseHostname {
+			return "/home"
+		}
+	}
+	return "/"
 }
 
 func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {

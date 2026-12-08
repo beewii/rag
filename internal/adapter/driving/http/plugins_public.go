@@ -13,10 +13,11 @@ import (
 // reservedPluginPaths are the first path segments the host keeps, whether or
 // not the route behind them is enabled: a plugin never claims them directly.
 // /api, which dispatch routes to the retrieval API and the MCP server before
-// any mux, and /me, the member plugin mount, are kept too. NewHandler also
+// any mux, /home, the signed-in landing when a plugin owns the base root, and
+// /me, the member plugin mount, are kept too. NewHandler also
 // refuses a direct claim the base mux already routes.
 var reservedPluginPaths = map[string]bool{
-	"admin": true, "api": true, "assets": true, "auth": true, "health": true, "locale": true, "o": true,
+	"admin": true, "api": true, "assets": true, "auth": true, "health": true, "home": true, "locale": true, "o": true,
 	"me": true, "oauth": true, "oidc": true, "organizations": true, "p": true, "platform": true,
 	"plugins": true, "search": true, "sign-in": true, "sign-out": true, "tenants": true, "theme": true,
 }

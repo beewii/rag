@@ -293,7 +293,7 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 			if location := response.Header.Get("Location"); location != "" {
 				confined, ok := confinePluginLocation(location, response.Request.URL, basePath)
 				if !ok {
-					return fmt.Errorf("%w: %q", errPluginLocation, location)
+					return fmt.Errorf("%w: %s", errPluginLocation, redirectOrigin(location))
 				}
 				response.Header.Set("Location", confined)
 			}
@@ -426,6 +426,16 @@ func ambiguousPath(path, escaped string) bool {
 		}
 	}
 	return false
+}
+
+// redirectOrigin names a refused redirect target by its origin only: its path
+// and query may carry a one-time code or a signature, which no log keeps.
+func redirectOrigin(location string) string {
+	target, err := url.Parse(location)
+	if err != nil || target.Host == "" {
+		return "a target without an origin"
+	}
+	return target.Scheme + "://" + target.Host
 }
 
 // confinePluginNavigation confines an HTMX navigation header. HX-Location

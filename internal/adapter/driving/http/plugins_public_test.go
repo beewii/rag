@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
@@ -31,7 +32,7 @@ func TestPublicPluginRoutes(t *testing.T) {
 	plugins := []PluginInfo{
 		platformPlugin("site", anonymous("/", base), anonymous("/pricing", base), anonymous("/docs/api", base), anonymous("/admins", base),
 			pluginsdk.Route{Prefix: "/account", Host: base, Access: pluginsdk.RouteAccessPrincipal}, anonymous("/shop", tenant)),
-		platformPlugin("reserved", anonymous("/admin", base), anonymous("/sign-in", base), anonymous("/p", base), anonymous("/api", base), anonymous("/me", base)),
+		platformPlugin("reserved", anonymous("/admin", base), anonymous("/sign-in", base), anonymous("/p", base), anonymous("/api", base), anonymous("/me", base), anonymous("/home", base)),
 		platformPlugin("rival-a", anonymous("/legal", base)),
 		platformPlugin("rival-b", anonymous("/legal", base), anonymous("/about", base)),
 		tenantPlugin("store", anonymous("/", tenant), anonymous("/pricing", tenant)),
@@ -72,6 +73,7 @@ func TestPublicPluginRoutes(t *testing.T) {
 			"reserved /p":       "the host reserves this path",
 			"reserved /api":     "the host reserves this path",
 			"reserved /me":      "the host reserves this path",
+			"reserved /home":    "the host reserves this path",
 			"rival-a /legal":    "another plugin claims this path",
 			"rival-b /legal":    "another plugin claims this path",
 			"site /shop":        "a platform plugin serves no tenant host",
@@ -109,6 +111,10 @@ func TestPublicAllowedFollowsTheMostSpecificRoute(t *testing.T) {
 func newPublicPluginHandler(t *testing.T, plugins PluginHost) (http.Handler, *bytes.Buffer) {
 	t.Helper()
 	auth, tenancy := defaultFakes()
+	return newPublicPluginHandlerWith(plugins, auth, tenancy)
+}
+
+func newPublicPluginHandlerWith(plugins PluginHost, auth *fakeAuth, tenancy *fakeTenancy) (http.Handler, *bytes.Buffer) {
 	var logs bytes.Buffer
 	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(&logs, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Platform: fakePlatform{}, Plugins: plugins, BaseURL: "http://app.localhost:8080", SourceCodeURL: "https://git.example.test/app", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Standalone: true, PlatformPlugins: true, Development: true}), &logs
 }
@@ -531,5 +537,77 @@ func TestPublicPluginResponsesCarryTheirCacheKey(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A plugin owning the base root moves the signed-in landing to /home: sign-in
+// and tenant selection still reach the workspace, never the plugin page.
+func TestBaseRootPluginKeepsTheSignedInLanding(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "landing page") })
+	base := pluginsdk.RouteHostBase
+	// A tenant owner with one organization, whose session selected the tenant.
+	auth, tenancy := ownerFakes()
+	tenancy.organizations = []tenantdomain.Organization{tenancy.resolveOrganization}
+	owned, _ := newPublicPluginHandlerWith(&fakePluginHost{target: PluginTarget{Port: upstream.port(t)}, plugins: []PluginInfo{platformPlugin("site", anonymous("/", base))}}, auth, tenancy)
+	plain, _ := newPublicPluginHandlerWith(&fakePluginHost{}, auth, tenancy)
+	for name, test := range map[string]struct {
+		handler http.Handler
+		landing string
+	}{"plugin root": {owned, "/home"}, "host root": {plain, "/"}} {
+		signIn := publicRequest(http.MethodGet, "http://app.localhost:8080/sign-in", nil, false)
+		signIn.AddCookie(session())
+		selectTenant := publicRequest(http.MethodPost, "http://app.localhost:8080/tenants/"+httpTenantID+"/select", nil, false)
+		selectTenant.AddCookie(session())
+		for _, request := range []*http.Request{signIn, selectTenant} {
+			if response := serve(test.handler, request); response.Code != http.StatusSeeOther || response.Header().Get("Location") != test.landing {
+				t.Fatalf("%s: %s %s = %d %q, want %q", name, request.Method, request.URL.Path, response.Code, response.Header().Get("Location"), test.landing)
+			}
+		}
+		landing := publicRequest(http.MethodGet, "http://app.localhost:8080"+test.landing, nil, false)
+		landing.AddCookie(session())
+		if response := serve(test.handler, landing); response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/o/main/" {
+			t.Fatalf("%s: landing = %d %q, want the organization", name, response.Code, response.Header().Get("Location"))
+		}
+		// The workspace a base-host session opens never links the plugin root;
+		// without an organization the tenant shell links home to the landing.
+		for _, organizations := range [][]tenantdomain.Organization{{tenancy.resolveOrganization}, nil} {
+			tenancy.organizations = organizations
+			workspace := publicRequest(http.MethodGet, "http://app.localhost:8080/admin", nil, false)
+			workspace.AddCookie(session())
+			response := serve(test.handler, workspace)
+			body := response.Body.String()
+			if response.Code != http.StatusOK || organizations == nil && !strings.Contains(body, `href="`+test.landing+`"`) {
+				t.Fatalf("%s, %d organizations: workspace = %d, no link to %s", name, len(organizations), response.Code, test.landing)
+			}
+			if test.landing != "/" && strings.Contains(body, `href="/"`) {
+				t.Fatalf("%s, %d organizations: the workspace links the plugin root", name, len(organizations))
+			}
+		}
+		tenancy.organizations = []tenantdomain.Organization{tenancy.resolveOrganization}
+	}
+	// On a tenant host the root stays the landing.
+	tenantSignIn := publicRequest(http.MethodGet, "http://demo.localhost/sign-in", nil, false)
+	tenantSignIn.AddCookie(session())
+	if response := serve(owned, tenantSignIn); response.Header().Get("Location") != "/" {
+		t.Fatalf("tenant host landing = %q", response.Header().Get("Location"))
+	}
+	if upstream.count() != 0 {
+		t.Fatal("a signed-in landing reached the plugin")
+	}
+}
+
+// A refused redirect names its origin only in the log: the query of a
+// callback may carry a code.
+func TestRefusedPluginRedirectLogsItsOriginOnly(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://elsewhere.example/callback?code=marker-7f3a", http.StatusFound)
+	})
+	base := pluginsdk.RouteHostBase
+	handler, logs := newPublicPluginHandler(t, &fakePluginHost{target: PluginTarget{Port: upstream.port(t)}, plugins: []PluginInfo{platformPlugin("site", anonymous("/callback", base))}})
+	if response := serve(handler, publicRequest(http.MethodGet, "http://app.localhost:8080/callback", nil, false)); response.Code != http.StatusBadGateway {
+		t.Fatalf("status %d", response.Code)
+	}
+	if strings.Contains(logs.String(), "marker-7f3a") || !strings.Contains(logs.String(), "https://elsewhere.example") {
+		t.Fatalf("log:\n%s", logs)
 	}
 }
