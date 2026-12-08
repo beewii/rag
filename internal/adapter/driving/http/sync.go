@@ -28,7 +28,7 @@ const (
 	runPageLength     = 25
 )
 
-func (h *handler) registerSyncRoutes(mux *http.ServeMux) {
+func (h *handler) registerSyncRoutes(mux *routeMux) {
 	manage := func(next http.HandlerFunc) http.HandlerFunc {
 		return h.requireOrganizationPermission(tenantdomain.PermissionManageSources, next)
 	}

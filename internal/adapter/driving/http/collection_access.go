@@ -10,7 +10,7 @@ import (
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
 )
 
-func (h *handler) registerCollectionAccessRoutes(mux *http.ServeMux, manage func(http.HandlerFunc) http.HandlerFunc) {
+func (h *handler) registerCollectionAccessRoutes(mux *routeMux, manage func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /o/{organizationSlug}/collections/{collectionID}/access", manage(h.collectionAccess))
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}/access", manage(h.grantCollection))
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}/access/revoke", manage(h.revokeCollectionGrant))

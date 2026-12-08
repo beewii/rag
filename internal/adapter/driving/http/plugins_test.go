@@ -25,16 +25,36 @@ type fakePluginHost struct {
 	err      error
 	plugins  []PluginInfo
 	resolved int
+	// liveRoutes, when set, are the routes of the serving process instead of
+	// the listed manifest, as after a restart into another binary.
+	liveRoutes []pluginsdk.Route
 }
 
 func (f *fakePluginHost) List() []PluginInfo { return f.plugins }
 
-func (f *fakePluginHost) UITarget(_ context.Context, name string) (PluginTarget, error) {
+var (
+	tenantManifest   = pluginsdk.Manifest{Scope: pluginsdk.ScopeTenant}
+	platformManifest = pluginsdk.Manifest{Scope: pluginsdk.ScopePlatform}
+)
+
+// UITarget serves example as a tenant plugin, and any listed plugin with a UI
+// in its own scope.
+func (f *fakePluginHost) UITarget(_ context.Context, name string, scope pluginsdk.Scope) (PluginTarget, error) {
 	f.resolved++
-	if name != "example" {
-		return PluginTarget{}, ErrPluginNotFound
+	if name == "example" && scope == pluginsdk.ScopeTenant {
+		return f.target, f.err
 	}
-	return f.target, f.err
+	for _, plugin := range f.plugins {
+		if plugin.Name == name && name != "example" && plugin.HasUI && plugin.Manifest.Scope == scope {
+			target := f.target
+			target.Routes = plugin.Manifest.Routes
+			if f.liveRoutes != nil {
+				target.Routes = f.liveRoutes
+			}
+			return target, f.err
+		}
+	}
+	return PluginTarget{}, ErrPluginNotFound
 }
 
 // pluginUpstream is a plugin UI that records what it receives.
@@ -395,9 +415,10 @@ func TestPluginProxyResponsePolicy(t *testing.T) {
 
 func TestAdminPluginsPage(t *testing.T) {
 	host := &fakePluginHost{plugins: []PluginInfo{
-		{Name: "example", Version: "0.1.0", DisplayName: "Example plugin", Description: "Reference plugin bundled with the application.", HasUI: true},
-		{Name: "third-party", Version: "2.0.0", DisplayName: "<b>Third</b> party", Description: "Exports rows.", HasUI: false},
-		{Name: "unnamed", Version: "1.0.0", HasUI: false},
+		{Name: "example", Version: "0.1.0", DisplayName: "Example plugin", Description: "Reference plugin bundled with the application.", HasUI: true, Manifest: tenantManifest},
+		{Name: "third-party", Version: "2.0.0", DisplayName: "<b>Third</b> party", Description: "Exports rows.", HasUI: false, Manifest: tenantManifest},
+		{Name: "unnamed", Version: "1.0.0", HasUI: false, Manifest: tenantManifest},
+		{Name: "billing", Version: "3.0.0", DisplayName: "Billing", HasUI: true, Manifest: platformManifest},
 	}}
 	auth, tenancy := ownerFakes()
 	handler := newPluginTestHandler(auth, tenancy, host)

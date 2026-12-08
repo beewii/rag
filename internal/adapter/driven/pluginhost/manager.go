@@ -52,8 +52,8 @@ type Plugin struct {
 	DisplayName string
 	Description string
 	HasUI       bool
-	// Manifest is what the plugin declares, validated on load. Nothing is
-	// mounted from it yet.
+	// Manifest is what the plugin declares, validated on load; the HTTP
+	// adapter mounts its consoles and anonymous routes from it.
 	Manifest pluginsdk.Manifest
 }
 
@@ -62,6 +62,8 @@ type Plugin struct {
 type Target struct {
 	Port  uint32
 	Token string
+	// Routes are those the process serving the target declares.
+	Routes []pluginsdk.Route
 }
 
 // Manager runs the plugins of one directory.
@@ -185,8 +187,10 @@ func (m *Manager) Plugins() []Plugin {
 
 // UITarget returns the UI of a plugin, restarting the plugin first when its
 // process has exited and the restart cooldown, counted from its previous
-// start attempt, has elapsed.
-func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
+// start attempt, has elapsed. A plugin of another scope than scope is
+// ErrNotFound, like an unknown one; the scope is checked on the process that
+// owns the target, before and after a restart.
+func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Scope) (Target, error) {
 	m.mu.Lock()
 	loaded, root := m.entries[name], m.root
 	m.mu.Unlock()
@@ -199,16 +203,31 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	if !plugin.HasUI {
 		return Target{}, ErrNotFound
 	}
+	// Without a live process of its own, a request of another scope learns
+	// nothing: it gets ErrNotFound, never ErrUnavailable.
+	unavailable := func() error {
+		if plugin.Manifest.Scope != scope {
+			return ErrNotFound
+		}
+		return ErrUnavailable
+	}
 	// A request cancelled while it waited gets no target and must not use up
 	// the cooldown.
 	if ctx.Err() != nil {
-		return Target{}, ErrUnavailable
+		return Target{}, unavailable()
 	}
+	// The scope of an exited process says nothing of its replacement, which
+	// a request from either mount may start: a live process, or the
+	// restarted one, decides.
 	if !client.Exited() {
+		if plugin.Manifest.Scope != scope {
+			return Target{}, ErrNotFound
+		}
+		target.Routes = slices.Clone(plugin.Manifest.Routes)
 		return target, nil
 	}
 	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
-		return Target{}, ErrUnavailable
+		return Target{}, unavailable()
 	}
 	loaded.launched = time.Now()
 	logger := m.options.Logger
@@ -220,7 +239,7 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	}
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
-		return Target{}, ErrUnavailable
+		return Target{}, unavailable()
 	}
 	// The restart serves every request waiting on loaded.restart and has used
 	// up the cooldown, so the request that started it must not cancel it; the
@@ -228,7 +247,7 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	restarted, err := m.launch(context.WithoutCancel(ctx), found)
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
-		return Target{}, ErrUnavailable
+		return Target{}, unavailable()
 	}
 	client.Kill()
 	// Shutdown sets closed before it takes mu, so a client published here
@@ -243,12 +262,13 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	loaded.mu.Unlock()
 	if closed {
 		restarted.client.Kill()
-		return Target{}, ErrUnavailable
+		return Target{}, unavailable()
 	}
 	logger.InfoContext(ctx, "plugin restarted", "plugin", name)
-	if !restarted.plugin.HasUI {
+	if !restarted.plugin.HasUI || restarted.plugin.Manifest.Scope != scope {
 		return Target{}, ErrNotFound
 	}
+	restarted.target.Routes = slices.Clone(restarted.plugin.Manifest.Routes)
 	return restarted.target, nil
 }
 

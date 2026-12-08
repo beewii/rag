@@ -117,7 +117,9 @@ func (f *fakeAuth) ResolveHostSession(_ context.Context, hostname, tenant, token
 		return authdomain.Identity{}, authservice.ErrSessionNotFound
 	}
 	identity := f.identity
-	if identity.TenantID != tenant {
+	// As the service: a base-host request names no tenant and accepts the
+	// tenant the session selected.
+	if tenant != "" && identity.TenantID != tenant {
 		return authdomain.Identity{}, authservice.ErrSessionNotFound
 	}
 	return identity, nil

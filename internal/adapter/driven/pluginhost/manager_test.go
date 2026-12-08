@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
 func newTestManager(t *testing.T, dir string, logs *bytes.Buffer) *Manager {
@@ -93,7 +95,7 @@ func TestStartSkipsAPluginThatFailsTheHandshake(t *testing.T) {
 func TestUITargetOfAnUnknownPlugin(t *testing.T) {
 	var logs bytes.Buffer
 	manager := newTestManager(t, t.TempDir(), &logs)
-	if _, err := manager.UITarget(t.Context(), "missing"); !errors.Is(err, ErrNotFound) {
+	if _, err := manager.UITarget(t.Context(), "missing", pluginsdk.ScopeTenant); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
 	}
 }

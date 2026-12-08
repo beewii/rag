@@ -74,7 +74,7 @@ func (h *handler) tenantShell(r *http.Request, section string, crumbs ...appshel
 		return shell
 	}
 	shell := h.shell(r, tenant.Name, nil, organizations, crumbs)
-	start := appshell.Group{Items: []appshell.Item{{Href: "/", Label: t(ctx, "home.title"), Icon: icon.House}}}
+	start := appshell.Group{Items: []appshell.Item{{Href: h.landingPath(r), Label: t(ctx, "home.title"), Icon: icon.House}}}
 	shell.Groups = []appshell.Group{start, h.tenantGroup(r, section)}
 	return shell
 }
@@ -193,7 +193,7 @@ func (h *handler) shell(r *http.Request, scope string, current *tenantdomain.Org
 			MobileDescription:   t(ctx, "shell.mobile_description"),
 		},
 	}
-	shell.Switcher.Apps = []appshell.App{{Kind: appshell.AppRAG, Name: "RAG", Href: "/", Current: true}}
+	shell.Switcher.Apps = []appshell.App{{Kind: appshell.AppRAG, Name: "RAG", Href: h.landingPath(r), Current: true}}
 	if h.chatURL != "" {
 		shell.Switcher.Apps = append(shell.Switcher.Apps, appshell.App{Kind: appshell.AppChat, Name: "Chat", Href: h.chatURL})
 	}

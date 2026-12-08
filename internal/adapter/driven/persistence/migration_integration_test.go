@@ -948,7 +948,7 @@ func cleanupTenantData(db *sql.DB) {
 		_ = rows.Close()
 	}
 	// Errors are ignored: cleanup runs at several migration versions.
-	for _, table := range []string{"plugin_secrets", "plugin_configs", "collection_grants", "collection_documents", "collections", "indexing_tasks", "organization_index_profiles", "team_memberships", "teams", "resource_deletions", "resource_purge_events", "tenancy_events", "session_handoffs", "auth_requests", "sessions", "organization_memberships", "organizations", "users", "external_identities", "principals", "tenant_domains", "tenants"} {
+	for _, table := range []string{"plugin_instance_secrets", "plugin_instance_configs", "plugin_secrets", "plugin_configs", "collection_grants", "collection_documents", "collections", "indexing_tasks", "organization_index_profiles", "team_memberships", "teams", "resource_deletions", "resource_purge_events", "tenancy_events", "session_handoffs", "auth_requests", "sessions", "organization_memberships", "organizations", "users", "external_identities", "principals", "tenant_domains", "tenants"} {
 		if !forced[table] {
 			_, _ = db.Exec(`DELETE FROM ` + table)
 			continue

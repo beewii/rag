@@ -33,7 +33,7 @@ type collectionManager interface {
 
 // Collections are local to RAG in every deployment mode, so no route takes the
 // console write gate: manage_collections alone decides.
-func (h *handler) registerCollectionRoutes(mux *http.ServeMux) {
+func (h *handler) registerCollectionRoutes(mux *routeMux) {
 	manage := func(next http.HandlerFunc) http.HandlerFunc {
 		return h.requireOrganizationPermission(tenantdomain.PermissionManageCollections, next)
 	}

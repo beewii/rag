@@ -15,7 +15,7 @@ import (
 // candidates, below the selection bound so that a whole page can be selected.
 const collectionDocumentsPageLength = 50
 
-func (h *handler) registerCollectionDocumentRoutes(mux *http.ServeMux, manage func(http.HandlerFunc) http.HandlerFunc) {
+func (h *handler) registerCollectionDocumentRoutes(mux *routeMux, manage func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /o/{organizationSlug}/collections/{collectionID}/documents", manage(h.collectionDocuments))
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}/documents", manage(h.addCollectionDocuments))
 	mux.HandleFunc("POST /o/{organizationSlug}/collections/{collectionID}/documents/remove", manage(h.removeCollectionDocuments))

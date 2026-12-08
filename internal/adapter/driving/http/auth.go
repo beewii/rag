@@ -142,7 +142,7 @@ func (h *handler) resolveRequestSession(r *http.Request, token string) (authdoma
 
 func (h *handler) signInForm(w http.ResponseWriter, r *http.Request) {
 	if h.signedInIdentity(r) != nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, h.landingPath(r), http.StatusSeeOther)
 		return
 	}
 	h.renderSignIn(w, r, http.StatusOK, "")
@@ -288,7 +288,7 @@ func (h *handler) sessionHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookie(w, h.sessionCookieName, token, h.sessionTTL)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, h.landingPath(r), http.StatusSeeOther)
 }
 
 func (h *handler) signOut(w http.ResponseWriter, r *http.Request) {
@@ -337,7 +337,7 @@ func (h *handler) selectTenant(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, h.landingPath(r), http.StatusSeeOther)
 }
 
 func (h *handler) renderSignIn(w http.ResponseWriter, r *http.Request, status int, errorKey string) {

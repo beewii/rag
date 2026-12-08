@@ -34,7 +34,7 @@ type sourceManager interface {
 
 // Sources are local to RAG in every deployment mode, so no route takes the
 // console write gate: manage_sources alone decides.
-func (h *handler) registerSourceRoutes(mux *http.ServeMux) {
+func (h *handler) registerSourceRoutes(mux *routeMux) {
 	manage := func(next http.HandlerFunc) http.HandlerFunc {
 		return h.requireOrganizationPermission(tenantdomain.PermissionManageSources, next)
 	}

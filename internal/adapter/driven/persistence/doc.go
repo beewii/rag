@@ -349,4 +349,9 @@
 // remain. PluginSettingsStore seals secrets with AES-256-GCM, the nonce
 // prefixed, and the additional data tenant|plugin|key; it records no audit
 // fact, since plugin settings are not tenancy facts.
+// Migration 000029 adds plugin_instance_configs and plugin_instance_secrets,
+// the settings a plugin shares across tenants, without tenant or RLS, granted
+// to the application role only; its rollback refuses while rows remain. The
+// Instance methods of PluginSettingsStore seal with the additional data
+// instance|plugin|key, which no tenant secret shares.
 package persistence

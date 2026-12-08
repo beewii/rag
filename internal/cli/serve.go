@@ -143,7 +143,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		defer plugins.Shutdown()
 		pluginPages.manager = plugins
 	}
-	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, Plugins: pluginPages.host(), BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, ConsoleURL: cfg.ConsoleURL, ChatURL: cfg.ChatURL, SourceCodeURL: cfg.SourceURL}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	standalone, platformPlugins := consoleModes(cfg)
+	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, Plugins: pluginPages.host(), BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: standalone, PlatformPlugins: platformPlugins, Development: cfg.Environment == config.Development, ConsoleURL: cfg.ConsoleURL, ChatURL: cfg.ChatURL, SourceCodeURL: cfg.SourceURL}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on public address %s: %w", publicServer.Addr, err)
@@ -255,4 +256,12 @@ func configureProviders(ctx context.Context, cfg config.Config) ([]driven.Identi
 		}
 	}
 	return providers, nil
+}
+
+// consoleModes says which administration consoles the public server mounts:
+// the local administration pages when RAG owns some of their
+// resources, and the platform plugin console in standalone mode only, since
+// in managed mode the control plane runs the platform.
+func consoleModes(cfg config.Config) (standalone, platformPlugins bool) {
+	return cfg.LocalAdministration(), cfg.Standalone()
 }

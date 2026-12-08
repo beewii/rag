@@ -76,14 +76,22 @@ tagged `pkg/pluginsdk/vX.Y.Z`.
 
 `Describe` returns the identity of the plugin and, in
 `pluginsdk.Descriptor.Manifest`, everything it declares it does. The host
-validates and records it (`Plugin.Manifest` of `pluginhost`). It serves a
-tenant plugin with at most one route: prefix `/`, tenant host, admin access,
-`FullDocument` set, mounted at `/plugins/<name>/` behind `manage_plugins`. It
-refuses any other declaration until it serves it: a platform scope, another
-route prefix, host or access, a route permission, a route without
-`FullDocument`, and any permission, navigation entry, slot, event type,
-redirect origin, command, data schema version or extension service. No plugin
-runs with part of its manifest ignored.
+validates and records it (`Plugin.Manifest` of `pluginhost`) and serves:
+
+- the tenant and platform scopes;
+- an admin route at `/`, on the tenant host for a tenant plugin, whose console
+  is `/plugins/<name>/` behind `manage_plugins`, and on the base host for a
+  platform plugin, whose console is `/platform/plugins/<name>/` behind
+  `requirePlatform`; a plugin with a UI gets its console without declaring it;
+- anonymous routes, as [public routes](#public-routes), on the tenant host for
+  a tenant plugin and on the base host for a platform plugin.
+
+Every route sets `FullDocument` and names no permission. The host refuses any
+other declaration until it serves it: a principal or member route, an admin
+route below `/`, a tenant-host route of a platform plugin, and any permission,
+navigation entry, slot, event type, redirect origin, command, data schema
+version or extension service. No plugin runs with part of its manifest
+ignored.
 
 | Field | Meaning and rule |
 | --- | --- |
@@ -117,13 +125,12 @@ pluginsdk.Manifest{
 	Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}},
 }
 
-// A platform plugin with a public page at the site root, a payment
-// provider and a tenancy command.
+// A platform plugin with a public page at the site root.
 pluginsdk.Manifest{
-	Scope:           pluginsdk.ScopePlatform,
-	Routes:          []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostBase, Access: pluginsdk.RouteAccessAnonymous}},
-	RedirectOrigins: []string{"https://pay.example.com"},
-	Commands:        []string{"CreateTenant"},
+	Scope: pluginsdk.ScopePlatform,
+	Routes: []pluginsdk.Route{
+		{Prefix: "/", Host: pluginsdk.RouteHostBase, Access: pluginsdk.RouteAccessAnonymous, FullDocument: true},
+	},
 }
 ```
 
@@ -163,12 +170,19 @@ forwards, so plugin log records reach the host log at their level.
 ## Settings
 
 The Host service stores, per tenant, one configuration JSON object and named
-secrets for each plugin. The host takes the plugin name from the plugin
-connection, never from the request, so a plugin reaches its own settings only.
+secrets for each plugin, and the same once per instance, shared by every
+tenant (`GetInstanceConfig`, `SaveInstanceConfig`, `GetInstanceSecret`,
+`SetInstanceSecret`, `DeleteInstanceSecret`), for a plugin of either scope: a
+platform plugin keeps its provider keys there. The host takes the plugin name
+from the plugin connection, never from the request, so a plugin reaches its
+own settings only. The instance calls take no tenant and follow the rules
+below otherwise; an instance secret is sealed with `instance`, the plugin and
+the key as additional data, so it never opens as a tenant secret. A host
+older than these calls answers them `Unimplemented`.
 
-This host serves the tenant configuration and secret calls only. The other
-calls of `HostClient` and `TenancyCommands`, such as `GetInstanceConfig` or
-`CreateTenant`, answer `Unimplemented`.
+This host serves the configuration and secret calls, per tenant and per
+instance. The calls of `TenancyCommands`, such as `CreateTenant`, answer
+`Unimplemented`.
 
 - Tenant IDs are lowercase UUIDs; secret keys match `^[a-z][a-z0-9_.-]{0,62}$`.
 - Configuration JSON and secret values are limited to 64 KiB; a configuration
@@ -192,16 +206,32 @@ calls of `HostClient` and `TenancyCommands`, such as `GetInstanceConfig` or
 
 A plugin built with `pluginsdk.ServeWithUI(impl, handler)` serves pages. At
 `Initialize` the SDK listens on a loopback port of the plugin process and
-reports it; the host mounts the pages at `/plugins/<name>/`, for the tenant
-owner only (`manage_plugins`). Every global protection of the host applies
-first: authentication, the permission, the security headers, the 1 MiB body
-limit and the cross-origin check.
+reports it. The host mounts the pages by scope:
+
+| Scope | Mount | Who | Identity headers |
+| --- | --- | --- | --- |
+| tenant | `/plugins/<name>/` on a tenant host | the tenant owner (`manage_plugins`) | `X-Plugin-Tenant-Id`, `X-Plugin-User-Id` |
+| platform | `/platform/plugins/<name>/` on the base host, standalone mode only | `admin:platform` | `X-Plugin-Principal-Id`, `X-Plugin-Platform-Role` |
+
+A plugin of the other scope is 404 under a mount, like an unknown one, so a
+platform plugin stays invisible to every tenant role: `/admin/plugins` lists
+tenant plugins only, while `/platform/plugins` lists every plugin with its
+scope, routes, permissions and events. In managed mode the platform mount and
+list are absent, even with locally owned administration resources, and a
+platform plugin still runs. Every global protection of the host applies
+first: authentication, the access check, the security headers, the 1 MiB body
+limit and the cross-origin check. Redirects stay confined under the mount,
+whatever origins the manifest declares.
+
+The previous release of RAG refuses a platform plugin: upgrade RAG before
+installing one. A platform page checks `Request.PlatformRole`
+itself, so it refuses a request without it.
 
 The host forwards the method, the path below the base path, the query and the
 body, and these headers:
 
-- injected: `X-Plugin-Tenant-Id`, `X-Plugin-User-Id`, `X-Plugin-Locale`,
-  `X-Plugin-Base-Path` (`/plugins/<name>/`), `X-Plugin-Request-Id`,
+- injected: the identity headers of the mount, `X-Plugin-Locale`,
+  `X-Plugin-Base-Path` (the mount), `X-Plugin-Request-Id`,
   `X-Plugin-Source-URL`, `X-Plugin-Theme` (`light`, `dark` or `system`, the
   viewer's choice) and `X-Plugin-Token`;
 - removed from the client request: every `X-Plugin-*` header, `Cookie`,
@@ -256,7 +286,65 @@ full navigations, never frames.
 
 An unknown plugin, or one without pages, is a 404; a plugin that is not
 running and cannot restart yet is a 503; a plugin that fails to answer is a
-502. Each is rendered as a host page or fragment.
+502. Each is rendered as a `no-store` host page or fragment, and a boosted
+navigation also gets `HX-Redirect` to the same URL, so it loads as a full
+page even from a plugin document.
+
+## Public routes
+
+The anonymous routes of the [manifest](#manifest) are public pages, such as a
+showcase, a privacy policy or a callback from an external service. The host
+mounts them when it starts:
+
+| Plugin | Route host | Public path |
+| --- | --- | --- |
+| platform | base | `/` (the root exactly) and `/<segment>` (with what lies below) directly, any deeper prefix at `/p/<plugin><prefix>` |
+| tenant | tenant | `/p/<plugin><prefix>` on every active tenant host |
+
+A platform plugin never serves a tenant host, and a tenant plugin never the
+base host. The plugin receives the path with its declared prefix, such as
+`/pricing/annual`, and `X-Plugin-Base-Path` is `/` for a direct claim or
+`/p/<plugin>/`. Public routes stay served in managed mode: only the platform
+console is standalone.
+
+- A direct claim on a path the host keeps (`admin`, `api`, `assets`, `auth`,
+  `health`, `home`, `locale`, `me`, `o`, `oauth`, `oidc`, `organizations`,
+  `p`, `platform`, `plugins`, `search`, `sign-in`, `sign-out`, `tenants`,
+  `theme`, or any first segment of a host route) is refused, and so are both plugins
+  when two claim the same path, the root included. Each refusal is a
+  `plugin route refused` warning at start; the plugin keeps its other routes.
+  A plugin owning the root replaces the home page of the base host for every
+  visitor: a signed-in member lands on `/home` there instead, after sign-in,
+  tenant selection and from the workspace links. When the root is refused,
+  the home page stays.
+- Only anonymous routes are public, and the most specific declared prefix
+  decides. Principal and member routes come with role grants and are refused
+  until then.
+- A public request states no user, even for a signed-in visitor, whose
+  account language still sets `X-Plugin-Locale`: on a tenant host it carries
+  `X-Plugin-Tenant-Id` only, on the base host no identity. `Cookie`,
+  `Authorization` and every client `X-Plugin-*` header are removed, as for
+  the consoles.
+- The response keeps the plugin's `Cache-Control` (`no-store` when it sends
+  none) and gains `Vary: HX-Request`; console pages stay `no-store`.
+- Every host protection applies: the security headers and CSP, the 1 MiB body
+  limit, the cross-origin check (a browser POST from another site is refused;
+  a callback without `Origin` passes, with its signature headers and raw body
+  forwarded unchanged, which the plugin verifies), and a rate limiter per
+  client, of the sign-in kind but with buckets of its own.
+- A direct mount refuses a service worker script (`Service-Worker` request
+  header), and so does the slashless `/p/<plugin>`: there it would control
+  the host pages or other plugins; public responses vary on
+  `Service-Worker`. A path with an escaped slash or backslash, or with a dot
+  or empty segment, or a segment still escaped, once decoded, is refused on
+  every public mount, so the plugin cannot split it otherwise than the host.
+  A literal `//`, `.` or `..` segment is redirected first, like on every host
+  route, to its canonical path with a `307`, which keeps the method; the
+  canonical path is checked when the client follows it. A refusal on a public
+  mount is `no-store`.
+- Routes are read at start: a plugin restarted with other routes keeps the
+  mounts of the start, and a mount whose declared prefix the new process no
+  longer declares anonymous answers 404, whatever deeper routes it declares.
 
 ## Trust model
 

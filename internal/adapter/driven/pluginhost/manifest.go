@@ -156,24 +156,27 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 }
 
 // refuseUnserved refuses a declaration this host does not serve yet, so no
-// plugin runs with part of its manifest silently ignored: only a tenant
-// plugin with one tenant-host administration route at /, answering whole
-// documents, is served at /plugins/<name>/ behind manage_plugins.
+// plugin runs with part of its manifest silently ignored. It serves both
+// scopes, an administration route at / on the host of the plugin's console
+// (tenant host for a tenant plugin, base host for a platform plugin), and
+// anonymous routes as public routes on that same host; every route answers
+// whole documents and names no permission.
 func refuseUnserved(descriptor *pluginv1.Descriptor) error {
+	consoleHost := pluginv1.RouteHost_ROUTE_HOST_TENANT
 	if descriptor.GetScope() == pluginv1.Scope_SCOPE_PLATFORM {
-		return errors.New("scope: this host serves no platform plugin yet")
+		consoleHost = pluginv1.RouteHost_ROUTE_HOST_BASE
 	}
 	for i, route := range descriptor.GetRoutes() {
-		if route.GetHost() != pluginv1.RouteHost_ROUTE_HOST_TENANT || route.GetAccess() != pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN {
-			return fmt.Errorf("routes[%d]: this host serves tenant-host administration routes only", i)
-		}
-		if route.GetPrefix() != "/" {
-			return fmt.Errorf("routes[%d].prefix: this host serves the / prefix only", i)
-		}
-		if route.GetPermission() != "" {
+		switch {
+		case route.GetHost() != consoleHost:
+			return fmt.Errorf("routes[%d].host: this host serves a %s plugin on its %s only", i, scopeWord(descriptor.GetScope()), hostWord(consoleHost))
+		case route.GetAccess() == pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN && route.GetPrefix() != "/":
+			return fmt.Errorf("routes[%d].prefix: this host serves an administration route at / only", i)
+		case route.GetAccess() != pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN && route.GetAccess() != pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS:
+			return fmt.Errorf("routes[%d].access: this host serves administration and anonymous routes only", i)
+		case route.GetPermission() != "":
 			return fmt.Errorf("routes[%d].permission: this host does not serve route permissions yet", i)
-		}
-		if !route.GetFullDocument() {
+		case !route.GetFullDocument():
 			return fmt.Errorf("routes[%d].full_document: this host frames no plugin page yet", i)
 		}
 	}
@@ -281,4 +284,18 @@ func validateOrigin(origin string) error {
 		}
 	}
 	return nil
+}
+
+func scopeWord(scope pluginv1.Scope) string {
+	if scope == pluginv1.Scope_SCOPE_PLATFORM {
+		return "platform"
+	}
+	return "tenant"
+}
+
+func hostWord(host pluginv1.RouteHost) string {
+	if host == pluginv1.RouteHost_ROUTE_HOST_BASE {
+		return "base host"
+	}
+	return "tenant host"
 }

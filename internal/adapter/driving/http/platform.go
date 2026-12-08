@@ -18,6 +18,8 @@ type platformManager interface {
 type platformState struct {
 	Tenants                                  []platformdomain.Tenant
 	Create, TenantsWritable, DomainsWritable bool
+	// Plugins links the platform plugin console.
+	Plugins bool
 }
 
 func oppositePlatformStatus(status platformdomain.Status) string {
@@ -57,7 +59,7 @@ func (h *handler) platformOverview(w http.ResponseWriter, r *http.Request) {
 		h.platformFailure(w, r, "list platform tenants", err)
 		return
 	}
-	state := platformState{Tenants: items, Create: h.localBootstrap(), TenantsWritable: h.localResource("tenant"), DomainsWritable: h.localResource("tenant_domain")}
+	state := platformState{Tenants: items, Create: h.localBootstrap(), TenantsWritable: h.localResource("tenant"), DomainsWritable: h.localResource("tenant_domain"), Plugins: h.platformPluginsConsole}
 	h.renderPageOrFragment(w, r, http.StatusOK, platformPage(state), platformMain(state))
 }
 

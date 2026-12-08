@@ -76,6 +76,7 @@ func (h *memoryHost) DeleteSecret(_ context.Context, tenantID, key string) error
 	return h.secretErr
 }
 
+// The example keeps no instance settings.
 func (h *memoryHost) GetInstanceConfig(context.Context) (string, error) { return "{}", nil }
 func (h *memoryHost) SaveInstanceConfig(context.Context, string) error  { return nil }
 func (h *memoryHost) GetInstanceSecret(context.Context, string) (string, bool, error) {
