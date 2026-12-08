@@ -107,7 +107,8 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		w.Header().Set("Clear-Site-Data", `"cookies"`)
 		w.Header().Set("Refresh", "0;url=https://evil.example/")
 		w.Header().Set("Service-Worker-Allowed", "/")
-		w.Header().Set("X-RAG-Tenant-Id", "echo")
+		w.Header().Set("X-Plugin-Tenant-Id", "echo")
+		w.Header().Set("X-Plugin-Foo", "echo")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.Header.Get("HX-Request") == "true" {
 			_, _ = io.WriteString(w, "<main>fragment</main>")
@@ -122,10 +123,11 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		request := pluginRequest(http.MethodPost, "/plugins/example/settings/a%2Fb?x=1&y=2", strings.NewReader("greeting=hi"), fragment)
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.Header.Set("Authorization", "Bearer client")
-		request.Header.Set("X-RAG-Tenant-Id", "forged")
-		request.Header.Set("X-RAG-Plugin-Token", "forged")
-		request.Header.Set("X-Rag-Extra", "forged")
+		request.Header.Set("X-Plugin-Tenant-Id", "forged")
+		request.Header.Set("X-Plugin-Token", "forged")
+		request.Header["x-plugin-foo"] = []string{"forged"}
 		request.Header.Set("HX-Target", "#main")
+		request.AddCookie(&http.Cookie{Name: developmentThemeCookieName, Value: "dark"})
 		response := serve(handler, request)
 		if response.Code != http.StatusOK {
 			t.Fatalf("status = %d: %s", response.Code, response.Body)
@@ -137,7 +139,7 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		if response.Body.String() != want {
 			t.Fatalf("body = %q, want %q", response.Body, want)
 		}
-		if response.Header().Get("Set-Cookie") != "" || len(response.Header().Values("Content-Security-Policy")) != 1 || strings.Contains(response.Header().Get("Content-Security-Policy"), "script-src *") || response.Header().Get("X-Frame-Options") != "DENY" || response.Header().Get("X-RAG-Tenant-Id") != "" || response.Header().Get("Clear-Site-Data") != "" || response.Header().Get("Refresh") != "" || response.Header().Get("Service-Worker-Allowed") != "" {
+		if response.Header().Get("Set-Cookie") != "" || len(response.Header().Values("Content-Security-Policy")) != 1 || strings.Contains(response.Header().Get("Content-Security-Policy"), "script-src *") || response.Header().Get("X-Frame-Options") != "DENY" || response.Header().Get("X-Plugin-Tenant-Id") != "" || response.Header().Get("X-Plugin-Foo") != "" || response.Header().Get("Clear-Site-Data") != "" || response.Header().Get("Refresh") != "" || response.Header().Get("Service-Worker-Allowed") != "" {
 			t.Fatalf("response headers = %v", response.Header())
 		}
 	}
@@ -156,20 +158,21 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		t.Fatalf("upstream request = %s %s ? %s body=%q", got.Method, got.URL.EscapedPath(), got.URL.RawQuery, upstream.bodies[1])
 	}
 	for header, value := range map[string]string{
-		pluginsdk.HeaderTenantID:  httpTenantID,
-		pluginsdk.HeaderUserID:    httpUserID,
-		pluginsdk.HeaderLocale:    "en",
-		pluginsdk.HeaderBasePath:  "/plugins/example/",
-		pluginsdk.HeaderSourceURL: "https://git.example.test/app",
-		pluginsdk.HeaderToken:     "s3cret",
-		"Hx-Target":               "#main",
-		"Hx-Request":              "true",
+		"X-Plugin-Tenant-Id":  httpTenantID,
+		"X-Plugin-User-Id":    httpUserID,
+		"X-Plugin-Locale":     "en",
+		"X-Plugin-Base-Path":  "/plugins/example/",
+		"X-Plugin-Source-URL": "https://git.example.test/app",
+		"X-Plugin-Token":      "s3cret",
+		"X-Plugin-Theme":      "dark",
+		"Hx-Target":           "#main",
+		"Hx-Request":          "true",
 	} {
 		if got.Header.Get(header) != value {
 			t.Errorf("upstream %s = %q, want %q", header, got.Header.Get(header), value)
 		}
 	}
-	if got.Header.Get(pluginsdk.HeaderRequestID) == "" || got.Header.Get("Cookie") != "" || got.Header.Get("Authorization") != "" || got.Header.Get("X-Rag-Extra") != "" {
+	if got.Header.Get("X-Plugin-Request-Id") == "" || got.Header.Get("Cookie") != "" || got.Header.Get("Authorization") != "" || got.Header.Get("X-Plugin-Foo") != "" {
 		t.Fatalf("upstream headers = %v", got.Header)
 	}
 }
@@ -392,8 +395,9 @@ func TestPluginProxyResponsePolicy(t *testing.T) {
 
 func TestAdminPluginsPage(t *testing.T) {
 	host := &fakePluginHost{plugins: []PluginInfo{
-		{Name: "example", Version: "0.1.0", DisplayName: "Example", Description: "Descriptor text", HasUI: true},
+		{Name: "example", Version: "0.1.0", DisplayName: "Example plugin", Description: "Reference plugin bundled with the application.", HasUI: true},
 		{Name: "third-party", Version: "2.0.0", DisplayName: "<b>Third</b> party", Description: "Exports rows.", HasUI: false},
+		{Name: "unnamed", Version: "1.0.0", HasUI: false},
 	}}
 	auth, tenancy := ownerFakes()
 	handler := newPluginTestHandler(auth, tenancy, host)
@@ -417,15 +421,20 @@ func TestAdminPluginsPage(t *testing.T) {
 		if open := regexp.MustCompile(`<a [^>]*href="/plugins/example/"[^>]*>`).FindString(body); !strings.Contains(open, `hx-boost="false"`) {
 			t.Errorf("fragment=%v: the Open link is boosted: %s", fragment, open)
 		}
-		if strings.Contains(body, `href="/plugins/third-party/"`) || strings.Contains(body, "Descriptor text") {
-			t.Fatalf("headless link or untranslated description: %s", body)
+		if strings.Contains(body, `href="/plugins/third-party/"`) {
+			t.Fatalf("headless link: %s", body)
+		}
+		// A plugin without a display name is listed by name.
+		if !strings.Contains(body, ">unnamed<") {
+			t.Fatalf("unnamed plugin: %s", body)
 		}
 	}
 
+	// The host translates its own controls, never the plugin text.
 	french := pluginRequest(http.MethodGet, "/admin/plugins", nil, true)
 	french.Header.Set("Accept-Language", "fr")
-	if body := serve(handler, french).Body.String(); !strings.Contains(body, "Plugin d&#39;exemple") {
-		t.Fatalf("French title missing: %s", body)
+	if body := serve(handler, french).Body.String(); !strings.Contains(body, "Example plugin") || !strings.Contains(body, "Reference plugin bundled with the application.") || !strings.Contains(body, "Aucune page") {
+		t.Fatalf("French page: %s", body)
 	}
 	for name, plugins := range map[string]PluginHost{"empty": &fakePluginHost{}, "disabled": nil} {
 		response := serve(newPluginTestHandler(auth, tenancy, plugins), pluginRequest(http.MethodGet, "/admin/plugins", nil, true))
@@ -449,12 +458,12 @@ func TestAdminPluginsPage(t *testing.T) {
 
 func TestPluginProxyDropsTrailers(t *testing.T) {
 	upstream := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Trailer", "Set-Cookie, X-RAG-Tenant-Id")
+		w.Header().Set("Trailer", "Set-Cookie, X-Plugin-Tenant-Id")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "body")
 		w.(http.Flusher).Flush()
 		w.Header().Set("Set-Cookie", "late=1")
-		w.Header().Set("X-RAG-Tenant-Id", "late")
+		w.Header().Set("X-Plugin-Tenant-Id", "late")
 	})
 	auth, tenancy := ownerFakes()
 	host := httptest.NewServer(newPluginTestHandler(auth, tenancy, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}}))
@@ -486,7 +495,7 @@ func TestPluginProxyDropsRequestTrailers(t *testing.T) {
 	request.Host = "demo.localhost"
 	request.AddCookie(session())
 	request.ContentLength = -1
-	request.Trailer = http.Header{"Authorization": {"Bearer trailer"}, "X-Rag-Tenant-Id": {"forged"}}
+	request.Trailer = http.Header{"Authorization": {"Bearer trailer"}, pluginsdk.HeaderTenantID: {"forged"}}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -495,8 +504,8 @@ func TestPluginProxyDropsRequestTrailers(t *testing.T) {
 	if response.StatusCode != http.StatusOK || upstream.count() != 1 {
 		t.Fatalf("status=%d upstream requests=%d", response.StatusCode, upstream.count())
 	}
-	if got := upstream.requests[0]; len(got.Trailer) != 0 || got.Header.Get("Authorization") != "" {
-		t.Fatalf("upstream trailers=%v", got.Trailer)
+	if got := upstream.requests[0]; len(got.Trailer) != 0 || got.Header.Get("Authorization") != "" || got.Header.Get(pluginsdk.HeaderTenantID) != httpTenantID {
+		t.Fatalf("upstream trailers=%v tenant=%q", got.Trailer, got.Header.Get(pluginsdk.HeaderTenantID))
 	}
 }
 

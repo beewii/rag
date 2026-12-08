@@ -133,7 +133,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		if err != nil {
 			return err
 		}
-		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0})
+		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, Env: cfg.PluginEnv, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0})
 		if err := plugins.Start(ctx); err != nil {
 			return err
 		}

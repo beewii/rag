@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -29,9 +30,12 @@ var (
 )
 
 // Options configure a Manager. Logger is required. Settings backs the Host
-// service; SecretsEnabled reports that its secret methods have a key.
+// service; SecretsEnabled reports that its secret methods have a key. Env
+// holds the own variables of each plugin by plugin name, then by variable
+// name.
 type Options struct {
 	Dir             string
+	Env             map[string]map[string]string
 	StartTimeout    time.Duration
 	RestartCooldown time.Duration
 	MemLimit        string
@@ -48,6 +52,9 @@ type Plugin struct {
 	DisplayName string
 	Description string
 	HasUI       bool
+	// Manifest is what the plugin declares, validated on load. Nothing is
+	// mounted from it yet.
+	Manifest pluginsdk.Manifest
 }
 
 // Target is where the UI of a running plugin listens, on 127.0.0.1, and the
@@ -105,6 +112,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	root, candidates, err := scan(m.options.Dir, logger)
 	if errors.Is(err, fs.ErrNotExist) {
 		logger.WarnContext(ctx, "plugins directory not found, no plugin loaded", "dir", m.options.Dir)
+		m.warnUnusedEnv(ctx, nil)
 		return nil
 	}
 	if err != nil {
@@ -113,6 +121,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	if len(candidates) == 0 {
 		logger.WarnContext(ctx, "no plugin found", "dir", m.options.Dir)
 	}
+	m.warnUnusedEnv(ctx, candidates)
 	m.mu.Lock()
 	m.root = root
 	m.mu.Unlock()
@@ -167,6 +176,7 @@ func (m *Manager) Plugins() []Plugin {
 	plugins := make([]Plugin, 0, len(entries))
 	for _, loaded := range entries {
 		plugin, _, _ := loaded.state()
+		plugin.Manifest = plugin.Manifest.Clone()
 		plugins = append(plugins, plugin)
 	}
 	slices.SortFunc(plugins, func(a, b Plugin) int { return strings.Compare(a.Name, b.Name) })
@@ -274,15 +284,27 @@ func (m *Manager) Shutdown() {
 	m.options.Logger.Info("plugins stopped", "count", len(entries))
 }
 
+// warnUnusedEnv logs, by plugin name only, the variables of a plugin that is
+// not among candidates.
+func (m *Manager) warnUnusedEnv(ctx context.Context, candidates []candidate) {
+	for _, name := range slices.Sorted(maps.Keys(m.options.Env)) {
+		if !slices.ContainsFunc(candidates, func(found candidate) bool { return found.name == name }) {
+			m.options.Logger.WarnContext(ctx, "plugin variables ignored, no plugin has their name", "plugin", name)
+		}
+	}
+}
+
 // launch starts one plugin and runs Describe and Initialize under the start
 // timeout. ctx bounds only these calls: the child outlives it.
 func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 	cmd := exec.Command(found.path)
-	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit)
+	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit, m.options.Env[found.name])
 	bindToHost(cmd)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  pluginsdk.Handshake(),
-		Plugins:          pluginsdk.Plugins(),
+		HandshakeConfig: pluginsdk.Handshake(),
+		// The protocol versions the host accepts. go-plugin refuses a plugin
+		// built for any other version before the host dispenses it.
+		VersionedPlugins: map[int]goplugin.PluginSet{pluginsdk.ProtocolVersion: pluginsdk.Plugins()},
 		Cmd:              cmd,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		AutoMTLS:         true,
@@ -324,6 +346,13 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 	if descriptor.GetName() != name {
 		return nil, fmt.Errorf("the plugin describes itself as %q, not as its file name", descriptor.GetName())
 	}
+	// The declaration is checked before the Host service starts for it.
+	if err := validateManifest(descriptor); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	if err := refuseUnserved(descriptor); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
 	brokerID := plugin.Broker.NextId()
 	go plugin.Broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
 		server := grpc.NewServer(options...)
@@ -338,6 +367,9 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 	if response.GetUiPort() > 65535 {
 		return nil, fmt.Errorf("initialize: UI port %d is not a TCP port", response.GetUiPort())
 	}
+	if err := validateRoutesPort(descriptor, response.GetUiPort()); err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
 	return &entry{
 		plugin: Plugin{
 			Name:        descriptor.GetName(),
@@ -345,6 +377,7 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 			DisplayName: descriptor.GetDisplayName(),
 			Description: descriptor.GetDescription(),
 			HasUI:       response.GetUiPort() != 0,
+			Manifest:    pluginsdk.ManifestFromProto(descriptor),
 		},
 		client: client,
 		target: Target{Port: response.GetUiPort(), Token: token},

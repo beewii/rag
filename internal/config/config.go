@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/netip"
 	"net/url"
@@ -26,6 +27,36 @@ import (
 const Prefix = "RAG_"
 
 var pluginsMemLimitPattern = regexp.MustCompile(`^[1-9][0-9]*(B|KiB|MiB|GiB|TiB)?$`)
+
+// PluginEnvPrefix starts a variable the host passes to one plugin. The
+// plural RAG_PLUGINS_ settings do not match it.
+const PluginEnvPrefix = Prefix + "PLUGIN_"
+
+var (
+	// pluginEnvName is a plugin name in upper case with '-' as '_': single
+	// underscores only, so the first "__" of a key ends it.
+	pluginEnvName = regexp.MustCompile(`^[A-Z](?:_?[A-Z0-9])*$`)
+	// pluginEnvVariable is the name the plugin receives.
+	pluginEnvVariable = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+)
+
+// maxPluginNameLength is the longest plugin name the plugin host accepts.
+const maxPluginNameLength = 63
+
+// PluginVariables holds the own variables of each plugin by plugin name, then
+// by variable name. It prints its keys only, so a formatted Config never
+// shows a plugin credential.
+type PluginVariables map[string]map[string]string
+
+func (v PluginVariables) String() string {
+	plugins := make([]string, 0, len(v))
+	for _, name := range slices.Sorted(maps.Keys(v)) {
+		plugins = append(plugins, name+":"+strings.Join(slices.Sorted(maps.Keys(v[name])), ","))
+	}
+	return "PluginVariables[" + strings.Join(plugins, " ") + "]"
+}
+
+func (v PluginVariables) GoString() string { return v.String() }
 
 type Environment string
 
@@ -84,6 +115,14 @@ type Config struct {
 	PluginsRestartCooldown time.Duration `env:"PLUGINS_RESTART_COOLDOWN" envDefault:"30s"`
 	PluginsMemLimit        string        `env:"PLUGINS_MEM_LIMIT" envDefault:""`
 	PluginsSecretKey       string        `env:"PLUGINS_SECRET_KEY" envDefault:""`
+	// PluginEnv holds every RAG_PLUGIN_<NAME>__<VAR> variable by plugin
+	// name, then by VAR, with its value verbatim: RAG_PLUGIN_MY_PLUGIN__TOKEN
+	// is PluginEnv["my-plugin"]["TOKEN"]. The plugin host passes them to that
+	// plugin only.
+	PluginEnv PluginVariables `env:"-"`
+	// pluginEnvErrors are the malformed RAG_PLUGIN_ keys Load found; the
+	// values are dropped.
+	pluginEnvErrors []error
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -324,6 +363,7 @@ func Load() (Config, error) {
 	if value, set := os.LookupEnv(Prefix + "INDEXING_CONCURRENCY"); !set || strings.TrimSpace(value) == "" {
 		cfg.IndexingConcurrency = min(2, cfg.ExtractionConcurrency)
 	}
+	cfg.PluginEnv, cfg.pluginEnvErrors = pluginEnv(os.Environ())
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -426,6 +466,14 @@ func (c Config) Validate() error {
 	if c.PluginsSecretKey != "" {
 		if key, err := base64.StdEncoding.DecodeString(c.PluginsSecretKey); err != nil || len(key) != 32 {
 			errs = append(errs, errors.New("plugins secret key must be standard base64 of exactly 32 bytes"))
+		}
+	}
+	errs = append(errs, c.pluginEnvErrors...)
+	for _, name := range slices.Sorted(maps.Keys(c.PluginEnv)) {
+		for _, variable := range slices.Sorted(maps.Keys(c.PluginEnv[name])) {
+			if err := checkPluginVariable(name, variable, c.PluginEnv[name][variable]); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	if c.PluginsMemLimit != "" && !validMemLimit(c.PluginsMemLimit) {
@@ -819,6 +867,46 @@ func validPort(port string) bool {
 	}
 	number, err := strconv.Atoi(port)
 	return err == nil && number >= 1 && number <= 65535
+}
+
+// pluginEnv groups the RAG_PLUGIN_<NAME>__<VAR> variables of environ by
+// plugin name. A malformed key becomes an error naming it, never its value.
+func pluginEnv(environ []string) (PluginVariables, []error) {
+	variables := PluginVariables{}
+	var errs []error
+	for _, entry := range environ {
+		key, value, _ := strings.Cut(entry, "=")
+		suffix, ok := strings.CutPrefix(key, PluginEnvPrefix)
+		if !ok {
+			continue
+		}
+		name, variable, ok := strings.Cut(suffix, "__")
+		if !ok || len(name) > maxPluginNameLength || !pluginEnvName.MatchString(name) {
+			errs = append(errs, fmt.Errorf("plugin variable %q must be %s<NAME>__<VAR>, where NAME is a plugin name in upper case with '-' as '_'", key, PluginEnvPrefix))
+			continue
+		}
+		plugin := strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+		if variables[plugin] == nil {
+			variables[plugin] = map[string]string{}
+		}
+		variables[plugin][variable] = value
+	}
+	return variables, errs
+}
+
+// checkPluginVariable refuses a variable a plugin could not receive as is.
+// The error names the key, never the value.
+func checkPluginVariable(plugin, variable, value string) error {
+	key := PluginEnvPrefix + strings.ToUpper(strings.ReplaceAll(plugin, "-", "_")) + "__" + variable
+	switch {
+	case !pluginEnvVariable.MatchString(variable):
+		return fmt.Errorf("plugin variable %q must name the variable after \"__\" in upper case, digits and underscores, starting with a letter", key)
+	case variable == "GOMEMLIMIT" || strings.HasPrefix(variable, "PLUGIN_"):
+		return fmt.Errorf("plugin variable %s sets %s, which the host sets itself", key, variable)
+	case strings.ContainsRune(value, 0):
+		return fmt.Errorf("plugin variable %s must not contain NUL", key)
+	}
+	return nil
 }
 
 // validMemLimit accepts a GOMEMLIMIT size that the Go runtime of a plugin can

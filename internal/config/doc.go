@@ -90,6 +90,13 @@
 // whitespace. PluginsStartTimeout (one second through two minutes) bounds a
 // plugin handshake; PluginsRestartCooldown (one second through one hour)
 // spaces restarts; PluginsMemLimit is empty or a GOMEMLIMIT size.
+// PluginEnv holds every RAG_PLUGIN_<NAME>__<VAR> variable, read from the
+// process environment by Load, by plugin name (NAME in lower case with '_' as
+// '-') and then by VAR, with its value verbatim; the plugin host passes them
+// to that plugin only. A key without "__", a NAME that is not a plugin name,
+// a VAR that is not upper case, digits and underscores starting with a
+// letter, a VAR the host sets (GOMEMLIMIT, PLUGIN_*) or a NUL in a value is
+// refused, and the error names the key only.
 // PluginsSecretKey is empty, which refuses plugin secrets, or standard base64
 // of exactly 32 bytes; PluginsSecretKeyBytes decodes it.
 package config

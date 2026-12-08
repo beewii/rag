@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -94,5 +95,49 @@ func TestUITargetOfAnUnknownPlugin(t *testing.T) {
 	manager := newTestManager(t, t.TempDir(), &logs)
 	if _, err := manager.UITarget(t.Context(), "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestStartLogsAPluginVariableNoPluginClaims(t *testing.T) {
+	dir := t.TempDir()
+	var logs bytes.Buffer
+	manager := newTestManager(t, dir, &logs)
+	manager.options.Env = map[string]map[string]string{"missing": {"TOKEN": "sentinel-credential"}}
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Shutdown()
+	if !strings.Contains(logs.String(), `msg="plugin variables ignored, no plugin has their name" plugin=missing`) || strings.Contains(logs.String(), "sentinel-credential") {
+		t.Fatalf("logs = %s", logs.String())
+	}
+}
+
+func TestInspectChecksThePluginName(t *testing.T) {
+	dir := t.TempDir()
+	long := "a" + strings.Repeat("b", maxNameLength-1)
+	for _, name := range []string{"a", "my-plugin", "a1-b2-c3", long} {
+		writeExecutable(t, filepath.Join(dir, name), 0o755)
+		if _, err := inspect(dir, name); err != nil {
+			t.Errorf("inspect(%q) = %v", name, err)
+		}
+	}
+	for _, name := range []string{long + "c", "a--b", "a-", "-a", "1a", "A", "a_b", "a.b"} {
+		writeExecutable(t, filepath.Join(dir, name), 0o755)
+		if _, err := inspect(dir, name); err == nil || !strings.Contains(err.Error(), "not a plugin name") {
+			t.Errorf("inspect(%q) = %v, want a name refusal", name, err)
+		}
+	}
+}
+
+func TestStartLogsPluginVariablesWithoutADirectory(t *testing.T) {
+	var logs bytes.Buffer
+	manager := newTestManager(t, filepath.Join(t.TempDir(), "missing"), &logs)
+	manager.options.Env = map[string]map[string]string{"example": {"TOKEN": "sentinel-credential"}}
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Shutdown()
+	if !strings.Contains(logs.String(), `msg="plugin variables ignored, no plugin has their name" plugin=example`) || strings.Contains(logs.String(), "sentinel-credential") {
+		t.Fatalf("logs = %s", logs.String())
 	}
 }

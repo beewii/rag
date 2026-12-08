@@ -24,8 +24,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Plugin_Describe_FullMethodName   = "/pluginsdk.v1.Plugin/Describe"
-	Plugin_Initialize_FullMethodName = "/pluginsdk.v1.Plugin/Initialize"
+	Plugin_Describe_FullMethodName      = "/pluginsdk.v1.Plugin/Describe"
+	Plugin_Initialize_FullMethodName    = "/pluginsdk.v1.Plugin/Initialize"
+	Plugin_OnEnable_FullMethodName      = "/pluginsdk.v1.Plugin/OnEnable"
+	Plugin_OnDisable_FullMethodName     = "/pluginsdk.v1.Plugin/OnDisable"
+	Plugin_OnTenantPurge_FullMethodName = "/pluginsdk.v1.Plugin/OnTenantPurge"
+	Plugin_OnUninstall_FullMethodName   = "/pluginsdk.v1.Plugin/OnUninstall"
+	Plugin_HandleEvent_FullMethodName   = "/pluginsdk.v1.Plugin/HandleEvent"
+	Plugin_RenderSlot_FullMethodName    = "/pluginsdk.v1.Plugin/RenderSlot"
 )
 
 // PluginClient is the client API for Plugin service.
@@ -34,12 +40,41 @@ const (
 //
 // Plugin is served by the plugin process and called by the host.
 type PluginClient interface {
-	// Describe returns the identity of the plugin. Its name must equal the
-	// executable file name.
+	// Describe returns the identity and the manifest of the plugin: everything
+	// it declares it does. Its name must equal the executable file name. The
+	// host refuses a plugin whose manifest is inconsistent.
 	Describe(ctx context.Context, in *DescribeRequest, opts ...grpc.CallOption) (*Descriptor, error)
 	// Initialize hands the plugin the broker ID of the Host service and the UI
 	// token, once per plugin start.
 	Initialize(ctx context.Context, in *InitializeRequest, opts ...grpc.CallOption) (*InitializeResponse, error)
+	// The lifecycle hooks let a plugin prepare and clean up its data. Each is
+	// optional: a plugin that does not implement one answers it with success.
+	// The host calls each under a deadline and may call one again for the same
+	// change, so a hook must be idempotent.
+	//
+	// OnEnable runs when a tenant enables a tenant plugin, before the
+	// activation commits: an error cancels the activation.
+	OnEnable(ctx context.Context, in *OnEnableRequest, opts ...grpc.CallOption) (*HookResponse, error)
+	// OnDisable runs when a tenant plugin is turned off for a tenant, by its
+	// owner or by a platform withdrawal. The change holds even if it fails.
+	OnDisable(ctx context.Context, in *OnDisableRequest, opts ...grpc.CallOption) (*HookResponse, error)
+	// OnTenantPurge runs before the host purges a tenant, for each tenant
+	// plugin the tenant enabled once and for every platform plugin. The purge
+	// goes on even if it fails; the plugin owns the retention of its own data.
+	OnTenantPurge(ctx context.Context, in *OnTenantPurgeRequest, opts ...grpc.CallOption) (*HookResponse, error)
+	// OnUninstall runs once when the operator uninstalls the plugin, before its
+	// binary is removed.
+	OnUninstall(ctx context.Context, in *OnUninstallRequest, opts ...grpc.CallOption) (*HookResponse, error)
+	// HandleEvent delivers one application event of a type the plugin
+	// subscribes to, at least once and in order: the host delivers the next
+	// event once this one succeeded, or failed for good. Optional like the
+	// hooks, and idempotent on the event id.
+	HandleEvent(ctx context.Context, in *HandleEventRequest, opts ...grpc.CallOption) (*HookResponse, error)
+	// RenderSlot answers the HTML of a slot the plugin declares, which the
+	// host inserts into one of its pages under a short deadline. A failure or
+	// a timeout leaves the slot empty. The HTML follows the host Content
+	// Security Policy: no inline script or style.
+	RenderSlot(ctx context.Context, in *RenderSlotRequest, opts ...grpc.CallOption) (*RenderSlotResponse, error)
 }
 
 type pluginClient struct {
@@ -70,18 +105,107 @@ func (c *pluginClient) Initialize(ctx context.Context, in *InitializeRequest, op
 	return out, nil
 }
 
+func (c *pluginClient) OnEnable(ctx context.Context, in *OnEnableRequest, opts ...grpc.CallOption) (*HookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HookResponse)
+	err := c.cc.Invoke(ctx, Plugin_OnEnable_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginClient) OnDisable(ctx context.Context, in *OnDisableRequest, opts ...grpc.CallOption) (*HookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HookResponse)
+	err := c.cc.Invoke(ctx, Plugin_OnDisable_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginClient) OnTenantPurge(ctx context.Context, in *OnTenantPurgeRequest, opts ...grpc.CallOption) (*HookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HookResponse)
+	err := c.cc.Invoke(ctx, Plugin_OnTenantPurge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginClient) OnUninstall(ctx context.Context, in *OnUninstallRequest, opts ...grpc.CallOption) (*HookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HookResponse)
+	err := c.cc.Invoke(ctx, Plugin_OnUninstall_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginClient) HandleEvent(ctx context.Context, in *HandleEventRequest, opts ...grpc.CallOption) (*HookResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HookResponse)
+	err := c.cc.Invoke(ctx, Plugin_HandleEvent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginClient) RenderSlot(ctx context.Context, in *RenderSlotRequest, opts ...grpc.CallOption) (*RenderSlotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenderSlotResponse)
+	err := c.cc.Invoke(ctx, Plugin_RenderSlot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PluginServer is the server API for Plugin service.
 // All implementations must embed UnimplementedPluginServer
 // for forward compatibility.
 //
 // Plugin is served by the plugin process and called by the host.
 type PluginServer interface {
-	// Describe returns the identity of the plugin. Its name must equal the
-	// executable file name.
+	// Describe returns the identity and the manifest of the plugin: everything
+	// it declares it does. Its name must equal the executable file name. The
+	// host refuses a plugin whose manifest is inconsistent.
 	Describe(context.Context, *DescribeRequest) (*Descriptor, error)
 	// Initialize hands the plugin the broker ID of the Host service and the UI
 	// token, once per plugin start.
 	Initialize(context.Context, *InitializeRequest) (*InitializeResponse, error)
+	// The lifecycle hooks let a plugin prepare and clean up its data. Each is
+	// optional: a plugin that does not implement one answers it with success.
+	// The host calls each under a deadline and may call one again for the same
+	// change, so a hook must be idempotent.
+	//
+	// OnEnable runs when a tenant enables a tenant plugin, before the
+	// activation commits: an error cancels the activation.
+	OnEnable(context.Context, *OnEnableRequest) (*HookResponse, error)
+	// OnDisable runs when a tenant plugin is turned off for a tenant, by its
+	// owner or by a platform withdrawal. The change holds even if it fails.
+	OnDisable(context.Context, *OnDisableRequest) (*HookResponse, error)
+	// OnTenantPurge runs before the host purges a tenant, for each tenant
+	// plugin the tenant enabled once and for every platform plugin. The purge
+	// goes on even if it fails; the plugin owns the retention of its own data.
+	OnTenantPurge(context.Context, *OnTenantPurgeRequest) (*HookResponse, error)
+	// OnUninstall runs once when the operator uninstalls the plugin, before its
+	// binary is removed.
+	OnUninstall(context.Context, *OnUninstallRequest) (*HookResponse, error)
+	// HandleEvent delivers one application event of a type the plugin
+	// subscribes to, at least once and in order: the host delivers the next
+	// event once this one succeeded, or failed for good. Optional like the
+	// hooks, and idempotent on the event id.
+	HandleEvent(context.Context, *HandleEventRequest) (*HookResponse, error)
+	// RenderSlot answers the HTML of a slot the plugin declares, which the
+	// host inserts into one of its pages under a short deadline. A failure or
+	// a timeout leaves the slot empty. The HTML follows the host Content
+	// Security Policy: no inline script or style.
+	RenderSlot(context.Context, *RenderSlotRequest) (*RenderSlotResponse, error)
 	mustEmbedUnimplementedPluginServer()
 }
 
@@ -97,6 +221,24 @@ func (UnimplementedPluginServer) Describe(context.Context, *DescribeRequest) (*D
 }
 func (UnimplementedPluginServer) Initialize(context.Context, *InitializeRequest) (*InitializeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Initialize not implemented")
+}
+func (UnimplementedPluginServer) OnEnable(context.Context, *OnEnableRequest) (*HookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OnEnable not implemented")
+}
+func (UnimplementedPluginServer) OnDisable(context.Context, *OnDisableRequest) (*HookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OnDisable not implemented")
+}
+func (UnimplementedPluginServer) OnTenantPurge(context.Context, *OnTenantPurgeRequest) (*HookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OnTenantPurge not implemented")
+}
+func (UnimplementedPluginServer) OnUninstall(context.Context, *OnUninstallRequest) (*HookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OnUninstall not implemented")
+}
+func (UnimplementedPluginServer) HandleEvent(context.Context, *HandleEventRequest) (*HookResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method HandleEvent not implemented")
+}
+func (UnimplementedPluginServer) RenderSlot(context.Context, *RenderSlotRequest) (*RenderSlotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RenderSlot not implemented")
 }
 func (UnimplementedPluginServer) mustEmbedUnimplementedPluginServer() {}
 func (UnimplementedPluginServer) testEmbeddedByValue()                {}
@@ -155,6 +297,114 @@ func _Plugin_Initialize_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Plugin_OnEnable_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OnEnableRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).OnEnable(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_OnEnable_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).OnEnable(ctx, req.(*OnEnableRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Plugin_OnDisable_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OnDisableRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).OnDisable(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_OnDisable_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).OnDisable(ctx, req.(*OnDisableRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Plugin_OnTenantPurge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OnTenantPurgeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).OnTenantPurge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_OnTenantPurge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).OnTenantPurge(ctx, req.(*OnTenantPurgeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Plugin_OnUninstall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OnUninstallRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).OnUninstall(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_OnUninstall_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).OnUninstall(ctx, req.(*OnUninstallRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Plugin_HandleEvent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HandleEventRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).HandleEvent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_HandleEvent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).HandleEvent(ctx, req.(*HandleEventRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Plugin_RenderSlot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenderSlotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).RenderSlot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_RenderSlot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).RenderSlot(ctx, req.(*RenderSlotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Plugin_ServiceDesc is the grpc.ServiceDesc for Plugin service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -170,17 +420,51 @@ var Plugin_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "Initialize",
 			Handler:    _Plugin_Initialize_Handler,
 		},
+		{
+			MethodName: "OnEnable",
+			Handler:    _Plugin_OnEnable_Handler,
+		},
+		{
+			MethodName: "OnDisable",
+			Handler:    _Plugin_OnDisable_Handler,
+		},
+		{
+			MethodName: "OnTenantPurge",
+			Handler:    _Plugin_OnTenantPurge_Handler,
+		},
+		{
+			MethodName: "OnUninstall",
+			Handler:    _Plugin_OnUninstall_Handler,
+		},
+		{
+			MethodName: "HandleEvent",
+			Handler:    _Plugin_HandleEvent_Handler,
+		},
+		{
+			MethodName: "RenderSlot",
+			Handler:    _Plugin_RenderSlot_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "pluginv1/plugin.proto",
 }
 
 const (
-	Host_GetConfig_FullMethodName    = "/pluginsdk.v1.Host/GetConfig"
-	Host_SaveConfig_FullMethodName   = "/pluginsdk.v1.Host/SaveConfig"
-	Host_GetSecret_FullMethodName    = "/pluginsdk.v1.Host/GetSecret"
-	Host_SetSecret_FullMethodName    = "/pluginsdk.v1.Host/SetSecret"
-	Host_DeleteSecret_FullMethodName = "/pluginsdk.v1.Host/DeleteSecret"
+	Host_GetConfig_FullMethodName              = "/pluginsdk.v1.Host/GetConfig"
+	Host_SaveConfig_FullMethodName             = "/pluginsdk.v1.Host/SaveConfig"
+	Host_GetSecret_FullMethodName              = "/pluginsdk.v1.Host/GetSecret"
+	Host_SetSecret_FullMethodName              = "/pluginsdk.v1.Host/SetSecret"
+	Host_DeleteSecret_FullMethodName           = "/pluginsdk.v1.Host/DeleteSecret"
+	Host_GetInstanceConfig_FullMethodName      = "/pluginsdk.v1.Host/GetInstanceConfig"
+	Host_SaveInstanceConfig_FullMethodName     = "/pluginsdk.v1.Host/SaveInstanceConfig"
+	Host_GetInstanceSecret_FullMethodName      = "/pluginsdk.v1.Host/GetInstanceSecret"
+	Host_SetInstanceSecret_FullMethodName      = "/pluginsdk.v1.Host/SetInstanceSecret"
+	Host_DeleteInstanceSecret_FullMethodName   = "/pluginsdk.v1.Host/DeleteInstanceSecret"
+	Host_CreateTenant_FullMethodName           = "/pluginsdk.v1.Host/CreateTenant"
+	Host_SetTenantStatus_FullMethodName        = "/pluginsdk.v1.Host/SetTenantStatus"
+	Host_ScheduleTenantDeletion_FullMethodName = "/pluginsdk.v1.Host/ScheduleTenantDeletion"
+	Host_CancelTenantDeletion_FullMethodName   = "/pluginsdk.v1.Host/CancelTenantDeletion"
+	Host_SetTenantLimits_FullMethodName        = "/pluginsdk.v1.Host/SetTenantLimits"
 )
 
 // HostClient is the client API for Host service.
@@ -189,13 +473,39 @@ const (
 //
 // Host is served by the host on the broker connection of one plugin. The
 // plugin identity is bound to that connection and never sent by the plugin.
-// Config JSON and secret values are limited to 64 KiB.
+// Config JSON and secret values are limited to 64 KiB. The tenant methods
+// keep settings per tenant; the instance methods keep the settings the
+// plugin shares across tenants.
 type HostClient interface {
 	GetConfig(ctx context.Context, in *GetConfigRequest, opts ...grpc.CallOption) (*GetConfigResponse, error)
 	SaveConfig(ctx context.Context, in *SaveConfigRequest, opts ...grpc.CallOption) (*SaveConfigResponse, error)
 	GetSecret(ctx context.Context, in *GetSecretRequest, opts ...grpc.CallOption) (*GetSecretResponse, error)
 	SetSecret(ctx context.Context, in *SetSecretRequest, opts ...grpc.CallOption) (*SetSecretResponse, error)
 	DeleteSecret(ctx context.Context, in *DeleteSecretRequest, opts ...grpc.CallOption) (*DeleteSecretResponse, error)
+	GetInstanceConfig(ctx context.Context, in *GetInstanceConfigRequest, opts ...grpc.CallOption) (*GetConfigResponse, error)
+	SaveInstanceConfig(ctx context.Context, in *SaveInstanceConfigRequest, opts ...grpc.CallOption) (*SaveConfigResponse, error)
+	GetInstanceSecret(ctx context.Context, in *GetInstanceSecretRequest, opts ...grpc.CallOption) (*GetSecretResponse, error)
+	SetInstanceSecret(ctx context.Context, in *SetInstanceSecretRequest, opts ...grpc.CallOption) (*SetSecretResponse, error)
+	DeleteInstanceSecret(ctx context.Context, in *DeleteInstanceSecretRequest, opts ...grpc.CallOption) (*DeleteSecretResponse, error)
+	// The tenancy commands serve a PLATFORM plugin that declares each one in
+	// Descriptor.commands, while the deployment owns tenants locally. The host
+	// records each change under the actor urn:rag:actor:plugin:<name>.
+	//
+	// CreateTenant opens a tenant with an owner account, which receives the
+	// access email, and an optional domain.
+	CreateTenant(ctx context.Context, in *CreateTenantRequest, opts ...grpc.CallOption) (*CreateTenantResponse, error)
+	// SetTenantStatus suspends or reactivates a tenant.
+	SetTenantStatus(ctx context.Context, in *SetTenantStatusRequest, opts ...grpc.CallOption) (*SetTenantStatusResponse, error)
+	// ScheduleTenantDeletion closes a tenant: it is suspended at once and
+	// purged once its retention ends and its export is confirmed.
+	ScheduleTenantDeletion(ctx context.Context, in *ScheduleTenantDeletionRequest, opts ...grpc.CallOption) (*ScheduleTenantDeletionResponse, error)
+	// CancelTenantDeletion takes back a deletion until the purge: the tenant
+	// stays suspended.
+	CancelTenantDeletion(ctx context.Context, in *CancelTenantDeletionRequest, opts ...grpc.CallOption) (*CancelTenantDeletionResponse, error)
+	// SetTenantLimits sets how many active members a tenant may have. The
+	// host enforces it on every account it creates or reactivates, without
+	// calling the plugin.
+	SetTenantLimits(ctx context.Context, in *SetTenantLimitsRequest, opts ...grpc.CallOption) (*SetTenantLimitsResponse, error)
 }
 
 type hostClient struct {
@@ -256,19 +566,145 @@ func (c *hostClient) DeleteSecret(ctx context.Context, in *DeleteSecretRequest, 
 	return out, nil
 }
 
+func (c *hostClient) GetInstanceConfig(ctx context.Context, in *GetInstanceConfigRequest, opts ...grpc.CallOption) (*GetConfigResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetConfigResponse)
+	err := c.cc.Invoke(ctx, Host_GetInstanceConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) SaveInstanceConfig(ctx context.Context, in *SaveInstanceConfigRequest, opts ...grpc.CallOption) (*SaveConfigResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SaveConfigResponse)
+	err := c.cc.Invoke(ctx, Host_SaveInstanceConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) GetInstanceSecret(ctx context.Context, in *GetInstanceSecretRequest, opts ...grpc.CallOption) (*GetSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSecretResponse)
+	err := c.cc.Invoke(ctx, Host_GetInstanceSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) SetInstanceSecret(ctx context.Context, in *SetInstanceSecretRequest, opts ...grpc.CallOption) (*SetSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetSecretResponse)
+	err := c.cc.Invoke(ctx, Host_SetInstanceSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) DeleteInstanceSecret(ctx context.Context, in *DeleteInstanceSecretRequest, opts ...grpc.CallOption) (*DeleteSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSecretResponse)
+	err := c.cc.Invoke(ctx, Host_DeleteInstanceSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) CreateTenant(ctx context.Context, in *CreateTenantRequest, opts ...grpc.CallOption) (*CreateTenantResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateTenantResponse)
+	err := c.cc.Invoke(ctx, Host_CreateTenant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) SetTenantStatus(ctx context.Context, in *SetTenantStatusRequest, opts ...grpc.CallOption) (*SetTenantStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetTenantStatusResponse)
+	err := c.cc.Invoke(ctx, Host_SetTenantStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) ScheduleTenantDeletion(ctx context.Context, in *ScheduleTenantDeletionRequest, opts ...grpc.CallOption) (*ScheduleTenantDeletionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ScheduleTenantDeletionResponse)
+	err := c.cc.Invoke(ctx, Host_ScheduleTenantDeletion_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) CancelTenantDeletion(ctx context.Context, in *CancelTenantDeletionRequest, opts ...grpc.CallOption) (*CancelTenantDeletionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelTenantDeletionResponse)
+	err := c.cc.Invoke(ctx, Host_CancelTenantDeletion_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostClient) SetTenantLimits(ctx context.Context, in *SetTenantLimitsRequest, opts ...grpc.CallOption) (*SetTenantLimitsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetTenantLimitsResponse)
+	err := c.cc.Invoke(ctx, Host_SetTenantLimits_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServer is the server API for Host service.
 // All implementations must embed UnimplementedHostServer
 // for forward compatibility.
 //
 // Host is served by the host on the broker connection of one plugin. The
 // plugin identity is bound to that connection and never sent by the plugin.
-// Config JSON and secret values are limited to 64 KiB.
+// Config JSON and secret values are limited to 64 KiB. The tenant methods
+// keep settings per tenant; the instance methods keep the settings the
+// plugin shares across tenants.
 type HostServer interface {
 	GetConfig(context.Context, *GetConfigRequest) (*GetConfigResponse, error)
 	SaveConfig(context.Context, *SaveConfigRequest) (*SaveConfigResponse, error)
 	GetSecret(context.Context, *GetSecretRequest) (*GetSecretResponse, error)
 	SetSecret(context.Context, *SetSecretRequest) (*SetSecretResponse, error)
 	DeleteSecret(context.Context, *DeleteSecretRequest) (*DeleteSecretResponse, error)
+	GetInstanceConfig(context.Context, *GetInstanceConfigRequest) (*GetConfigResponse, error)
+	SaveInstanceConfig(context.Context, *SaveInstanceConfigRequest) (*SaveConfigResponse, error)
+	GetInstanceSecret(context.Context, *GetInstanceSecretRequest) (*GetSecretResponse, error)
+	SetInstanceSecret(context.Context, *SetInstanceSecretRequest) (*SetSecretResponse, error)
+	DeleteInstanceSecret(context.Context, *DeleteInstanceSecretRequest) (*DeleteSecretResponse, error)
+	// The tenancy commands serve a PLATFORM plugin that declares each one in
+	// Descriptor.commands, while the deployment owns tenants locally. The host
+	// records each change under the actor urn:rag:actor:plugin:<name>.
+	//
+	// CreateTenant opens a tenant with an owner account, which receives the
+	// access email, and an optional domain.
+	CreateTenant(context.Context, *CreateTenantRequest) (*CreateTenantResponse, error)
+	// SetTenantStatus suspends or reactivates a tenant.
+	SetTenantStatus(context.Context, *SetTenantStatusRequest) (*SetTenantStatusResponse, error)
+	// ScheduleTenantDeletion closes a tenant: it is suspended at once and
+	// purged once its retention ends and its export is confirmed.
+	ScheduleTenantDeletion(context.Context, *ScheduleTenantDeletionRequest) (*ScheduleTenantDeletionResponse, error)
+	// CancelTenantDeletion takes back a deletion until the purge: the tenant
+	// stays suspended.
+	CancelTenantDeletion(context.Context, *CancelTenantDeletionRequest) (*CancelTenantDeletionResponse, error)
+	// SetTenantLimits sets how many active members a tenant may have. The
+	// host enforces it on every account it creates or reactivates, without
+	// calling the plugin.
+	SetTenantLimits(context.Context, *SetTenantLimitsRequest) (*SetTenantLimitsResponse, error)
 	mustEmbedUnimplementedHostServer()
 }
 
@@ -293,6 +729,36 @@ func (UnimplementedHostServer) SetSecret(context.Context, *SetSecretRequest) (*S
 }
 func (UnimplementedHostServer) DeleteSecret(context.Context, *DeleteSecretRequest) (*DeleteSecretResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteSecret not implemented")
+}
+func (UnimplementedHostServer) GetInstanceConfig(context.Context, *GetInstanceConfigRequest) (*GetConfigResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetInstanceConfig not implemented")
+}
+func (UnimplementedHostServer) SaveInstanceConfig(context.Context, *SaveInstanceConfigRequest) (*SaveConfigResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SaveInstanceConfig not implemented")
+}
+func (UnimplementedHostServer) GetInstanceSecret(context.Context, *GetInstanceSecretRequest) (*GetSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetInstanceSecret not implemented")
+}
+func (UnimplementedHostServer) SetInstanceSecret(context.Context, *SetInstanceSecretRequest) (*SetSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetInstanceSecret not implemented")
+}
+func (UnimplementedHostServer) DeleteInstanceSecret(context.Context, *DeleteInstanceSecretRequest) (*DeleteSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteInstanceSecret not implemented")
+}
+func (UnimplementedHostServer) CreateTenant(context.Context, *CreateTenantRequest) (*CreateTenantResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateTenant not implemented")
+}
+func (UnimplementedHostServer) SetTenantStatus(context.Context, *SetTenantStatusRequest) (*SetTenantStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetTenantStatus not implemented")
+}
+func (UnimplementedHostServer) ScheduleTenantDeletion(context.Context, *ScheduleTenantDeletionRequest) (*ScheduleTenantDeletionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ScheduleTenantDeletion not implemented")
+}
+func (UnimplementedHostServer) CancelTenantDeletion(context.Context, *CancelTenantDeletionRequest) (*CancelTenantDeletionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelTenantDeletion not implemented")
+}
+func (UnimplementedHostServer) SetTenantLimits(context.Context, *SetTenantLimitsRequest) (*SetTenantLimitsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetTenantLimits not implemented")
 }
 func (UnimplementedHostServer) mustEmbedUnimplementedHostServer() {}
 func (UnimplementedHostServer) testEmbeddedByValue()              {}
@@ -405,6 +871,186 @@ func _Host_DeleteSecret_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Host_GetInstanceConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetInstanceConfigRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).GetInstanceConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_GetInstanceConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).GetInstanceConfig(ctx, req.(*GetInstanceConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_SaveInstanceConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SaveInstanceConfigRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).SaveInstanceConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_SaveInstanceConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).SaveInstanceConfig(ctx, req.(*SaveInstanceConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_GetInstanceSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetInstanceSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).GetInstanceSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_GetInstanceSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).GetInstanceSecret(ctx, req.(*GetInstanceSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_SetInstanceSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetInstanceSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).SetInstanceSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_SetInstanceSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).SetInstanceSecret(ctx, req.(*SetInstanceSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_DeleteInstanceSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteInstanceSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).DeleteInstanceSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_DeleteInstanceSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).DeleteInstanceSecret(ctx, req.(*DeleteInstanceSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_CreateTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateTenantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).CreateTenant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_CreateTenant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).CreateTenant(ctx, req.(*CreateTenantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_SetTenantStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetTenantStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).SetTenantStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_SetTenantStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).SetTenantStatus(ctx, req.(*SetTenantStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_ScheduleTenantDeletion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ScheduleTenantDeletionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).ScheduleTenantDeletion(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_ScheduleTenantDeletion_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).ScheduleTenantDeletion(ctx, req.(*ScheduleTenantDeletionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_CancelTenantDeletion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelTenantDeletionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).CancelTenantDeletion(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_CancelTenantDeletion_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).CancelTenantDeletion(ctx, req.(*CancelTenantDeletionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Host_SetTenantLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetTenantLimitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServer).SetTenantLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Host_SetTenantLimits_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServer).SetTenantLimits(ctx, req.(*SetTenantLimitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Host_ServiceDesc is the grpc.ServiceDesc for Host service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -431,6 +1077,46 @@ var Host_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteSecret",
 			Handler:    _Host_DeleteSecret_Handler,
+		},
+		{
+			MethodName: "GetInstanceConfig",
+			Handler:    _Host_GetInstanceConfig_Handler,
+		},
+		{
+			MethodName: "SaveInstanceConfig",
+			Handler:    _Host_SaveInstanceConfig_Handler,
+		},
+		{
+			MethodName: "GetInstanceSecret",
+			Handler:    _Host_GetInstanceSecret_Handler,
+		},
+		{
+			MethodName: "SetInstanceSecret",
+			Handler:    _Host_SetInstanceSecret_Handler,
+		},
+		{
+			MethodName: "DeleteInstanceSecret",
+			Handler:    _Host_DeleteInstanceSecret_Handler,
+		},
+		{
+			MethodName: "CreateTenant",
+			Handler:    _Host_CreateTenant_Handler,
+		},
+		{
+			MethodName: "SetTenantStatus",
+			Handler:    _Host_SetTenantStatus_Handler,
+		},
+		{
+			MethodName: "ScheduleTenantDeletion",
+			Handler:    _Host_ScheduleTenantDeletion_Handler,
+		},
+		{
+			MethodName: "CancelTenantDeletion",
+			Handler:    _Host_CancelTenantDeletion_Handler,
+		},
+		{
+			MethodName: "SetTenantLimits",
+			Handler:    _Host_SetTenantLimits_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -15,7 +15,7 @@ import (
 
 // LogLevelEnv names the variable through which the host hands its log level
 // to a plugin, as a slog level name such as INFO.
-const LogLevelEnv = "RAG_PLUGIN_LOG_LEVEL"
+const LogLevelEnv = "PLUGIN_LOG_LEVEL"
 
 // Serve runs impl until the host stops the plugin. Call it from main. The
 // plugin serves no UI: Initialize reports port 0.
@@ -31,7 +31,15 @@ func Serve(impl Plugin) { serve(impl, nil) }
 // renders a full document, or the fragment of an HX-Request, like its own.
 func ServeWithUI(impl Plugin, ui http.Handler) { serve(impl, ui) }
 
-func serve(impl Plugin, ui http.Handler) {
+// ServeWithServices is ServeWithUI, ui nil for a plugin without pages, for a
+// plugin that also serves the gRPC services of a product's own protocol on
+// its connection, the extension points the product's host code calls. The
+// manifest lists their names in ExtensionServices.
+func ServeWithServices(impl Plugin, ui http.Handler, services ...ExtensionService) {
+	serve(impl, ui, services...)
+}
+
+func serve(impl Plugin, ui http.Handler, services ...ExtensionService) {
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(os.Getenv(LogLevelEnv))); err != nil {
 		level = slog.LevelInfo
@@ -39,7 +47,7 @@ func serve(impl Plugin, ui http.Handler) {
 	slog.SetDefault(slog.New(newLogHandler(os.Stderr, level)))
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig: Handshake(),
-		Plugins:         plugin.PluginSet{PluginKey: &GRPCPlugin{Impl: impl, UI: ui}},
+		Plugins:         plugin.PluginSet{PluginKey: &GRPCPlugin{Impl: impl, UI: ui, Extensions: services}},
 		GRPCServer:      plugin.DefaultGRPCServer,
 	})
 }

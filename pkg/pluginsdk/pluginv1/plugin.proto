@@ -8,32 +8,226 @@ package pluginsdk.v1;
 
 // Plugin is served by the plugin process and called by the host.
 service Plugin {
-  // Describe returns the identity of the plugin. Its name must equal the
-  // executable file name.
+  // Describe returns the identity and the manifest of the plugin: everything
+  // it declares it does. Its name must equal the executable file name. The
+  // host refuses a plugin whose manifest is inconsistent.
   rpc Describe(DescribeRequest) returns (Descriptor);
   // Initialize hands the plugin the broker ID of the Host service and the UI
   // token, once per plugin start.
   rpc Initialize(InitializeRequest) returns (InitializeResponse);
+  // The lifecycle hooks let a plugin prepare and clean up its data. Each is
+  // optional: a plugin that does not implement one answers it with success.
+  // The host calls each under a deadline and may call one again for the same
+  // change, so a hook must be idempotent.
+  //
+  // OnEnable runs when a tenant enables a tenant plugin, before the
+  // activation commits: an error cancels the activation.
+  rpc OnEnable(OnEnableRequest) returns (HookResponse);
+  // OnDisable runs when a tenant plugin is turned off for a tenant, by its
+  // owner or by a platform withdrawal. The change holds even if it fails.
+  rpc OnDisable(OnDisableRequest) returns (HookResponse);
+  // OnTenantPurge runs before the host purges a tenant, for each tenant
+  // plugin the tenant enabled once and for every platform plugin. The purge
+  // goes on even if it fails; the plugin owns the retention of its own data.
+  rpc OnTenantPurge(OnTenantPurgeRequest) returns (HookResponse);
+  // OnUninstall runs once when the operator uninstalls the plugin, before its
+  // binary is removed.
+  rpc OnUninstall(OnUninstallRequest) returns (HookResponse);
+  // HandleEvent delivers one application event of a type the plugin
+  // subscribes to, at least once and in order: the host delivers the next
+  // event once this one succeeded, or failed for good. Optional like the
+  // hooks, and idempotent on the event id.
+  rpc HandleEvent(HandleEventRequest) returns (HookResponse);
+  // RenderSlot answers the HTML of a slot the plugin declares, which the
+  // host inserts into one of its pages under a short deadline. A failure or
+  // a timeout leaves the slot empty. The HTML follows the host Content
+  // Security Policy: no inline script or style.
+  rpc RenderSlot(RenderSlotRequest) returns (RenderSlotResponse);
 }
 
 // Host is served by the host on the broker connection of one plugin. The
 // plugin identity is bound to that connection and never sent by the plugin.
-// Config JSON and secret values are limited to 64 KiB.
+// Config JSON and secret values are limited to 64 KiB. The tenant methods
+// keep settings per tenant; the instance methods keep the settings the
+// plugin shares across tenants.
 service Host {
   rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
   rpc SaveConfig(SaveConfigRequest) returns (SaveConfigResponse);
   rpc GetSecret(GetSecretRequest) returns (GetSecretResponse);
   rpc SetSecret(SetSecretRequest) returns (SetSecretResponse);
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+  rpc GetInstanceConfig(GetInstanceConfigRequest) returns (GetConfigResponse);
+  rpc SaveInstanceConfig(SaveInstanceConfigRequest) returns (SaveConfigResponse);
+  rpc GetInstanceSecret(GetInstanceSecretRequest) returns (GetSecretResponse);
+  rpc SetInstanceSecret(SetInstanceSecretRequest) returns (SetSecretResponse);
+  rpc DeleteInstanceSecret(DeleteInstanceSecretRequest) returns (DeleteSecretResponse);
+  // The tenancy commands serve a PLATFORM plugin that declares each one in
+  // Descriptor.commands, while the deployment owns tenants locally. The host
+  // records each change under the actor urn:rag:actor:plugin:<name>.
+  //
+  // CreateTenant opens a tenant with an owner account, which receives the
+  // access email, and an optional domain.
+  rpc CreateTenant(CreateTenantRequest) returns (CreateTenantResponse);
+  // SetTenantStatus suspends or reactivates a tenant.
+  rpc SetTenantStatus(SetTenantStatusRequest) returns (SetTenantStatusResponse);
+  // ScheduleTenantDeletion closes a tenant: it is suspended at once and
+  // purged once its retention ends and its export is confirmed.
+  rpc ScheduleTenantDeletion(ScheduleTenantDeletionRequest) returns (ScheduleTenantDeletionResponse);
+  // CancelTenantDeletion takes back a deletion until the purge: the tenant
+  // stays suspended.
+  rpc CancelTenantDeletion(CancelTenantDeletionRequest) returns (CancelTenantDeletionResponse);
+  // SetTenantLimits sets how many active members a tenant may have. The
+  // host enforces it on every account it creates or reactivates, without
+  // calling the plugin.
+  rpc SetTenantLimits(SetTenantLimitsRequest) returns (SetTenantLimitsResponse);
 }
 
 message DescribeRequest {}
+
+message OnEnableRequest {
+  string tenant_id = 1;
+}
+
+message OnDisableRequest {
+  string tenant_id = 1;
+}
+
+message OnTenantPurgeRequest {
+  string tenant_id = 1;
+}
+
+message OnUninstallRequest {}
+
+message HookResponse {}
+
+message RenderSlotRequest {
+  string slot = 1;
+  string tenant_id = 2;
+  string user_id = 3;
+  // The organization of the page, on tenant.home.
+  string organization_slug = 4;
+  string locale = 5;
+  // The permissions of the plugin the visitor is granted.
+  repeated string permissions = 6;
+}
+
+message RenderSlotResponse {
+  string html = 1;
+}
+
+message HandleEventRequest {
+  string id = 1;
+  int64 sequence = 2;
+  string type = 3;
+  string tenant_id = 4;
+  string resource_type = 5;
+  // The key of the resource as a JSON object.
+  string resource_key = 6;
+  string etag = 7;
+  int64 occurred_at_unix_micros = 8;
+}
 
 message Descriptor {
   string name = 1;
   string version = 2;
   string display_name = 3;
   string description = 4;
+  // The fields below are the manifest. An unspecified scope is TENANT.
+  Scope scope = 5;
+  repeated Route routes = 6;
+  repeated Permission permissions = 7;
+  repeated NavigationEntry navigation = 8;
+  repeated Slot slots = 9;
+  // Application event types the plugin subscribes to, such as
+  // member.updated.v1.
+  repeated string event_types = 10;
+  // External https origins the plugin may redirect to, such as
+  // https://pay.example.com.
+  repeated string redirect_origins = 11;
+  // Host commands the plugin calls beyond its own settings, such as
+  // CreateTenant. Only a PLATFORM plugin declares any.
+  repeated string commands = 12;
+  // The version of the plugin's own database schema; 0 means none.
+  uint32 data_schema_version = 13;
+  // The full names of the gRPC services, beyond Plugin, the plugin serves on
+  // its connection, such as acme.connector.v1.Connector: the extension
+  // points a product defines in its own protocol.
+  repeated string extension_services = 14;
+}
+
+// Scope says who the plugin serves: the tenants that enable it, or the
+// platform only, invisible to tenants.
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  SCOPE_TENANT = 1;
+  SCOPE_PLATFORM = 2;
+}
+
+// Route is a path prefix the plugin serves pages under.
+message Route {
+  // An absolute path of lower-case letters, digits, hyphens and slashes,
+  // such as /pricing.
+  string prefix = 1;
+  RouteHost host = 2;
+  RouteAccess access = 3;
+  // The permission of the plugin a visitor needs, one of its declared keys.
+  // A member or admin route names one; a principal route may; an anonymous
+  // route names none.
+  string permission = 4;
+  // The plugin answers a whole document on this route, such as a showcase
+  // page; otherwise it answers the content and the host renders the page
+  // around it.
+  bool full_document = 5;
+}
+
+enum RouteHost {
+  ROUTE_HOST_UNSPECIFIED = 0;
+  // The base host of the application, outside any tenant.
+  ROUTE_HOST_BASE = 1;
+  // A tenant host.
+  ROUTE_HOST_TENANT = 2;
+}
+
+enum RouteAccess {
+  ROUTE_ACCESS_UNSPECIFIED = 0;
+  // Anyone, signed in or not.
+  ROUTE_ACCESS_ANONYMOUS = 1;
+  // A signed-in principal, with or without a tenant.
+  ROUTE_ACCESS_PRINCIPAL = 2;
+  // A member of the tenant.
+  ROUTE_ACCESS_MEMBER = 3;
+  // The administration space of the tenant or of the platform.
+  ROUTE_ACCESS_ADMIN = 4;
+}
+
+// Permission is an action of the plugin that the host grants to roles.
+message Permission {
+  // The plugin name, a dot and a lower-case action, such as
+  // billing.invoices.read.
+  string key = 1;
+  // The roles granted the permission by default: tenant:owner,
+  // tenant:member, organization:owner, organization:admin,
+  // organization:member or admin:platform.
+  repeated string default_roles = 2;
+}
+
+// NavigationEntry is a link the host adds to its navigation.
+message NavigationEntry {
+  // The link text by language tag; en is required.
+  map<string, string> label = 1;
+  // A path under one of the routes of the plugin.
+  string path = 2;
+  // A permission the plugin declares; empty for none.
+  string permission = 3;
+}
+
+// Slot is a block the plugin renders into a host page.
+message Slot {
+  // The host slot: tenant.home or tenant.console.overview.
+  string name = 1;
+  // A permission the plugin declares, which the visitor must be granted for
+  // the slot to render; empty for none.
+  string permission = 2;
 }
 
 message InitializeRequest {
@@ -86,3 +280,62 @@ message DeleteSecretRequest {
 }
 
 message DeleteSecretResponse {}
+
+message GetInstanceConfigRequest {}
+
+message SaveInstanceConfigRequest {
+  string config_json = 1;
+}
+
+message GetInstanceSecretRequest {
+  string key = 1;
+}
+
+message SetInstanceSecretRequest {
+  string key = 1;
+  string value = 2;
+}
+
+message DeleteInstanceSecretRequest {
+  string key = 1;
+}
+
+message CreateTenantRequest {
+  string slug = 1;
+  string name = 2;
+  // A hostname of the tenant; empty for none.
+  string domain = 3;
+  string owner_email = 4;
+}
+
+message CreateTenantResponse {
+  string tenant_id = 1;
+}
+
+message SetTenantStatusRequest {
+  string tenant_id = 1;
+  // active or suspended.
+  string status = 2;
+}
+
+message SetTenantStatusResponse {}
+
+message ScheduleTenantDeletionRequest {
+  string tenant_id = 1;
+}
+
+message ScheduleTenantDeletionResponse {}
+
+message CancelTenantDeletionRequest {
+  string tenant_id = 1;
+}
+
+message CancelTenantDeletionResponse {}
+
+message SetTenantLimitsRequest {
+  string tenant_id = 1;
+  // The most active members the tenant may have; 0 removes the limit.
+  uint32 max_active_members = 2;
+}
+
+message SetTenantLimitsResponse {}

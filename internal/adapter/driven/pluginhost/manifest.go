@@ -1,0 +1,233 @@
+package pluginhost
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/beewii/rag/pkg/pluginsdk"
+	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
+)
+
+var (
+	// A route prefix is an absolute path of lower-case letters, digits and
+	// hyphens: no dot segment, escape, query or empty segment can appear.
+	routePrefix = regexp.MustCompile(`^/(?:[a-z0-9-]+(?:/[a-z0-9-]+)*)?$`)
+	// A dotted lower-case name, such as invoices.read or tenant.home.
+	dottedName = regexp.MustCompile(`^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$`)
+	// An event type follows the application facts: <resource>.<action>.v<n>.
+	eventType = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.v[1-9][0-9]*$`)
+	// A Host command is the name of a Host RPC, such as CreateTenant.
+	commandName = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
+	// A language tag, such as en, pt-BR or x-demo.
+	languageTag = regexp.MustCompile(`^(?:[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*|[Xx](?:-[A-Za-z0-9]{1,8})+)$`)
+)
+
+// grantableRoles is the closed set of roles a permission can be granted to.
+var grantableRoles = []string{
+	pluginsdk.RoleTenantOwner,
+	pluginsdk.RoleTenantMember,
+	pluginsdk.RoleOrganizationOwner,
+	pluginsdk.RoleOrganizationAdmin,
+	pluginsdk.RoleOrganizationMember,
+	pluginsdk.RolePlatformAdmin,
+}
+
+// validateManifest checks what a descriptor declares before the host starts
+// its Host service. An unspecified scope is TENANT; every other enum must
+// hold a value the host defines, so a newer plugin is refused rather than
+// partly understood.
+func validateManifest(descriptor *pluginv1.Descriptor) error {
+	scope := descriptor.GetScope()
+	if scope == pluginv1.Scope_SCOPE_UNSPECIFIED {
+		scope = pluginv1.Scope_SCOPE_TENANT
+	}
+	if _, ok := pluginv1.Scope_name[int32(scope)]; !ok {
+		return fmt.Errorf("scope: undefined value %d", scope)
+	}
+	tenant := scope == pluginv1.Scope_SCOPE_TENANT
+
+	routes := map[string]bool{}
+	for i, route := range descriptor.GetRoutes() {
+		field := fmt.Sprintf("routes[%d]", i)
+		if !definedNonZero(pluginv1.RouteHost_name, int32(route.GetHost())) {
+			return fmt.Errorf("%s.host: undefined value %d", field, route.GetHost())
+		}
+		if !definedNonZero(pluginv1.RouteAccess_name, int32(route.GetAccess())) {
+			return fmt.Errorf("%s.access: undefined value %d", field, route.GetAccess())
+		}
+		if tenant && route.GetHost() == pluginv1.RouteHost_ROUTE_HOST_BASE {
+			return fmt.Errorf("%s.host: a tenant plugin serves no route on the base host", field)
+		}
+		if !routePrefix.MatchString(route.GetPrefix()) {
+			return fmt.Errorf("%s.prefix: %q is not an absolute path of lower-case letters, digits and hyphens", field, route.GetPrefix())
+		}
+		key := route.GetHost().String() + route.GetPrefix()
+		if routes[key] {
+			return fmt.Errorf("%s.prefix: %q is declared twice on that host", field, route.GetPrefix())
+		}
+		routes[key] = true
+	}
+
+	permissions := map[string]bool{}
+	for i, permission := range descriptor.GetPermissions() {
+		field := fmt.Sprintf("permissions[%d]", i)
+		if !dottedName.MatchString(permission.GetKey()) {
+			return fmt.Errorf("%s.key: %q is not a dotted lower-case name", field, permission.GetKey())
+		}
+		if permissions[permission.GetKey()] {
+			return fmt.Errorf("%s.key: %q is declared twice", field, permission.GetKey())
+		}
+		permissions[permission.GetKey()] = true
+		for j, role := range permission.GetDefaultRoles() {
+			if !slices.Contains(grantableRoles, role) {
+				return fmt.Errorf("%s.default_roles[%d]: %q is not a role the host grants", field, j, role)
+			}
+		}
+	}
+
+	for i, entry := range descriptor.GetNavigation() {
+		field := fmt.Sprintf("navigation[%d]", i)
+		if entry.GetLabel()["en"] == "" {
+			return fmt.Errorf("%s.label: an en label is required", field)
+		}
+		for tag, text := range entry.GetLabel() {
+			if !languageTag.MatchString(tag) || text == "" {
+				return fmt.Errorf("%s.label: %q needs a language tag and a text", field, tag)
+			}
+		}
+		if !routePrefix.MatchString(entry.GetPath()) || !underRoute(entry.GetPath(), descriptor.GetRoutes()) {
+			return fmt.Errorf("%s.path: %q is not under a route of the plugin", field, entry.GetPath())
+		}
+		if entry.GetPermission() != "" && !permissions[entry.GetPermission()] {
+			return fmt.Errorf("%s.permission: %q is not declared", field, entry.GetPermission())
+		}
+	}
+
+	for i, route := range descriptor.GetRoutes() {
+		if route.GetPermission() != "" && !permissions[route.GetPermission()] {
+			return fmt.Errorf("routes[%d].permission: %q is not declared", i, route.GetPermission())
+		}
+	}
+
+	slots := map[string]bool{}
+	for i, slot := range descriptor.GetSlots() {
+		if slot.GetPermission() != "" && !permissions[slot.GetPermission()] {
+			return fmt.Errorf("slots[%d].permission: %q is not declared", i, slot.GetPermission())
+		}
+		field := fmt.Sprintf("slots[%d].name", i)
+		if !dottedName.MatchString(slot.GetName()) {
+			return fmt.Errorf("%s: %q is not a dotted lower-case name", field, slot.GetName())
+		}
+		if slots[slot.GetName()] {
+			return fmt.Errorf("%s: %q is declared twice", field, slot.GetName())
+		}
+		slots[slot.GetName()] = true
+	}
+
+	for i, value := range descriptor.GetEventTypes() {
+		if !eventType.MatchString(value) {
+			return fmt.Errorf("event_types[%d]: %q is not <resource>.<action>.v<n>", i, value)
+		}
+	}
+	for i, origin := range descriptor.GetRedirectOrigins() {
+		if err := validateOrigin(origin); err != nil {
+			return fmt.Errorf("redirect_origins[%d]: %w", i, err)
+		}
+	}
+	if tenant && len(descriptor.GetCommands()) > 0 {
+		return errors.New("commands: a tenant plugin calls no Host command")
+	}
+	for i, command := range descriptor.GetCommands() {
+		if !commandName.MatchString(command) {
+			return fmt.Errorf("commands[%d]: %q is not a Host command name", i, command)
+		}
+	}
+	return nil
+}
+
+// refuseUnserved refuses a declaration this host does not serve yet, so no
+// plugin runs with part of its manifest silently ignored: only a tenant
+// plugin with one tenant-host administration route at /, answering whole
+// documents, is served at /plugins/<name>/ behind manage_plugins.
+func refuseUnserved(descriptor *pluginv1.Descriptor) error {
+	if descriptor.GetScope() == pluginv1.Scope_SCOPE_PLATFORM {
+		return errors.New("scope: this host serves no platform plugin yet")
+	}
+	for i, route := range descriptor.GetRoutes() {
+		if route.GetHost() != pluginv1.RouteHost_ROUTE_HOST_TENANT || route.GetAccess() != pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN {
+			return fmt.Errorf("routes[%d]: this host serves tenant-host administration routes only", i)
+		}
+		if route.GetPrefix() != "/" {
+			return fmt.Errorf("routes[%d].prefix: this host serves the / prefix only", i)
+		}
+		if route.GetPermission() != "" {
+			return fmt.Errorf("routes[%d].permission: this host does not serve route permissions yet", i)
+		}
+		if !route.GetFullDocument() {
+			return fmt.Errorf("routes[%d].full_document: this host frames no plugin page yet", i)
+		}
+	}
+	for _, section := range []struct {
+		field    string
+		declared bool
+	}{
+		{"permissions", len(descriptor.GetPermissions()) > 0},
+		{"navigation", len(descriptor.GetNavigation()) > 0},
+		{"slots", len(descriptor.GetSlots()) > 0},
+		{"event_types", len(descriptor.GetEventTypes()) > 0},
+		{"redirect_origins", len(descriptor.GetRedirectOrigins()) > 0},
+		{"commands", len(descriptor.GetCommands()) > 0},
+		{"data_schema_version", descriptor.GetDataSchemaVersion() != 0},
+		{"extension_services", len(descriptor.GetExtensionServices()) > 0},
+	} {
+		if section.declared {
+			return fmt.Errorf("%s: this host does not serve this declaration yet", section.field)
+		}
+	}
+	return nil
+}
+
+// validateRoutesPort refuses routes from a plugin that serves no UI.
+func validateRoutesPort(descriptor *pluginv1.Descriptor, uiPort uint32) error {
+	if uiPort == 0 && len(descriptor.GetRoutes()) > 0 {
+		return errors.New("routes: the plugin declares routes but serves no UI")
+	}
+	return nil
+}
+
+func definedNonZero(names map[int32]string, value int32) bool {
+	_, ok := names[value]
+	return ok && value != 0
+}
+
+// underRoute reports whether path is a route prefix or lies below one, by
+// segment.
+func underRoute(path string, routes []*pluginv1.Route) bool {
+	for _, route := range routes {
+		prefix := route.GetPrefix()
+		if path == prefix || prefix == "/" || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// validateOrigin accepts a bare https origin: a scheme, a host and an
+// optional port, written exactly as its parts, with nothing after it.
+func validateOrigin(origin string) error {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Scheme+"://"+parsed.Host != origin {
+		return fmt.Errorf("%q is not an https origin", origin)
+	}
+	if port := parsed.Port(); port != "" || strings.HasSuffix(parsed.Host, ":") {
+		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
+			return fmt.Errorf("%q has an invalid port", origin)
+		}
+	}
+	return nil
+}

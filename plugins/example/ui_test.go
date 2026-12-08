@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,7 +17,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/beewii/rag/internal/i18n"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
@@ -75,9 +76,17 @@ func (h *memoryHost) DeleteSecret(_ context.Context, tenantID, key string) error
 	return h.secretErr
 }
 
+func (h *memoryHost) GetInstanceConfig(context.Context) (string, error) { return "{}", nil }
+func (h *memoryHost) SaveInstanceConfig(context.Context, string) error  { return nil }
+func (h *memoryHost) GetInstanceSecret(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+func (h *memoryHost) SetInstanceSecret(context.Context, string, string) error { return nil }
+func (h *memoryHost) DeleteInstanceSecret(context.Context, string) error      { return nil }
+
 func handle(t *testing.T, host pluginsdk.HostClient, method, target string, form url.Values, locale string, fragment bool) *httptest.ResponseRecorder {
 	t.Helper()
-	bundle, err := i18n.Load()
+	catalogs, err := loadCatalogs()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +103,7 @@ func handle(t *testing.T, host pluginsdk.HostClient, method, target string, form
 	ctx := pluginsdk.ContextWithHostClient(request.Context(), host)
 	ctx = pluginsdk.ContextWithRequest(ctx, pluginsdk.Request{TenantID: testTenant, Locale: locale, BasePath: "/plugins/example/", SourceURL: "https://git.example.test/app"})
 	recorder := httptest.NewRecorder()
-	newUI(bundle).ServeHTTP(recorder, request.WithContext(ctx))
+	newUI(catalogs).ServeHTTP(recorder, request.WithContext(ctx))
 	return recorder
 }
 
@@ -215,4 +224,69 @@ type unreadableSecret struct{ *memoryHost }
 
 func (unreadableSecret) GetSecret(context.Context, string, string) (string, bool, error) {
 	return "", false, status.Error(codes.Internal, "internal error")
+}
+
+var (
+	usedKey    = regexp.MustCompile(`\bt\(ctx, "([a-z0-9_.]+)"`)
+	formatVerb = regexp.MustCompile(`%[a-z%]`)
+)
+
+// TestCatalogsCoverThePageAndTheHostLocales keeps the plugin catalogs in sync
+// with the keys the page uses, with each other, and with the languages the
+// host may state, read from its catalog files.
+func TestCatalogsCoverThePageAndTheHostLocales(t *testing.T) {
+	catalogs := map[string]map[string]string{}
+	paths, err := filepath.Glob(filepath.Join("locales", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var messages map[string]string
+		if err := json.Unmarshal(data, &messages); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		catalogs[strings.TrimSuffix(filepath.Base(path), ".json")] = messages
+	}
+	source := catalogs[pluginsdk.SourceLocale]
+	template, err := os.ReadFile("ui.templ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	for _, match := range usedKey.FindAllStringSubmatch(string(template), -1) {
+		used[match[1]] = true
+		if _, ok := source[match[1]]; !ok {
+			t.Errorf("ui.templ uses %q, which en.json lacks", match[1])
+		}
+	}
+	for key := range source {
+		if !used[key] {
+			t.Errorf("en.json defines %q, which ui.templ does not use", key)
+		}
+	}
+	for tag, messages := range catalogs {
+		for key, text := range source {
+			translated, ok := messages[key]
+			if !ok {
+				t.Errorf("%s.json lacks %q", tag, key)
+				continue
+			}
+			if got, want := formatVerb.FindAllString(translated, -1), formatVerb.FindAllString(text, -1); strings.Join(got, "") != strings.Join(want, "") {
+				t.Errorf("%s.json %q has verbs %v, en.json %v", tag, key, got, want)
+			}
+		}
+	}
+	hostLocales, err := filepath.Glob(filepath.Join("..", "..", "internal", "i18n", "locales", "*.json"))
+	if err != nil || len(hostLocales) == 0 {
+		t.Fatalf("host locales: %v %v", hostLocales, err)
+	}
+	for _, path := range hostLocales {
+		if tag := strings.TrimSuffix(filepath.Base(path), ".json"); catalogs[tag] == nil {
+			t.Errorf("the host supports %s, which the plugin has no catalog for", tag)
+		}
+	}
 }

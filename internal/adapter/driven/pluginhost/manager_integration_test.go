@@ -94,7 +94,7 @@ func TestManagerLoadsPluginsAndRefusesARenamedCopy(t *testing.T) {
 	if len(plugins) != 2 || plugins[0].Name != "example" || !plugins[0].HasUI || plugins[1].Name != "ui-plugin" || !plugins[1].HasUI {
 		t.Fatalf("plugins = %+v\n%s", plugins, logs)
 	}
-	if plugins[0].Version != "0.1.0" || plugins[0].DisplayName != "Example" {
+	if plugins[0].Version != "0.1.0" || plugins[0].DisplayName != "Example plugin" {
 		t.Fatalf("example = %+v", plugins[0])
 	}
 	if !bytes.Contains(logs.Bytes(), []byte(`plugin=renamed`)) || !bytes.Contains(logs.Bytes(), []byte("not as its file name")) {
@@ -102,6 +102,90 @@ func TestManagerLoadsPluginsAndRefusesARenamedCopy(t *testing.T) {
 	}
 	if target, err := manager.UITarget(t.Context(), "example"); err != nil || target.Port == 0 {
 		t.Fatalf("UITarget(example) = %+v, %v", target, err)
+	}
+}
+
+func TestManagerRefusesAnotherProtocolVersion(t *testing.T) {
+	dir := buildPlugins(t)
+	build := exec.Command("go", "build", "-trimpath", "-o", filepath.Join(dir, "old-protocol"), "./testdata/old-protocol")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build old-protocol: %v\n%s", err, output)
+	}
+	manager, logs := startManager(t, dir, time.Second)
+
+	plugins := manager.Plugins()
+	if len(plugins) != 2 || plugins[0].Name != "example" || plugins[1].Name != "ui-plugin" {
+		t.Fatalf("plugins = %+v\n%s", plugins, logs)
+	}
+	for _, want := range []string{"level=WARN", "plugin not loaded", "plugin=old-protocol", "incompatible API version with plugin. Plugin version: 1, Client versions: [2]"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("old protocol not refused with %q:\n%s", want, logs)
+		}
+	}
+}
+
+func buildFixture(t *testing.T, dir, name, pkg string) {
+	t.Helper()
+	build := exec.Command("go", "build", "-trimpath", "-o", filepath.Join(dir, name), pkg)
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", name, err, output)
+	}
+}
+
+func TestManagerRefusesAnInvalidManifest(t *testing.T) {
+	dir := buildPlugins(t)
+	buildFixture(t, dir, "invalid-manifest", "./testdata/invalid-manifest")
+	manager, logs := startManager(t, dir, time.Second)
+
+	plugins := manager.Plugins()
+	if len(plugins) != 2 || plugins[0].Name != "example" || plugins[1].Name != "ui-plugin" {
+		t.Fatalf("plugins = %+v\n%s", plugins, logs)
+	}
+	for _, want := range []string{"level=WARN", "plugin not loaded", "plugin=invalid-manifest", "manifest: routes: the plugin declares routes but serves no UI"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("invalid manifest not refused with %q:\n%s", want, logs)
+		}
+	}
+	// The example declares its manifest; the identity-only fixture is a
+	// tenant plugin that declares nothing and keeps its UI.
+	example := plugins[0].Manifest
+	if example.Scope != pluginsdk.ScopeTenant || len(example.Routes) != 1 || example.Routes[0] != (pluginsdk.Route{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}) {
+		t.Fatalf("example manifest = %+v", example)
+	}
+	if plugins[1].Manifest.Scope != pluginsdk.ScopeTenant || len(plugins[1].Manifest.Routes) != 0 {
+		t.Fatalf("ui-plugin manifest = %+v", plugins[1].Manifest)
+	}
+	if _, err := manager.UITarget(t.Context(), "ui-plugin"); err != nil {
+		t.Fatalf("ui-plugin target: %v", err)
+	}
+}
+
+// A binary replaced by one with an invalid manifest is not restarted, and
+// the manifest last accepted stays.
+func TestManagerRefusesARestartIntoAnInvalidManifest(t *testing.T) {
+	dir := buildPlugins(t)
+	manager, logs := startManager(t, dir, time.Millisecond)
+	before := manager.Plugins()[0]
+	killPlugin(t, manager, "example")
+	buildFixture(t, dir, "example", "./testdata/invalid-manifest")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(logs.String(), "plugin not restarted") {
+		if _, err := manager.UITarget(t.Context(), "example"); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("UITarget error = %v, want ErrUnavailable", err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no restart refusal:\n%s", logs)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(logs.String(), "manifest: routes: the plugin declares routes but serves no UI") {
+		t.Fatalf("restart not refused for the manifest:\n%s", logs)
+	}
+	if after := manager.Plugins()[0]; after.Name != "example" || len(after.Manifest.Routes) != 1 || after.Manifest.Routes[0] != before.Manifest.Routes[0] {
+		t.Fatalf("manifest after a refused restart = %+v, want %+v", after, before)
 	}
 }
 

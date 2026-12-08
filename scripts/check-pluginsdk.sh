@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Enforces the boundary, versions, license headers and neutral generated code
-# of the plugin SDK, a nested Apache-2.0 module inside the AGPL repository.
+# of the plugin SDK, a nested Apache-2.0 module inside the AGPL repository,
+# and that bundled plugins build against the SDK only.
 set -euo pipefail
 
 sdk_dir="pkg/pluginsdk"
@@ -26,6 +27,37 @@ else
         fi
     done <<< "$dependencies"
 fi
+
+# 1b. Every bundled plugin builds against the SDK only, like a private one
+# built outside this repository: no root module package outside the SDK and
+# its own directory, tests included, so no plugin imports another. Third-party
+# modules stay allowed. The listing uses the build settings of the shipped
+# plugins and of make plugins on this machine, so a file behind a cgo or OS
+# constraint is not missed.
+plugin_systems="linux"
+[[ "$(go env GOOS)" == linux ]] || plugin_systems="linux $(go env GOOS)"
+for plugin_dir in plugins/*/; do
+    [[ -d "$plugin_dir" ]] || continue
+    plugin_dir="${plugin_dir%/}"
+    plugin_package="$root_module/$plugin_dir"
+    dependencies=""
+    for system in $plugin_systems; do
+        if ! listed="$(CGO_ENABLED=0 GOOS="$system" go list -deps -test "./$plugin_dir/..." 2>&1)"; then
+            echo "$plugin_dir: go list failed for $system:" >&2
+            echo "$listed" >&2
+            failed=1
+        fi
+        dependencies+="$listed"$'\n'
+    done
+    while IFS= read -r package; do
+        package="${package%% *}"
+        package="${package%.test}"
+        if [[ "$package" == "$root_module/"* && "$package" != "$sdk_module" && "$package" != "$sdk_module/"* && "$package" != "$plugin_package" && "$package" != "${plugin_package}_test" && "$package" != "$plugin_package/"* ]]; then
+            echo "$plugin_dir must build against the plugin SDK only: $package" >&2
+            failed=1
+        fi
+    done <<< "$dependencies"
+done
 
 # 2. The SDK and the root agree on the Go version and the plugin stack.
 root_go="$(go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"

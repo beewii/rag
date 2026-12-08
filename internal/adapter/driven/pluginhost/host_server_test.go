@@ -183,3 +183,34 @@ func TestHostServerMapsStoreErrors(t *testing.T) {
 		}
 	}
 }
+
+// The Host RPCs of the contract this host does not serve yet answer
+// Unimplemented and never reach the settings store.
+func TestHostServerAnswersUnservedCallsUnimplemented(t *testing.T) {
+	settings := &fakeSettings{}
+	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	ctx := t.Context()
+	calls := map[string]func() error{
+		"GetInstanceConfig": func() error {
+			_, err := client.GetInstanceConfig(ctx, &pluginv1.GetInstanceConfigRequest{})
+			return err
+		},
+		"SaveInstanceConfig": func() error {
+			_, err := client.SaveInstanceConfig(ctx, &pluginv1.SaveInstanceConfigRequest{ConfigJson: "{}"})
+			return err
+		},
+		"CreateTenant": func() error { _, err := client.CreateTenant(ctx, &pluginv1.CreateTenantRequest{}); return err },
+		"SetTenantLimits": func() error {
+			_, err := client.SetTenantLimits(ctx, &pluginv1.SetTenantLimitsRequest{})
+			return err
+		},
+	}
+	for name, call := range calls {
+		if err := call(); status.Code(err) != codes.Unimplemented {
+			t.Errorf("%s error = %v, want Unimplemented", name, err)
+		}
+	}
+	if len(settings.plugins) != 0 {
+		t.Fatalf("the store was reached: %v", settings.plugins)
+	}
+}

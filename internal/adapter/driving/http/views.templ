@@ -408,8 +408,8 @@ templ adminPluginsMain(state adminPluginsState) {
 					<li class="flex flex-wrap items-start gap-3 px-4 py-3">
 						@iconTile("bw-veil-neutral", "size-8 rounded-lg", 16, icon.Puzzle)
 						<span class="grid min-w-0 flex-1 gap-0.5">
-							<span class="font-medium">{ pluginTitle(ctx, plugin) }</span>
-							if description := pluginDescription(ctx, plugin); description != "" {
+							<span class="font-medium">{ pluginTitle(plugin) }</span>
+							if description := plugin.Description; description != "" {
 								<span class="text-sm text-muted-foreground">{ description }</span>
 							}
 							<span class="flex gap-3 font-mono text-xs text-muted-foreground"><span>{ plugin.Name }</span><span>{ t(ctx, "plugins.version", plugin.Version) }</span></span>

@@ -10,11 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/a-h/templ"
-	"golang.org/x/text/message"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/beewii/rag/internal/i18n"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
@@ -50,23 +48,21 @@ type pageState struct {
 	Error       string
 }
 
-type printerKey struct{}
+type localizerKey struct{}
 
-// t translates a message key in the language the host stated.
+// t translates a message key of the plugin catalogs in the language the
+// host stated.
 func t(ctx context.Context, key string, args ...any) string {
-	printer, ok := ctx.Value(printerKey{}).(*message.Printer)
-	if !ok {
-		return key
-	}
-	return printer.Sprintf(key, args...)
+	localizer, _ := ctx.Value(localizerKey{}).(pluginsdk.Localizer)
+	return localizer.T(key, args...)
 }
 
 type ui struct {
-	bundle *i18n.Bundle
+	catalogs *pluginsdk.Catalogs
 }
 
-func newUI(bundle *i18n.Bundle) http.Handler {
-	page := &ui{bundle: bundle}
+func newUI(catalogs *pluginsdk.Catalogs) http.Handler {
+	page := &ui{catalogs: catalogs}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", page.show)
 	mux.HandleFunc("POST /greeting", page.saveGreeting)
@@ -77,8 +73,8 @@ func newUI(bundle *i18n.Bundle) http.Handler {
 
 func (u *ui) base(ctx context.Context) pageState {
 	request := pluginsdk.RequestFromContext(ctx)
-	tag := u.bundle.Closest(request.Locale, i18n.Source)
-	return pageState{Lang: tag.String(), BasePath: request.BasePath, SourceURL: request.SourceURL, SecretsEnabled: true}
+	localizer, _ := ctx.Value(localizerKey{}).(pluginsdk.Localizer)
+	return pageState{Lang: localizer.Tag, BasePath: request.BasePath, SourceURL: request.SourceURL, SecretsEnabled: true}
 }
 
 // state reads the settings of the tenant the host names. The token value is
@@ -112,10 +108,10 @@ func (u *ui) state(ctx context.Context) (pageState, error) {
 	return state, nil
 }
 
-// localize carries the printer of the language the host states.
+// localize carries the localizer of the language the host states.
 func (u *ui) localize(r *http.Request) *http.Request {
-	tag := u.bundle.Closest(pluginsdk.RequestFromContext(r.Context()).Locale, i18n.Source)
-	return r.WithContext(context.WithValue(r.Context(), printerKey{}, u.bundle.Printer(tag)))
+	localizer := u.catalogs.For(pluginsdk.RequestFromContext(r.Context()).Locale)
+	return r.WithContext(context.WithValue(r.Context(), localizerKey{}, localizer))
 }
 
 func (u *ui) show(w http.ResponseWriter, r *http.Request) {

@@ -20,7 +20,12 @@ plugin use any license when it:
 3. incorporates no source code of the core other than the SDK.
 
 Bundled plugins under `plugins/` are part of the core: they are AGPL
-`package main` programs of the root module and may import `internal/`.
+`package main` programs of the root module. Like a private plugin, they build
+against the SDK only and import no other package of the root module, tests
+included; third-party modules such as templ and shadcn-templ stay allowed.
+`make architecture` enforces it with `scripts/check-pluginsdk.sh`, plugin by
+plugin, so no plugin imports another, with `CGO_ENABLED=0` for Linux, the
+system of the image, and for the system `make plugins` builds on.
 
 ## Lifecycle
 
@@ -35,9 +40,10 @@ modes, and Linux alone kills a plugin when the host dies.
    plugin's start and, separately, its `Describe` and `Initialize` calls; a
    stop signal during a start waits for that bound.
 3. The host calls `Describe`. The plugin name must equal the file name, so
-   names are unique.
+   names are unique, and the [manifest](#manifest) must be consistent.
 4. The host calls `Initialize` with the broker ID of the Host service and a
-   random UI token, regenerated on every start.
+   random UI token, regenerated on every start. A plugin that declares routes
+   must report a UI port.
 5. A plugin that fails any step is skipped with a warning; the others start.
 6. A dead plugin with a UI is restarted when its UI is next requested, at most
    once per `RAG_PLUGINS_RESTART_COOLDOWN` counted from its previous start
@@ -51,16 +57,102 @@ modes, and Linux alone kills a plugin when the host dies.
    when the host dies.
 
 The handshake is `pluginsdk.Handshake()`. Its cookie only tells a binary that
-the host started it; `ProtocolVersion` carries compatibility, and a breaking
-change to `pluginv1` increments it. The SDK is tagged `pkg/pluginsdk/vX.Y.Z`.
+a host started it; `ProtocolVersion` carries compatibility. A breaking change
+to the contract increments it: the `pluginv1` services, the handshake, the UI
+headers or the variables a plugin receives. The host declares the versions it
+accepts (`VersionedPlugins`), and go-plugin refuses a plugin built for any
+other one before it is described; the plugin is skipped with the usual
+warning. The current version is 2, so a plugin built for version 1 must be
+rebuilt against the SDK before the host is upgraded. `pluginv1` stays the name
+of the protobuf package: it is not the negotiated version.
+
+The contract is product-neutral: the cookie is `PLUGIN_HOST`, the UI headers
+share the `X-Plugin-` prefix and the log level variable is `PLUGIN_LOG_LEVEL`.
+Its module path stays `github.com/beewii/rag/pkg/pluginsdk`, and a plugin
+built against the same contract runs in any host that serves it. The SDK is
+tagged `pkg/pluginsdk/vX.Y.Z`.
+
+## Manifest
+
+`Describe` returns the identity of the plugin and, in
+`pluginsdk.Descriptor.Manifest`, everything it declares it does. The host
+validates and records it (`Plugin.Manifest` of `pluginhost`). It serves a
+tenant plugin with at most one route: prefix `/`, tenant host, admin access,
+`FullDocument` set, mounted at `/plugins/<name>/` behind `manage_plugins`. It
+refuses any other declaration until it serves it: a platform scope, another
+route prefix, host or access, a route permission, a route without
+`FullDocument`, and any permission, navigation entry, slot, event type,
+redirect origin, command, data schema version or extension service. No plugin
+runs with part of its manifest ignored.
+
+| Field | Meaning and rule |
+| --- | --- |
+| `Scope` | `ScopeTenant` (what an unspecified scope, the zero value, is read as) serves the tenants that enable it; `ScopePlatform` serves the platform only and stays invisible to tenants. Any other value is refused. |
+| `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required) and `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required). A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A tenant plugin declares no base-host route, and a plugin with routes must serve a UI. |
+| `Permissions` | `Key`, a dotted lower-case action unique in the plugin, such as `invoices.read`, and `DefaultRoles`, roles the host grants: `tenant:owner`, `tenant:member`, `organization:owner`, `organization:admin`, `organization:member` or `admin:platform` (the `Role*` constants). |
+| `Navigation` | `Label` by language tag, with a non-empty `en`; `Path`, a route prefix or a path below one; `Permission`, empty or a declared key. |
+| `Slots` | `Name`, a dotted lower-case host slot unique in the plugin, such as `tenant.home`. |
+| `EventTypes` | Change events of RAG, `<resource>.<action>.v<n>` with `n` from 1, such as `member.updated.v1`. |
+| `RedirectOrigins` | Bare https origins, such as `https://pay.example.com` or `https://pay.example.com:8443`: no user, path, trailing slash, query or fragment. |
+| `Commands` | Host command names, such as `CreateTenant`. Only a platform plugin declares any. |
+| `DataSchemaVersion` | The version of the plugin's own database schema; 0 means none. |
+| `ExtensionServices` | Full names of the product gRPC services the plugin serves next to `Plugin`, such as `acme.billing.v1.Invoices`. |
+
+The host checks the manifest right after `Describe`, before it serves the Host
+service to the plugin, and the routes against the UI port after `Initialize`.
+An inconsistent manifest skips the plugin with the usual `plugin not loaded`
+warning naming the field, such as `manifest: routes[0].prefix: ...` or
+`manifest: permissions: this host does not serve this declaration yet`; on a
+restart it is `plugin not restarted`, and the manifest last accepted stays.
+The other plugins load. A plugin built against an SDK without the manifest
+declares nothing and loads as a tenant plugin; a plugin that declares a value
+the host does not define is refused, so upgrade the host before its plugins.
+
+```go
+// A tenant plugin with one page in the tenant administration space.
+pluginsdk.Manifest{
+	Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin}},
+}
+
+// A platform plugin with a public page at the site root, a payment
+// provider and a tenancy command.
+pluginsdk.Manifest{
+	Scope:           pluginsdk.ScopePlatform,
+	Routes:          []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostBase, Access: pluginsdk.RouteAccessAnonymous}},
+	RedirectOrigins: []string{"https://pay.example.com"},
+	Commands:        []string{"CreateTenant"},
+}
+```
 
 ## Environment and limits
 
-A plugin never inherits the host environment: the database URLs and keys are
-not handed to it. It receives only go-plugin's own variables,
-`RAG_PLUGIN_LOG_LEVEL` and, when `RAG_PLUGINS_MEM_LIMIT` is set,
-`GOMEMLIMIT`. This limits what the host gives a plugin, not what it can reach:
-see the trust model.
+A plugin never inherits the host environment, so it never sees the database
+URLs or keys of the host. It receives only go-plugin's own variables,
+`PLUGIN_LOG_LEVEL`, `GOMEMLIMIT` when `RAG_PLUGINS_MEM_LIMIT` is set, and
+its own variables.
+
+The operator gives a plugin its own settings, such as a database URL or a
+provider key, as `RAG_PLUGIN_<NAME>__<VAR>` host variables: plugin
+`<name>` receives each one as `<VAR>`, and no other plugin sees it. `<NAME>`
+is the plugin name in upper case, with `-` as `_`, and two underscores end
+it, so `RAG_PLUGIN_MY_PLUGIN__DATABASE_URL=postgres://...` reaches
+`my-plugin` as `DATABASE_URL`. A plugin name has no `--` and no trailing `-`,
+so the key names its plugin whatever the directory holds. The plural
+`RAG_PLUGINS_*` settings are the host's own.
+
+- Every command refuses to start on a malformed key: no `__`, a `<NAME>` that
+  is not a plugin name, a `<VAR>` that is not upper case, digits and
+  underscores starting with a letter, or a `<VAR>` the host sets itself
+  (`GOMEMLIMIT` or any `PLUGIN_*`). A NUL in a value is refused too. An error
+  names the key, never the value.
+- `serve` logs the name of a plugin that has variables but is not in the
+  directory, and ignores them.
+- A symbolic link gives its name, and so the variables of that name, to the
+  file it points at: `example -> example-1.2.0` runs `example-1.2.0` with the
+  `EXAMPLE` variables. Only the account running `serve` and root can change
+  the directory, and they hold every variable already.
+- The values are read when the host starts; a restarted plugin gets the same
+  ones.
 
 `pluginsdk.Serve` points `slog.Default` at stderr in the format go-plugin
 forwards, so plugin log records reach the host log at their level.
@@ -70,6 +162,10 @@ forwards, so plugin log records reach the host log at their level.
 The Host service stores, per tenant, one configuration JSON object and named
 secrets for each plugin. The host takes the plugin name from the plugin
 connection, never from the request, so a plugin reaches its own settings only.
+
+This host serves the tenant configuration and secret calls only. The other
+calls of `HostClient` and `TenancyCommands`, such as `GetInstanceConfig` or
+`CreateTenant`, answer `Unimplemented`.
 
 - Tenant IDs are lowercase UUIDs; secret keys match `^[a-z][a-z0-9_.-]{0,62}$`.
 - Configuration JSON and secret values are limited to 64 KiB; a configuration
@@ -101,10 +197,11 @@ limit and the cross-origin check.
 The host forwards the method, the path below the base path, the query and the
 body, and these headers:
 
-- injected: `X-RAG-Tenant-Id`, `X-RAG-User-Id`, `X-RAG-Locale`,
-  `X-RAG-Plugin-Base-Path` (`/plugins/<name>/`), `X-RAG-Request-Id`,
-  `X-RAG-Source-URL` and `X-RAG-Plugin-Token`;
-- removed from the client request: every `X-RAG-*` header, `Cookie`,
+- injected: `X-Plugin-Tenant-Id`, `X-Plugin-User-Id`, `X-Plugin-Locale`,
+  `X-Plugin-Base-Path` (`/plugins/<name>/`), `X-Plugin-Request-Id`,
+  `X-Plugin-Source-URL`, `X-Plugin-Theme` (`light`, `dark` or `system`, the
+  viewer's choice) and `X-Plugin-Token`;
+- removed from the client request: every `X-Plugin-*` header, `Cookie`,
   `Authorization`, `Proxy-Authorization` and any trailer, so the plugin
   never sees the session;
 - unchanged: the `HX-*` headers.
@@ -120,7 +217,7 @@ its HTML are public paths, built under `Request.BasePath`; redirect and HTMX
 navigation targets are plugin paths, such as `/?saved=1`, which the host maps
 under the base path. On the way back the host drops `Set-Cookie`,
 `Clear-Site-Data`, `Refresh`, `Service-Worker-Allowed`, every security
-header, every `X-RAG-*` header and the cache headers, so its own headers
+header, every `X-Plugin-*` header and the cache headers, so its own headers
 are the only ones and every plugin page is `Cache-Control: no-store`.
 Interim (1xx) responses and trailers are not relayed. The host maps
 `Location` and the HTMX navigation headers (`HX-Redirect`, `HX-Location`,
@@ -137,6 +234,17 @@ host, so links between host pages and plugin pages are full navigations
 (`hx-boost="false"`): the console's Open link is one, and so must be a
 plugin's links back to the host. A plugin page that shows settings keeps out
 of the htmx history cache with `hx-history="false"`.
+
+A plugin ships its own UI copy. It embeds one flat JSON object of strings per
+language, named after its tag (`fr.json`, `pt-BR.json`, `x-demo.json`),
+`en.json` first, which defines the key set, and loads them with
+`pluginsdk.LoadCatalogs`. `Catalogs.For(Request.Locale)` returns the
+`Localizer` of the same tag, then of its base language, then of English; its
+`Tag` is the page language, and `T(key, args...)` falls back to the English
+text, then to the key. The host states a language it supports, so a plugin
+gives a catalog for each host language to be translated in all of them. The
+host catalogs hold no plugin key: `/admin/plugins` lists a plugin with the
+display name, or the name, and the description of its descriptor, untranslated.
 
 The host Content Security Policy applies unchanged: scripts, styles, images
 and fonts from the host origin only (`/assets` or the plugin base path), no
@@ -161,7 +269,11 @@ may write to the plugins directory.
 
 ## Build, name and install
 
-- Name: `^[a-z][a-z0-9-]{0,62}$`, equal to the executable file name and to the
+- Name: at most 63 characters matching `^[a-z](-?[a-z0-9])*$` (no `--`, no
+  trailing `-`; a plugin named so before is now skipped with a `plugin
+  skipped` warning: rename it before upgrading, and save its settings and
+  secrets again under the new name, since they are stored and sealed per
+  plugin name), equal to the executable file name and to the
   `Name` returned by `Describe`.
 - Build a bundled plugin with `make plugin-<name>` or all of them with
   `make plugins`, into `bin/plugins/` (`CGO_ENABLED=0`, `-trimpath`).
@@ -173,7 +285,8 @@ may write to the plugins directory.
   removes any file that is not a bundled plugin: point `RAG_PLUGINS_DIR`
   at another directory to try other plugins. It must be a
   regular executable file, not writable by group or others; a symbolic link
-  must point at a file directly in the directory. The directory itself must not be
+  must point straight at a regular file directly in the directory, with no
+  other link on the way. The directory itself must not be
   writable by group or others, nor any directory on its path, including those that
   hold a symbolic link followed on the way, unless it has the sticky bit (as
   `/tmp` does). The plugins, the directory and every directory on its path

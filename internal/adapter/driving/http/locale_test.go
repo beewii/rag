@@ -205,12 +205,7 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Bundled plugins render the same catalogs.
-	pluginSources, _ := filepath.Glob(filepath.Join("..", "..", "..", "..", "plugins", "*", "*.templ"))
-	sources = append(sources, pluginSources...)
 	goSources, _ := filepath.Glob("*.go")
-	pluginGoSources, _ := filepath.Glob(filepath.Join("..", "..", "..", "..", "plugins", "*", "*.go"))
-	goSources = append(goSources, pluginGoSources...)
 	for _, source := range goSources {
 		if !strings.HasSuffix(source, "_test.go") && !strings.HasSuffix(source, "_templ.go") {
 			sources = append(sources, source)
@@ -230,16 +225,10 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 			}
 		}
 	}
-	// The console builds plugin.<name>.title and .description at runtime, and
-	// each bundled plugin must define both.
-	plugins, _ := filepath.Glob(filepath.Join("..", "..", "..", "..", "plugins", "*", "main.go"))
-	for _, plugin := range plugins {
-		name := filepath.Base(filepath.Dir(plugin))
-		for _, key := range []string{"plugin." + name + ".title", "plugin." + name + ".description"} {
-			if _, ok := catalog[key]; !ok {
-				t.Errorf("bundled plugin %q has no %q key", name, key)
-			}
-			used[key] = true
+	// A plugin ships its own catalogs: the host keeps none of its copy.
+	for key := range catalog {
+		if strings.HasPrefix(key, "plugin.") {
+			t.Errorf("key %q belongs to a plugin catalog", key)
 		}
 	}
 	// locale. keys belong to the selector, theme. keys to the theme switch,
