@@ -184,10 +184,16 @@ func inspect(root, name string) (candidate, error) {
 		if err != nil {
 			return candidate{}, fmt.Errorf("read link: %w", err)
 		}
+		// The target is checked as the kernel reads it: an unclean one, such
+		// as missing/../binary, would be cleaned into a file of the directory
+		// the kernel never resolves it to.
+		if filepath.Clean(target) != target {
+			return candidate{}, errors.New("the symbolic link target is not a clean path")
+		}
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(root, target)
 		}
-		if resolved = filepath.Clean(target); filepath.Dir(resolved) != root {
+		if resolved = target; filepath.Dir(resolved) != root {
 			return candidate{}, errors.New("the symbolic link points outside the plugins directory")
 		}
 		if hop, err := os.Lstat(resolved); err != nil {

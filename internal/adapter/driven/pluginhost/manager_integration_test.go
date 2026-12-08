@@ -148,14 +148,13 @@ func TestManagerRefusesAnInvalidManifest(t *testing.T) {
 			t.Fatalf("invalid manifest not refused with %q:\n%s", want, logs)
 		}
 	}
-	// The example declares its manifest; the identity-only fixture is a
-	// tenant plugin that declares nothing and keeps its UI.
-	example := plugins[0].Manifest
-	if example.Scope != pluginsdk.ScopeTenant || len(example.Routes) != 1 || example.Routes[0] != (pluginsdk.Route{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}) {
-		t.Fatalf("example manifest = %+v", example)
-	}
-	if plugins[1].Manifest.Scope != pluginsdk.ScopeTenant || len(plugins[1].Manifest.Routes) != 0 {
-		t.Fatalf("ui-plugin manifest = %+v", plugins[1].Manifest)
+	// Both declare the one route this host serves; ui-plugin leaves its scope
+	// unspecified and is read as a tenant plugin.
+	served := pluginsdk.Route{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}
+	for _, plugin := range plugins {
+		if manifest := plugin.Manifest; manifest.Scope != pluginsdk.ScopeTenant || len(manifest.Routes) != 1 || manifest.Routes[0] != served {
+			t.Fatalf("%s manifest = %+v", plugin.Name, manifest)
+		}
 	}
 	if _, err := manager.UITarget(t.Context(), "ui-plugin"); err != nil {
 		t.Fatalf("ui-plugin target: %v", err)

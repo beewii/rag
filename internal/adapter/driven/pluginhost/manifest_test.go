@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
+
 	"github.com/beewii/rag/pkg/pluginsdk"
 	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
 )
@@ -102,6 +104,26 @@ func TestValidateRoutesPort(t *testing.T) {
 	assertValidation(t, validateRoutesPort(routes, 1), "")
 	assertValidation(t, validateRoutesPort(routes, 65535), "")
 	assertValidation(t, validateRoutesPort(routes, 0), "declares routes but serves no UI")
+	assertValidation(t, validateRoutesPort(&pluginv1.Descriptor{}, 8080), "serves a UI but declares no route")
+}
+
+// A field this host does not define, at the top or nested, refuses the
+// plugin instead of being dropped.
+func TestManifestRefusesUnknownFields(t *testing.T) {
+	// Field 1000, varint 1: a tag no message of the contract defines.
+	unknown := protowire.AppendVarint(protowire.AppendTag(nil, 1000, protowire.VarintType), 1)
+	top := &pluginv1.Descriptor{Name: "billing"}
+	top.ProtoReflect().SetUnknown(unknown)
+	assertValidation(t, validateManifest(top), "descriptor: a field this host does not define")
+
+	nested := &pluginv1.Descriptor{Routes: []*pluginv1.Route{route("/", tenantHost, adminAccess), route("/b", tenantHost, adminAccess)}}
+	nested.GetRoutes()[1].ProtoReflect().SetUnknown(unknown)
+	assertValidation(t, validateManifest(nested), "routes[1]: a field this host does not define")
+
+	known := &pluginv1.Descriptor{Routes: []*pluginv1.Route{route("/", tenantHost, adminAccess)}, Navigation: []*pluginv1.NavigationEntry{{Path: "/", Label: map[string]string{"en": "Home"}}}}
+	if field := unknownField(known.ProtoReflect(), ""); field != "" {
+		t.Fatalf("a known manifest reports %q", field)
+	}
 }
 
 func TestRefuseUnserved(t *testing.T) {

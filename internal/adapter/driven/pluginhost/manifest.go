@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"google.golang.org/protobuf/reflect/protoreflect"
+
 	"github.com/beewii/rag/pkg/pluginsdk"
 	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
 )
@@ -42,6 +44,9 @@ var grantableRoles = []string{
 // hold a value the host defines, so a newer plugin is refused rather than
 // partly understood.
 func validateManifest(descriptor *pluginv1.Descriptor) error {
+	if field := unknownField(descriptor.ProtoReflect(), ""); field != "" {
+		return fmt.Errorf("%s: a field this host does not define", field)
+	}
 	scope := descriptor.GetScope()
 	if scope == pluginv1.Scope_SCOPE_UNSPECIFIED {
 		scope = pluginv1.Scope_SCOPE_TENANT
@@ -192,12 +197,58 @@ func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 	return nil
 }
 
-// validateRoutesPort refuses routes from a plugin that serves no UI.
+// validateRoutesPort refuses routes from a plugin that serves no UI, and a
+// UI no route declares, which the host would otherwise mount undeclared.
 func validateRoutesPort(descriptor *pluginv1.Descriptor, uiPort uint32) error {
-	if uiPort == 0 && len(descriptor.GetRoutes()) > 0 {
+	switch {
+	case uiPort == 0 && len(descriptor.GetRoutes()) > 0:
 		return errors.New("routes: the plugin declares routes but serves no UI")
+	case uiPort != 0 && len(descriptor.GetRoutes()) == 0:
+		return errors.New("routes: the plugin serves a UI but declares no route")
 	}
 	return nil
+}
+
+// unknownField names the first message, the descriptor or one nested in it,
+// that carries a field this host's contract does not define: a plugin built
+// against a newer SDK may declare more than the host would read, and no
+// declaration is dropped silently. It returns "" when there is none.
+func unknownField(message protoreflect.Message, path string) string {
+	if len(message.GetUnknown()) > 0 {
+		if path == "" {
+			return "descriptor"
+		}
+		return path
+	}
+	var found string
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		if field.Kind() != protoreflect.MessageKind && field.Kind() != protoreflect.GroupKind {
+			return true
+		}
+		name := string(field.Name())
+		if path != "" {
+			name = path + "." + name
+		}
+		switch {
+		case field.IsList():
+			for i := range value.List().Len() {
+				if found = unknownField(value.List().Get(i).Message(), fmt.Sprintf("%s[%d]", name, i)); found != "" {
+					return false
+				}
+			}
+		case field.IsMap():
+			value.Map().Range(func(key protoreflect.MapKey, entry protoreflect.Value) bool {
+				if field.MapValue().Kind() == protoreflect.MessageKind {
+					found = unknownField(entry.Message(), fmt.Sprintf("%s[%v]", name, key.Interface()))
+				}
+				return found == ""
+			})
+		default:
+			found = unknownField(value.Message(), name)
+		}
+		return found == ""
+	})
+	return found
 }
 
 func definedNonZero(names map[int32]string, value int32) bool {

@@ -43,7 +43,7 @@ modes, and Linux alone kills a plugin when the host dies.
    names are unique, and the [manifest](#manifest) must be consistent.
 4. The host calls `Initialize` with the broker ID of the Host service and a
    random UI token, regenerated on every start. A plugin that declares routes
-   must report a UI port.
+   must report a UI port, and a plugin that reports one must declare a route.
 5. A plugin that fails any step is skipped with a warning; the others start.
 6. A dead plugin with a UI is restarted when its UI is next requested, at most
    once per `RAG_PLUGINS_RESTART_COOLDOWN` counted from its previous start
@@ -106,12 +106,13 @@ warning naming the field, such as `manifest: routes[0].prefix: ...` or
 restart it is `plugin not restarted`, and the manifest last accepted stays.
 The other plugins load. A plugin built against an SDK without the manifest
 declares nothing and loads as a tenant plugin; a plugin that declares a value
-the host does not define is refused, so upgrade the host before its plugins.
+or a field the host does not define, at any depth of the descriptor, is
+refused, so upgrade the host before its plugins.
 
 ```go
 // A tenant plugin with one page in the tenant administration space.
 pluginsdk.Manifest{
-	Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin}},
+	Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}},
 }
 
 // A platform plugin with a public page at the site root, a payment
@@ -285,8 +286,9 @@ may write to the plugins directory.
   removes any file that is not a bundled plugin: point `RAG_PLUGINS_DIR`
   at another directory to try other plugins. It must be a
   regular executable file, not writable by group or others; a symbolic link
-  must point straight at a regular file directly in the directory, with no
-  other link on the way. The directory itself must not be
+  must point straight at a regular file directly in the directory, through a
+  clean target (a bare file name or an absolute path, no `..`), with no other
+  link on the way. The directory itself must not be
   writable by group or others, nor any directory on its path, including those that
   hold a symbolic link followed on the way, unless it has the sticky bit (as
   `/tmp` does). The plugins, the directory and every directory on its path

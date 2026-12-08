@@ -31,9 +31,9 @@ fi
 # 1b. Every bundled plugin builds against the SDK only, like a private one
 # built outside this repository: no root module package outside the SDK and
 # its own directory, tests included, so no plugin imports another. Third-party
-# modules stay allowed. The listing uses the build settings of the shipped
-# plugins and of make plugins on this machine, so a file behind a cgo or OS
-# constraint is not missed.
+# modules stay allowed. The listing covers Linux and this machine's system,
+# with and without cgo and the integration tag, so a file behind one of these
+# constraints, such as a test make test-integration runs, is not missed.
 plugin_systems="linux"
 [[ "$(go env GOOS)" == linux ]] || plugin_systems="linux $(go env GOOS)"
 for plugin_dir in plugins/*/; do
@@ -42,12 +42,16 @@ for plugin_dir in plugins/*/; do
     plugin_package="$root_module/$plugin_dir"
     dependencies=""
     for system in $plugin_systems; do
-        if ! listed="$(CGO_ENABLED=0 GOOS="$system" go list -deps -test "./$plugin_dir/..." 2>&1)"; then
-            echo "$plugin_dir: go list failed for $system:" >&2
-            echo "$listed" >&2
-            failed=1
-        fi
-        dependencies+="$listed"$'\n'
+        for cgo in 0 1; do
+            for tags in "" integration; do
+                if ! listed="$(CGO_ENABLED=$cgo GOOS="$system" go list -tags "$tags" -deps -test "./$plugin_dir/..." 2>&1)"; then
+                    echo "$plugin_dir: go list failed for $system (cgo=$cgo, tags=$tags):" >&2
+                    echo "$listed" >&2
+                    failed=1
+                fi
+                dependencies+="$listed"$'\n'
+            done
+        done
     done
     while IFS= read -r package; do
         package="${package%% *}"

@@ -240,6 +240,9 @@ func TestInspectAcceptsOnlyADirectLink(t *testing.T) {
 		"absolute": filepath.Join(dir, "billing"),
 		"through":  filepath.Join(elsewhere, "hop"),
 		"chained":  "relative",
+		// The kernel stops at missing, so the link dangles; cleaning it
+		// first would name billing.
+		"unclean": "missing/../billing",
 	} {
 		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
@@ -253,7 +256,7 @@ func TestInspectAcceptsOnlyADirectLink(t *testing.T) {
 			t.Errorf("inspect(%q) = %+v, %v", name, found, err)
 		}
 	}
-	for name, want := range map[string]string{"through": "outside the plugins directory", "chained": "points at another link"} {
+	for name, want := range map[string]string{"through": "outside the plugins directory", "chained": "points at another link", "unclean": "not a clean path"} {
 		if _, err := inspect(dir, name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("inspect(%q) error = %v, want %q", name, err, want)
 		}
