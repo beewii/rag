@@ -80,13 +80,14 @@
 // directly; every other route is /p/<plugin><prefix>, on tenant hosts for a
 // tenant plugin and on the base host for a platform one, which never serves a
 // tenant host. A direct claim whose first segment is reserved
-// (reservedPluginPaths, /api included) or that the base mux already routes is
-// refused, and two plugins claiming one path on one host are both refused;
-// each refusal is a warning. A plugin owning the base root replaces the home
-// page there: the base-host notices link home without boosting, and the
-// signed-in landing (landingPath) moves to GET /home, which sign-in, tenant
-// selection and the workspace links use on the base host. A refused plugin
-// redirect is logged with its origin only. A public
+// (reservedPluginPaths, /api included) or starts a base-mux pattern (routeMux
+// records the first segment of every host pattern) is refused, and two
+// plugins claiming one path on one host are both refused; each refusal is a
+// warning. A plugin owning the base root replaces the home page there: the
+// base-host notices link home without boosting, and the signed-in landing
+// (landingPath) moves to GET /home, which sign-in, tenant selection and the
+// workspace links use on the base host. A refused plugin redirect is logged
+// with its origin only. A public
 // route goes through a rate limiter of the sign-in kind with buckets of its
 // own, refuses a service worker script on a direct mount and a path still
 // escaped once decoded (a literal unclean path gets the mux's 307 to its

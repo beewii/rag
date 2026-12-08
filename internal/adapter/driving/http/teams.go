@@ -20,7 +20,7 @@ type teamManager interface {
 	RemoveTeamMembership(context.Context, tenantdomain.Actor, tenantdomain.OrganizationAccess, string, string) error
 }
 
-func (h *handler) registerTeamRoutes(mux *http.ServeMux) {
+func (h *handler) registerTeamRoutes(mux *routeMux) {
 	manage := func(next http.HandlerFunc) http.HandlerFunc {
 		return h.requireOrganizationPermission(tenantdomain.PermissionManageTeams, next)
 	}

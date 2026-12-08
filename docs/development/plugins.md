@@ -310,7 +310,7 @@ console is standalone.
 - A direct claim on a path the host keeps (`admin`, `api`, `assets`, `auth`,
   `health`, `home`, `locale`, `me`, `o`, `oauth`, `oidc`, `organizations`,
   `p`, `platform`, `plugins`, `search`, `sign-in`, `sign-out`, `tenants`,
-  `theme`, or any path the host routes) is refused, and so are both plugins
+  `theme`, or any first segment of a host route) is refused, and so are both plugins
   when two claim the same path, the root included. Each refusal is a
   `plugin route refused` warning at start; the plugin keeps its other routes.
   A plugin owning the root replaces the home page of the base host for every

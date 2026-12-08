@@ -29,7 +29,7 @@ const (
 	indexingReindex = "reindex"
 )
 
-func (h *handler) registerIndexingRoutes(mux *http.ServeMux) {
+func (h *handler) registerIndexingRoutes(mux *routeMux) {
 	manage := func(next http.HandlerFunc) http.HandlerFunc {
 		return h.requireOrganizationPermission(tenantdomain.PermissionManageSources, next)
 	}

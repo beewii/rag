@@ -129,8 +129,8 @@ type handler struct {
 	locales                *i18n.Bundle
 	defaultLocale          language.Tag
 	globalMux              *http.ServeMux
-	baseMux                *http.ServeMux
-	tenantMux              *http.ServeMux
+	baseMux                *routeMux
+	tenantMux              *routeMux
 }
 
 func NewHandler(options Options) http.Handler {
@@ -199,7 +199,7 @@ func NewHandler(options Options) http.Handler {
 	h.globalMux.HandleFunc("GET /health/ready", h.ready)
 	h.globalMux.Handle("GET /assets/", assetHandler(options.Development))
 
-	h.baseMux = http.NewServeMux()
+	h.baseMux = newRouteMux()
 	h.registerApplicationRoutes(h.baseMux, authLimiter)
 	h.baseMux.HandleFunc("GET /tenants", h.requireAuth(h.tenants))
 	h.baseMux.HandleFunc("POST /tenants/{tenantID}/select", h.requireAuth(h.selectTenant))
@@ -233,7 +233,7 @@ func NewHandler(options Options) http.Handler {
 		h.baseMux.HandleFunc("GET /oidc/google/callback", h.providerCallback("google"))
 		h.baseMux.HandleFunc("GET /oauth/github/callback", h.providerCallback("github"))
 	}
-	h.tenantMux = http.NewServeMux()
+	h.tenantMux = newRouteMux()
 	h.registerApplicationRoutes(h.tenantMux, authLimiter)
 	h.tenantMux.HandleFunc("GET /{$}", h.requireAuth(h.home))
 	// Public plugin routes come after every host route, which they never
@@ -265,7 +265,7 @@ func NewHandler(options Options) http.Handler {
 	return result
 }
 
-func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *authRateLimiter) {
+func (h *handler) registerApplicationRoutes(mux *routeMux, authLimiter *authRateLimiter) {
 	mux.HandleFunc("GET /sign-in", h.signInForm)
 	mux.HandleFunc("POST /sign-in/{provider}", authLimiter.middleware(h.signIn))
 	mux.HandleFunc("GET /auth/complete", h.sessionHandoff)

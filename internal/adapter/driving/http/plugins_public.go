@@ -3,7 +3,6 @@ package httpadapter
 import (
 	"cmp"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -202,8 +201,8 @@ func declaresAnonymous(routes []pluginsdk.Route, host pluginsdk.RouteHost, prefi
 }
 
 // registerPublicPluginRoutes mounts the accepted public routes, behind the
-// rate limiter, and logs every refused one. A direct claim on a path the base
-// mux already routes is refused too. It reports whether a plugin owns the
+// rate limiter, and logs every refused one. A direct claim on a first segment
+// the base mux already routes, in any pattern, is refused too. It reports whether a plugin owns the
 // base root, which then replaces the home page there.
 func (h *handler) registerPublicPluginRoutes(limiter *authRateLimiter) bool {
 	if h.plugins == nil {
@@ -219,27 +218,17 @@ func (h *handler) registerPublicPluginRoutes(limiter *authRateLimiter) bool {
 		if route.host == pluginsdk.RouteHostBase {
 			mux = h.baseMux
 		}
-		if route.direct() && route.path != "/" && routedByHost(mux, route.path) {
+		if route.direct() && route.path != "/" && mux.routes(route.path) {
 			h.logger.Warn("plugin route refused", "plugin", route.plugin, "host", hostName(route.host), "path", route.path, "reason", "the host routes this path")
 			continue
 		}
 		handler := limiter.middleware(h.publicPluginHandler(route))
+		// Plugin patterns are not host routes: they stay out of the
+		// segments a later claim is checked against.
 		for _, pattern := range route.patterns() {
-			mux.HandleFunc(pattern, handler)
+			mux.ServeMux.HandleFunc(pattern, handler)
 		}
 		root = root || route.direct() && route.path == "/"
 	}
 	return root
-}
-
-// routedByHost reports whether mux already routes path or a path below it.
-func routedByHost(mux *http.ServeMux, path string) bool {
-	for _, target := range []string{path, path + "/", path + "/x"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			if _, pattern := mux.Handler(&http.Request{Method: method, Host: "localhost", URL: &url.URL{Path: target}}); pattern != "" {
-				return true
-			}
-		}
-	}
-	return false
 }

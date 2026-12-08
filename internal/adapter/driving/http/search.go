@@ -23,7 +23,7 @@ type searchManager interface {
 }
 
 // The Search screen is open to every member of the organization.
-func (h *handler) registerSearchRoutes(mux *http.ServeMux) {
+func (h *handler) registerSearchRoutes(mux *routeMux) {
 	mux.HandleFunc("GET /o/{organizationSlug}/search", h.requireOrganizationMember(h.search))
 }
 
