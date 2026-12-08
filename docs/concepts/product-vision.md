@@ -140,13 +140,13 @@ domain, member, and collection rules on every call.
   enabled it.
 - Plugin pages render inside the RAG shell, with their own navigation, behind
   permissions granted to RAG roles. A plugin may also declare anonymous
-  public routes, under every protection of the host. A plugin can keep its own data, receive
-  RAG's change events, render blocks in RAG pages, and serve extension
-  services that a core context consumes through a port of its own
-  ([Plugins](../development/plugins.md)).
+  public routes, under every protection of the host. A plugin can keep its
+  own data, receive RAG's change events, render blocks in RAG pages, and
+  serve extension services that a core context consumes through a port of
+  its own ([Plugins](../development/plugins.md)).
 - No document, passage, extracted text, index content, collection grant,
-  source credential or access token ever reaches a plugin. Events carry identifiers; views carry identifiers,
-  names, slugs, roles and statuses.
+  source credential or access token ever reaches a plugin. Events carry
+  identifiers; views carry identifiers, names, slugs, roles and statuses.
 - A plugin never receives RAG's credentials, its environment, or access to a
   core table or a tenant index schema. It owns one database role and one
   schema, and reads the core only through the frozen views of
