@@ -17,7 +17,13 @@ plugin use any license when it:
 2. communicates with it only through the SDK gRPC services and, for a plugin
    that serves a user interface, the HTTP requests the host forwards under the
    SDK contract;
-3. incorporates no source code of the core other than the SDK.
+3. reaches the database, if at all, only under its own role
+   `rag_plugin_<name>`, to manage its own schema `plugin_<name>` and to read
+   the published `plugin_api_*` views;
+4. incorporates no source code of the core other than the SDK.
+
+Any other database access, to a core table, a tenant index schema, another
+plugin's schema or under another role, stays outside the exception.
 
 Bundled plugins under `plugins/` are part of the core: they are AGPL
 `package main` programs of the root module. Like a private plugin, they build
