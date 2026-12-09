@@ -89,6 +89,12 @@ func (s *TenancyStore) ListTenantAccounts(ctx context.Context, tenantID string) 
 func (s *TenancyStore) CreateAccount(ctx context.Context, actor domain.Actor, input domain.AccountCreation) (domain.Account, error) {
 	var item domain.Account
 	err := withTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
+		if err := lockTenantOwners(ctx, tx, actor.TenantID); err != nil {
+			return err
+		}
+		if err := requireMemberCapacity(ctx, tx, actor.TenantID, ""); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO users (tenant_id, email, tenant_role) VALUES ($1, $2, $3) RETURNING tenant_id, id, email, COALESCE(display_name, ''), tenant_role`, actor.TenantID, input.Email, input.TenantRole).
 			Scan(&item.TenantID, &item.UserID, &item.Email, &item.DisplayName, &item.TenantRole); err != nil {
 			return err
@@ -322,6 +328,11 @@ func (s *TenancyStore) SetAccountStatus(ctx context.Context, actor domain.Actor,
 		}
 		if disabled && account.TenantRole == domain.TenantRoleOwner {
 			if err := requireAnotherTenantOwner(ctx, tx, actor.TenantID, userID); err != nil {
+				return err
+			}
+		}
+		if !disabled {
+			if err := requireMemberCapacity(ctx, tx, actor.TenantID, userID); err != nil {
 				return err
 			}
 		}

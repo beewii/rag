@@ -154,6 +154,8 @@
   "notice.control_plane.message": "This managed deployment lets the external control plane own tenancy state, so the application console is read-only.",
   "notice.last_owner.title": "Last owner",
   "notice.last_owner.message": "This is the last remaining owner. Appoint another owner before removing this one.",
+  "notice.member_limit.title": "Member limit",
+  "notice.member_limit.message": "This tenant has as many active members as its limit allows. Suspend another member before adding or reactivating one.",
   "notice.plugin_unavailable.title": "Plugin unavailable",
   "notice.plugin_unavailable.message": "This plugin cannot answer right now. Try again in a moment.",
   "notice.plugin_upstream.title": "Plugin error",

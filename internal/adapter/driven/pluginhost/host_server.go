@@ -46,6 +46,11 @@ type hostServer struct {
 	secrets     bool
 	activations Activations
 	logger      *slog.Logger
+	// tenancy, ownership and commands serve the tenancy commands: commands
+	// is what the process the connection belongs to declared.
+	tenancy   Tenancy
+	ownership map[string]string
+	commands  map[string]bool
 }
 
 func (s *hostServer) GetConfig(ctx context.Context, request *pluginv1.GetConfigRequest) (*pluginv1.GetConfigResponse, error) {

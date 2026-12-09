@@ -317,6 +317,18 @@ locks keyed by tenant or organization. Counts and writes run in the same
 read-committed transaction after acquiring the lock, so concurrent removals of
 different owners cannot both succeed, even across replicas.
 
+## Member limit
+
+A tenant may carry a limit of active members, which a platform plugin sets
+([Tenancy commands](../development/plugins.md#tenancy-commands)); it is no
+part of the tenant representation. A member PUT that would activate one more
+account once the active accounts of the tenant, owners included, reach the
+limit, a new active member or a suspended one reactivated, returns
+`409 member_limit`, without changing any fields, timestamps or audit events. A
+suspended member, an identical or other change to an active one, and a
+suspension pass at any count; a limit lowered below the count suspends nobody.
+The check runs under the same tenant owner lock as the last-owner guard.
+
 ## Members and identities
 
 The provisioning listener uses no CORS, browser sessions or HTMX. GET/list reads

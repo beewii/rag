@@ -20,6 +20,9 @@ var (
 	// ErrLastOwner protects the only remaining owner of a tenant or an
 	// organization, whose removal would leave nobody able to restore access.
 	ErrLastOwner = errors.New("record is the last remaining owner")
+	// ErrMemberLimit refuses a write that would give a tenant more active
+	// members than its limit.
+	ErrMemberLimit = errors.New("tenant has reached its active member limit")
 )
 
 type ValidationError struct {

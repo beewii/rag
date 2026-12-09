@@ -25,8 +25,9 @@
 // serve: a route off the plugin's host (tenant host for a tenant plugin, base
 // host for a platform plugin), a principal route of a tenant plugin, a member
 // route of a platform plugin, an anonymous route that is not a whole
-// document, a navigation entry that leads to no signed-in route, and slots,
-// event types, commands or extension services. A data schema version is
+// document, a navigation entry that leads to no signed-in route, slots,
+// event types, extension services, and any command other than the five
+// tenancy commands. A data schema version is
 // accepted for information: the plugin migrates its own schema. After
 // Initialize, a plugin that declares routes must report a UI port. A process
 // whose manifest is accepted records the default roles of its permissions
@@ -77,6 +78,15 @@
 // an exited process as ErrUnavailable, without a restart; OnTenantPurge logs
 // each failure and returns nothing. Uninstall starts one plugin alone with
 // PLUGIN_LIFECYCLE=uninstall, calls OnUninstall and stops it, without Start.
+//
+// The Host service serves the tenancy commands through Options.Tenancy, which
+// serve alone sets, and checks each call in order before reaching it: a
+// platform plugin (PermissionDenied otherwise), the command in the manifest
+// of the process the connection belongs to (PermissionDenied), and every
+// resource the command writes owned locally in Options.Ownership
+// (FailedPrecondition), the whole bootstrap set for CreateTenant. The actor
+// is urn:rag:actor:plugin:<verified name> with a fresh request ID. Without
+// Options.Tenancy a call that passes these checks answers Unimplemented.
 //
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin

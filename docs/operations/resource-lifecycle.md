@@ -25,7 +25,12 @@ an email/webhook already sent.
 
 Locally owned types reject lifecycle mutations with `409 resource_owned_locally`.
 All routes retain mTLS, URI rate limiting, request IDs and no-store responses.
-There is no cancellation or resurrection API. PUT on a deleted resource or inside
+The provisioning API has no cancellation or resurrection route. A platform
+plugin can take back a tenant deletion until its purge is due, export
+confirmed and retention over, with the `CancelTenantDeletion` Host command
+([Tenancy commands](../development/plugins.md#tenancy-commands)): the tenant
+stays suspended, its deletion metadata and export confirmation go, and one
+`tenant.status_changed.v1` fact is published. PUT on a deleted resource or inside
 a deleted parent returns `410 resource_deleted`; console mutation paths refuse
 it too and hide the corresponding existing forms. Unique keys stay reserved
 until physical purge. After purge GET is 404; PUT may create a fresh resource,

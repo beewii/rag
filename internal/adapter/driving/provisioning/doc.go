@@ -18,7 +18,8 @@
 // The default budget is 600 requests per minute; CLI configuration overrides it.
 // Last active owner demotion or suspension returns 409 last_owner. Persistence
 // serializes the check and write within the tenant or organization; bootstrap
-// and parent suspension remain allowed.
+// and parent suspension remain allowed. A member PUT that would activate an
+// account beyond the tenant's active member limit returns 409 member_limit.
 // Integration tests run the five writes against a disposable managed process
 // and PostgreSQL through make test-contract. The independent App Covenant
 // runner then exercises S-01-S-13. All applicable provisioning assertions must pass

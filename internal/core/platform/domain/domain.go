@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -14,13 +15,36 @@ var (
 	ErrForbidden = errors.New("platform permission required")
 	ErrNotFound  = errors.New("platform record not found")
 	ErrConflict  = errors.New("platform record conflicts with existing data")
+	// ErrPurgeDue refuses to cancel a deletion whose purge may have begun:
+	// its export is confirmed and its retention is over.
+	ErrPurgeDue = errors.New("tenant purge is due")
 )
 
 type ValidationError struct{ Field, Message string }
 
 func (e *ValidationError) Error() string { return fmt.Sprintf("%s: %s", e.Field, e.Message) }
 
-type Actor struct{ PrincipalID, PlatformRole, RequestID string }
+// Actor is the platform administrator, by principal and platform role, or a
+// platform plugin, by URI, whose Host commands the plugin host authorizes
+// against its manifest and the resource ownership before calling.
+type Actor struct{ PrincipalID, PlatformRole, RequestID, URI string }
+
+// PluginActorPrefix starts the URI of a plugin actor, followed by its name.
+const PluginActorPrefix = "urn:rag:actor:plugin:"
+
+var (
+	pluginActorURI = regexp.MustCompile(`^urn:rag:actor:plugin:[a-z](-?[a-z0-9]){0,62}$`)
+	requestID      = regexp.MustCompile(`^[0-9a-f]{32}$`)
+)
+
+// PluginActor is the actor of a Host command of the named plugin; its facts
+// share requestID, 32 lowercase hexadecimal digits.
+func PluginActor(name, requestID string) Actor {
+	return Actor{URI: PluginActorPrefix + name, RequestID: requestID}
+}
+
+// IsPlugin reports whether the actor is a plugin.
+func (a Actor) IsPlugin() bool { return a.URI != "" }
 
 type Status string
 
@@ -44,6 +68,12 @@ const (
 type CreateTenant struct{ Slug, Name, Domain, OwnerEmail string }
 
 func Authorize(actor Actor) error {
+	if actor.IsPlugin() {
+		if actor.PrincipalID != "" || actor.PlatformRole != "" || !pluginActorURI.MatchString(actor.URI) || !requestID.MatchString(actor.RequestID) {
+			return ErrForbidden
+		}
+		return nil
+	}
 	if actor.PlatformRole != "admin:platform" || !canonicalUUID(actor.PrincipalID) {
 		return ErrForbidden
 	}

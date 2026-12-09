@@ -70,7 +70,10 @@ feature say which. In particular:
   the tasks, which the next synchronization queues again; rolling back the
   extraction outcome drops it from the catalog;
 - plugin activation (`000040`) refuses to roll back while any offer,
-  activation or activation audit row exists.
+  activation or activation audit row exists;
+- the plugin tenancy commands (`000042`) refuse to roll back while a platform
+  fact names a plugin, and the member limit (`000043`) while a tenant has a
+  limit.
 
 ## Source URL requirement
 
