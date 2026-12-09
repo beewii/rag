@@ -8,6 +8,15 @@
 // first account, organization and membership in the same transaction; request
 // IDs connect their facts without exposing the actor in the publication data.
 // Deleted tenants remain visible without mutation actions until scheduled purge.
-// The provisioning lifecycle owns deletion and export acknowledgement; platform
-// status changes never reactivate a resource pending deletion.
+// The provisioning lifecycle owns export acknowledgement; platform status
+// changes never reactivate a resource pending deletion.
+//
+// A platform plugin acts through the Host commands as its own actor,
+// urn:rag:actor:plugin:<name> with a request ID, which Authorize accepts in
+// place of the platform administrator: the plugin host has already checked
+// the plugin's scope, its declared commands and local ownership. A tenant it
+// creates links no principal, and its facts name the plugin. The plugin alone
+// schedules and cancels a tenant deletion, cancellation leaving the tenant
+// suspended until it is reactivated, and sets the tenant's active member
+// limit, 0 for none, which the tenancy stores enforce on every activation.
 package platform

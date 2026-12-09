@@ -438,6 +438,8 @@ func (h *handler) handleError(w http.ResponseWriter, r *http.Request, operation,
 		status, code, message = http.StatusConflict, "principal_conflict", "The identity already has an account in this tenant."
 	case errors.Is(err, tenantdomain.ErrLastOwner):
 		status, code, message = http.StatusConflict, "last_owner", "The last active owner cannot be removed."
+	case errors.Is(err, tenantdomain.ErrMemberLimit):
+		status, code, message = http.StatusConflict, "member_limit", "The tenant has reached its active member limit."
 	default:
 		h.logger.ErrorContext(r.Context(), "provisioning operation failed", "request_id", r.Context().Value(requestIDKey), "client_uri_san", r.Context().Value(clientURIKey), "operation", operation, "tenant_id", tenantID, "resource_id", resourceID, "error_type", fmt.Sprintf("%T", err))
 	}

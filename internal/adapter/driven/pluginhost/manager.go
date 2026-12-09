@@ -50,6 +50,11 @@ type Options struct {
 	SecretsEnabled  bool
 	Activations     Activations
 	Grants          Grants
+	// Tenancy serves the tenancy commands of platform plugins, for the
+	// resources Ownership maps to local; nil answers them Unimplemented, as
+	// in a process that serves no page.
+	Tenancy   Tenancy
+	Ownership map[string]string
 }
 
 // Activations reports whether a tenant plugin serves a tenant: offered to it
@@ -363,7 +368,7 @@ func (m *Manager) launchFor(ctx context.Context, found candidate, lifecycle stri
 		StartTimeout:     m.options.StartTimeout,
 		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
 	})
-	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, activations: m.options.Activations, logger: m.options.Logger}
+	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, activations: m.options.Activations, logger: m.options.Logger, tenancy: m.options.Tenancy, ownership: m.options.Ownership}
 	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
 	// A lifecycle operation serves nothing, so it records no grant.
 	if err == nil && lifecycle == "" {
@@ -430,6 +435,10 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 	// The scope decides which tenants the Host service serves the plugin,
 	// so it is set before the service starts.
 	host.scope = manifest.Scope
+	host.commands = map[string]bool{}
+	for _, command := range manifest.Commands {
+		host.commands[command] = true
+	}
 	brokerID := plugin.Broker.NextId()
 	go plugin.Broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
 		server := grpc.NewServer(options...)

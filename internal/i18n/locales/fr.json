@@ -154,6 +154,8 @@
   "notice.control_plane.message": "Dans ce déploiement géré, le plan de contrôle externe gère l'état des locataires : la console de l'application est en lecture seule.",
   "notice.last_owner.title": "Dernier propriétaire",
   "notice.last_owner.message": "C'est le dernier propriétaire. Nommez un autre propriétaire avant de retirer celui-ci.",
+  "notice.member_limit.title": "Limite de membres",
+  "notice.member_limit.message": "Ce locataire compte déjà autant de membres actifs que sa limite le permet. Suspendez un autre membre avant d'en ajouter ou d'en réactiver un.",
   "notice.plugin_unavailable.title": "Plugin indisponible",
   "notice.plugin_unavailable.message": "Ce plugin ne peut pas répondre pour le moment. Réessayez dans un instant.",
   "notice.plugin_upstream.title": "Erreur du plugin",

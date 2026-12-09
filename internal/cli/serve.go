@@ -17,6 +17,7 @@ import (
 	githubadapter "github.com/beewii/rag/internal/adapter/driven/github"
 	"github.com/beewii/rag/internal/adapter/driven/oidc"
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
+	"github.com/beewii/rag/internal/adapter/driven/pluginhost"
 	httpadapter "github.com/beewii/rag/internal/adapter/driving/http"
 	provisioningadapter "github.com/beewii/rag/internal/adapter/driving/provisioning"
 	"github.com/beewii/rag/internal/config"
@@ -87,7 +88,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	tenancy := tenantservice.New(persistence.NewTenancyStore(publicPool))
 	var platform *platformservice.Service
 	if cfg.LocalAdministration() {
-		platform = platformservice.New(persistence.NewPlatformStore(publicPool), baseURL.Hostname())
+		platform = platformservice.New(persistence.NewPlatformStore(publicPool), baseURL.Hostname(), cfg.DeletionRetention)
 	}
 	trustedProxies, err := cfg.TrustedProxyPrefixes()
 	if err != nil {
@@ -127,7 +128,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	}
 	var pluginPages pluginUI
 	if cfg.PluginsDir != "" {
-		activation, plugins, err := newPluginRuntime(ctx, cfg, logger, publicPool)
+		// Platform plugins administer tenants only where the deployment
+		// administers them locally.
+		var tenancy pluginhost.Tenancy
+		if platform != nil {
+			tenancy = platform
+		}
+		activation, plugins, err := newPluginRuntime(ctx, cfg, logger, publicPool, tenancy)
 		if err != nil {
 			return err
 		}

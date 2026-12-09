@@ -215,6 +215,18 @@ func (s *UserStore) EnsureUser(ctx context.Context, actor domain.ProvisioningAct
 		if err != nil {
 			return err
 		}
+		if !disabled {
+			var active bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2 AND disabled_at IS NULL)`,
+				account.TenantID, account.UserID).Scan(&active); err != nil {
+				return err
+			}
+			if !active {
+				if err := requireMemberCapacity(ctx, tx, account.TenantID, account.UserID); err != nil {
+					return err
+				}
+			}
+		}
 		var created, changed bool
 		err = tx.QueryRow(ctx, `
 			WITH previous AS (

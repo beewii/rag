@@ -3,8 +3,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/beewii/rag/internal/core/platform/domain"
 	"github.com/beewii/rag/internal/core/platform/port/driven"
@@ -13,14 +15,15 @@ import (
 type Service struct {
 	store            driven.Store
 	reservedHostname string
+	retention        time.Duration
 }
 
-func New(store driven.Store, reservedHostname ...string) *Service {
-	reserved := ""
-	if len(reservedHostname) > 0 {
-		reserved = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(reservedHostname[0])), ".")
-	}
-	return &Service{store: store, reservedHostname: reserved}
+// New serves the platform operations. reservedHostname is the shared
+// application origin no tenant may claim; retention is how long a tenant
+// stays pending deletion before its purge.
+func New(store driven.Store, reservedHostname string, retention time.Duration) *Service {
+	reserved := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(reservedHostname)), ".")
+	return &Service{store: store, reservedHostname: reserved, retention: retention}
 }
 
 func (s *Service) ListTenants(ctx context.Context, actor domain.Actor) ([]domain.Tenant, error) {
@@ -84,4 +87,54 @@ func (s *Service) SetDomainStatus(ctx context.Context, actor domain.Actor, tenan
 		return fmt.Errorf("set platform domain status: %w", err)
 	}
 	return nil
+}
+
+// ScheduleTenantDeletion, CancelTenantDeletion and SetTenantLimits serve the
+// Host commands of platform plugins only.
+func (s *Service) ScheduleTenantDeletion(ctx context.Context, actor domain.Actor, tenantID string) error {
+	tenantID, err := authorizePlugin(actor, tenantID)
+	if err != nil {
+		return err
+	}
+	if s.retention < time.Second || s.retention > 3650*24*time.Hour {
+		return errors.New("invalid deletion retention")
+	}
+	if err := s.store.ScheduleTenantDeletion(ctx, actor, tenantID, s.retention); err != nil {
+		return fmt.Errorf("schedule platform tenant deletion: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) CancelTenantDeletion(ctx context.Context, actor domain.Actor, tenantID string) error {
+	tenantID, err := authorizePlugin(actor, tenantID)
+	if err != nil {
+		return err
+	}
+	if err := s.store.CancelTenantDeletion(ctx, actor, tenantID); err != nil {
+		return fmt.Errorf("cancel platform tenant deletion: %w", err)
+	}
+	return nil
+}
+
+// SetTenantLimits sets how many active members the tenant may have, 0 for
+// no limit. A lower limit suspends nobody: it refuses the next activations.
+func (s *Service) SetTenantLimits(ctx context.Context, actor domain.Actor, tenantID string, maxActiveMembers uint32) error {
+	tenantID, err := authorizePlugin(actor, tenantID)
+	if err != nil {
+		return err
+	}
+	if err := s.store.SetTenantLimits(ctx, actor, tenantID, int64(maxActiveMembers)); err != nil {
+		return fmt.Errorf("set platform tenant limits: %w", err)
+	}
+	return nil
+}
+
+func authorizePlugin(actor domain.Actor, tenantID string) (string, error) {
+	if err := domain.Authorize(actor); err != nil {
+		return "", err
+	}
+	if !actor.IsPlugin() {
+		return "", domain.ErrForbidden
+	}
+	return domain.NormalizeID(tenantID)
 }

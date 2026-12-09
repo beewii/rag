@@ -396,4 +396,16 @@
 // without a tenant context; the function returns nothing for a host session,
 // so they widen no host read. Plugin roles get no grant on a core table or
 // an index schema. The rollback keeps the plugin roles and schemas.
+// Migration 000042 lets platform facts name a plugin actor (actor_uri), lets
+// the application role record tenant facts of a plugin through
+// record_plugin_tenancy_event, which takes plugin URIs only, so it still
+// writes no other URI actor, and gives it two tenant-only lifecycle functions:
+// schedule_tenant_deletion over schedule_resource_deletion, and
+// cancel_tenant_deletion over cancel_resource_deletion, which under the
+// exclusive lifecycle lock clears deleted_at, keeps disabled_at, drops the
+// deletion record with its export confirmation and records status_changed.
+// Migration 000043 adds tenants.max_active_members, 0 for none; its
+// tenant.limits_changed fact takes no feed sequence and is never published.
+// Account activations in the console and provisioning stores check it after
+// lockTenantOwners, which PlatformStore.SetTenantLimits takes too.
 package persistence

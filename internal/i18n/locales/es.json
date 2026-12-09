@@ -154,6 +154,8 @@
   "notice.control_plane.message": "En este despliegue gestionado, el plano de control externo gestiona el estado de los inquilinos, por lo que la consola de la aplicación es de solo lectura.",
   "notice.last_owner.title": "Último propietario",
   "notice.last_owner.message": "Es el último propietario. Nombre otro propietario antes de retirar este.",
+  "notice.member_limit.title": "Límite de miembros",
+  "notice.member_limit.message": "Este inquilino ya tiene tantos miembros activos como permite su límite. Suspenda otro miembro antes de añadir o reactivar uno.",
   "notice.plugin_unavailable.title": "Plugin no disponible",
   "notice.plugin_unavailable.message": "Este plugin no puede responder en este momento. Inténtelo de nuevo en un instante.",
   "notice.plugin_upstream.title": "Error del plugin",

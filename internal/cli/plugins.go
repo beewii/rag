@@ -38,9 +38,10 @@ func (p pluginUI) activations() httpadapter.PluginActivation {
 type pluginHooks struct{ *pluginhost.Manager }
 
 // newPluginRuntime builds the activation service and the plugin manager over
-// an application pool, and starts the manager.
-func newPluginRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*pluginsvc.Service, *pluginhost.Manager, error) {
-	activation, manager, err := newPluginManager(cfg, logger, pool)
+// an application pool, and starts the manager. Only serve passes tenancy, so
+// no other command lets a plugin administer tenants.
+func newPluginRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, tenancy pluginhost.Tenancy) (*pluginsvc.Service, *pluginhost.Manager, error) {
+	activation, manager, err := newPluginManager(cfg, logger, pool, tenancy)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -52,7 +53,7 @@ func newPluginRuntime(ctx context.Context, cfg config.Config, logger *slog.Logge
 
 // newPluginManager builds the activation service and the plugin manager over
 // an application pool, without starting a plugin.
-func newPluginManager(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*pluginsvc.Service, *pluginhost.Manager, error) {
+func newPluginManager(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, tenancy pluginhost.Tenancy) (*pluginsvc.Service, *pluginhost.Manager, error) {
 	secretKey := cfg.PluginsSecretKeyBytes()
 	settings, err := persistence.NewPluginSettingsStore(pool, secretKey)
 	if err != nil {
@@ -63,7 +64,7 @@ func newPluginManager(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool
 	if err != nil {
 		return nil, nil, err
 	}
-	manager := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, Env: cfg.PluginEnv, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0, Activations: activation, Grants: persistence.NewPluginGrantStore(pool)})
+	manager := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, Env: cfg.PluginEnv, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0, Activations: activation, Grants: persistence.NewPluginGrantStore(pool), Tenancy: tenancy, Ownership: cfg.Ownership()})
 	hooks.Manager = manager
 	return activation, manager, nil
 }
@@ -112,7 +113,7 @@ func uninstallPlugin(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return err
 	}
 	defer pool.Close()
-	_, manager, err := newPluginManager(cfg, logger, pool)
+	_, manager, err := newPluginManager(cfg, logger, pool, nil)
 	if err != nil {
 		return err
 	}

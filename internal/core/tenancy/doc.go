@@ -55,6 +55,9 @@
 // Its narrow store port requires atomic conditional deletion, journal facts and
 // last-owner protection; missing unconditional leaves succeed. Parent deletion
 // and dependent product-resource cleanup are outside this service.
+// ErrMemberLimit refuses a write that would activate an account, new or
+// suspended, beyond the tenant's active member limit; persistence checks it
+// under the tenant owner lock, which a limit change takes too.
 // Lifecycle validates scheduled parent deletion and explicit version-bound
 // export acknowledgement through a consumer-owned port. Deleted state is readable
 // but not a PUT input. Persistence freezes subtrees, preserves last owners and

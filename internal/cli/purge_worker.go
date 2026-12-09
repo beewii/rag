@@ -54,7 +54,7 @@ func startPurgePlugins(ctx context.Context, cfg config.Config, logger *slog.Logg
 	if err != nil {
 		return nil, nil, err
 	}
-	activation, manager, err := newPluginRuntime(ctx, cfg, logger, pool)
+	activation, manager, err := newPluginRuntime(ctx, cfg, logger, pool, nil)
 	if err != nil {
 		pool.Close()
 		return nil, nil, err

@@ -181,7 +181,8 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 // platform plugin serves the base host: administration routes under the
 // platform console, principal routes under /me, anonymous routes as public
 // routes. An anonymous route answers a whole document, since a visitor has
-// no shell, and no navigation entry leads to one.
+// no shell, and no navigation entry leads to one. A platform plugin may
+// declare the tenancy commands of the Host service, and no other command.
 func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 	consoleHost := pluginv1.RouteHost_ROUTE_HOST_TENANT
 	served := map[pluginv1.RouteAccess]bool{pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS: true, pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN: true, pluginv1.RouteAccess_ROUTE_ACCESS_MEMBER: true}
@@ -204,13 +205,17 @@ func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 			return fmt.Errorf("navigation[%d].path: %q leads to no signed-in route on the %s", i, entry.GetPath(), hostWord(consoleHost))
 		}
 	}
+	for i, command := range descriptor.GetCommands() {
+		if !tenancyCommands[command] {
+			return fmt.Errorf("commands[%d]: this host serves no command %q", i, command)
+		}
+	}
 	for _, section := range []struct {
 		field    string
 		declared bool
 	}{
 		{"slots", len(descriptor.GetSlots()) > 0},
 		{"event_types", len(descriptor.GetEventTypes()) > 0},
-		{"commands", len(descriptor.GetCommands()) > 0},
 		{"extension_services", len(descriptor.GetExtensionServices()) > 0},
 	} {
 		if section.declared {

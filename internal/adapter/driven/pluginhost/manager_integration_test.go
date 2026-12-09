@@ -554,6 +554,55 @@ func TestManagerCallsTheLifecycleHooks(t *testing.T) {
 	}
 }
 
+// A platform plugin reaches through a real handshake the tenancy commands it
+// declares and no other, as itself; a manager without the tenancy service,
+// as in the purge worker, serves none of them.
+func TestManagerServesTheDeclaredTenancyCommands(t *testing.T) {
+	const tenant = "00000000-0000-0000-0000-0000000000c1"
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buildFixture(t, dir, "tenancy", "./testdata/tenancy")
+	run := func(tenancy Tenancy) string {
+		commandLog := filepath.Join(t.TempDir(), "commands.log")
+		manager := New(Options{Dir: dir, StartTimeout: 5 * time.Second, RestartCooldown: time.Hour, Logger: slog.New(slog.DiscardHandler),
+			Env:       map[string]map[string]string{"tenancy": {"COMMAND_LOG": commandLog, "COMMANDS": "SetTenantLimits,CancelTenantDeletion"}},
+			Tenancy:   tenancy,
+			Ownership: localOwnership(),
+		})
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer manager.Shutdown()
+		manager.OnTenantPurge(t.Context(), tenant, nil)
+		got, err := os.ReadFile(commandLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(got)
+	}
+	tenancy := &fakeTenancy{}
+	want := "CreateTenant PermissionDenied\nSetTenantStatus PermissionDenied\nScheduleTenantDeletion PermissionDenied\nCancelTenantDeletion OK\nSetTenantLimits OK\n"
+	if got := run(tenancy); got != want {
+		t.Fatalf("commands:\n%s\nwant:\n%s", got, want)
+	}
+	tenancy.mu.Lock()
+	defer tenancy.mu.Unlock()
+	if !slices.Equal(tenancy.calls, []string{"CancelTenantDeletion:" + tenant, "SetTenantLimits:" + tenant}) || tenancy.limit != 3 {
+		t.Fatalf("calls = %v, limit = %d", tenancy.calls, tenancy.limit)
+	}
+	for _, actor := range tenancy.actors {
+		if actor.URI != "urn:rag:actor:plugin:tenancy" {
+			t.Fatalf("actor = %+v", actor)
+		}
+	}
+	want = "CreateTenant Unimplemented\nSetTenantStatus Unimplemented\nScheduleTenantDeletion Unimplemented\nCancelTenantDeletion Unimplemented\nSetTenantLimits Unimplemented\n"
+	if got := run(nil); got != want {
+		t.Fatalf("commands without tenancy:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // Uninstall starts the named plugin alone, marked, calls its hook and stops
 // it.
 func TestManagerUninstallsOnePlugin(t *testing.T) {

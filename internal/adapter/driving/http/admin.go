@@ -272,6 +272,8 @@ func (h *handler) tenancyFailure(w http.ResponseWriter, r *http.Request, operati
 		h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
 	case errors.Is(err, tenantdomain.ErrLastOwner):
 		h.renderPageOrFragment(w, r, http.StatusConflict, lastOwnerPage(), lastOwnerMain())
+	case errors.Is(err, tenantdomain.ErrMemberLimit):
+		h.renderPageOrFragment(w, r, http.StatusConflict, memberLimitPage(), memberLimitMain())
 	case errors.Is(err, tenantdomain.ErrConflict), errors.Is(err, tenantdomain.ErrDeleted):
 		h.renderPageOrFragment(w, r, http.StatusConflict, conflictPage(), conflictMain())
 	case errors.As(err, &validation):

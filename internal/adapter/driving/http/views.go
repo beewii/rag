@@ -339,6 +339,13 @@ func lastOwnerMain() templ.Component {
 	return noticeMain("notice.last_owner.title", "notice.last_owner.title", "notice.last_owner.message")
 }
 
+func memberLimitPage() templ.Component {
+	return noticePage("notice.member_limit.title", "notice.member_limit.title", "notice.member_limit.message")
+}
+func memberLimitMain() templ.Component {
+	return noticeMain("notice.member_limit.title", "notice.member_limit.title", "notice.member_limit.message")
+}
+
 func conflictPage() templ.Component {
 	return noticePage("notice.conflict.title", "notice.conflict.title", "notice.conflict.message")
 }

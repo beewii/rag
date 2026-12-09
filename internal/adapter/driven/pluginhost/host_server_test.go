@@ -292,26 +292,13 @@ func TestHostServerValidatesInstanceCallsBeforeTheStore(t *testing.T) {
 	}
 }
 
-// The tenancy commands of the contract this host does not serve yet answer
-// Unimplemented and never reach the settings store.
-func TestHostServerAnswersUnservedCallsUnimplemented(t *testing.T) {
-	settings := &fakeSettings{}
-	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
-	ctx := t.Context()
-	calls := map[string]func() error{
-		"CreateTenant": func() error { _, err := client.CreateTenant(ctx, &pluginv1.CreateTenantRequest{}); return err },
-		"SetTenantLimits": func() error {
-			_, err := client.SetTenantLimits(ctx, &pluginv1.SetTenantLimitsRequest{})
-			return err
-		},
-	}
-	for name, call := range calls {
-		if err := call(); status.Code(err) != codes.Unimplemented {
-			t.Errorf("%s error = %v, want Unimplemented", name, err)
-		}
-	}
-	if len(settings.plugins) != 0 {
-		t.Fatalf("the store was reached: %v", settings.plugins)
+// A host without the tenancy service, as in the purge worker, answers the
+// tenancy commands Unimplemented, even to a platform plugin that declares
+// them.
+func TestHostServerWithoutTenancyAnswersCommandsUnimplemented(t *testing.T) {
+	client := dialHost(t, &hostServer{plugin: "example", scope: pluginsdk.ScopePlatform, commands: map[string]bool{"CreateTenant": true}, ownership: localOwnership(), logger: slog.New(slog.DiscardHandler)})
+	if _, err := client.CreateTenant(t.Context(), &pluginv1.CreateTenantRequest{}); status.Code(err) != codes.Unimplemented {
+		t.Fatalf("error = %v, want Unimplemented", err)
 	}
 }
 

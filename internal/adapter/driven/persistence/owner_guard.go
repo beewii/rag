@@ -52,3 +52,23 @@ func requireAnotherTenantOwner(ctx context.Context, tx pgx.Tx, tenantID, userID 
 	}
 	return nil
 }
+
+// requireMemberCapacity refuses to activate userID, a new account or a
+// suspended one, when the tenant already has as many active members as its
+// limit, 0 meaning none. Call it after lockTenantOwners, which a limit change
+// takes too, so two activations never share the last place. A write that
+// activates nobody never calls it, so lowering a limit suspends no one and
+// still lets active accounts change.
+func requireMemberCapacity(ctx context.Context, tx pgx.Tx, tenantID, userID string) error {
+	var full bool
+	if err := tx.QueryRow(ctx, `
+		SELECT t.max_active_members > 0 AND t.max_active_members <= (
+			SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.id::text <> $2 AND u.disabled_at IS NULL)
+		FROM tenants t WHERE t.id = $1`, tenantID, userID).Scan(&full); err != nil {
+		return err
+	}
+	if full {
+		return domain.ErrMemberLimit
+	}
+	return nil
+}

@@ -102,8 +102,9 @@ shell, or set `FullDocument` and answer a whole document; an anonymous route
 always sets it. The host refuses any other declaration until it serves it: a
 route on the other host of its scope, a principal route of a tenant plugin, a
 member route of a platform plugin, a navigation entry that leads to an
-anonymous route, and any slot, event type, command or extension service. No
-plugin runs with part of its manifest ignored.
+anonymous route, any slot, event type or extension service, and any command
+other than the [tenancy commands](#tenancy-commands). No plugin runs with part
+of its manifest ignored.
 
 | Field | Meaning and rule |
 | --- | --- |
@@ -114,7 +115,7 @@ plugin runs with part of its manifest ignored.
 | `Slots` | `Name`, a dotted lower-case host slot unique in the plugin, such as `tenant.home`. |
 | `EventTypes` | Change events of RAG, `<resource>.<action>.v<n>` with `n` from 1, such as `member.updated.v1`. |
 | `RedirectOrigins` | Bare https origins on a lower-case DNS name, such as `https://pay.example.com` or `https://pay.example.com:8443`: a port without leading zeros, no IP address, user, path, trailing slash, query or fragment. |
-| `Commands` | Host command names, such as `CreateTenant`. Only a platform plugin declares any. |
+| `Commands` | The [tenancy commands](#tenancy-commands) the plugin calls, such as `CreateTenant` (the `Command*` constants). Only a platform plugin declares any. |
 | `DataSchemaVersion` | The version of the plugin's own database schema, for information; 0 means none. The plugin migrates its schema itself (see [Data](#data)). |
 | `ExtensionServices` | Full names of the product gRPC services the plugin serves next to `Plugin`, such as `acme.billing.v1.Invoices`. |
 
@@ -209,8 +210,7 @@ the key as additional data, so it never opens as a tenant secret. A host
 older than these calls answers them `Unimplemented`.
 
 This host serves the configuration and secret calls, per tenant and per
-instance. The calls of `TenancyCommands`, such as `CreateTenant`, answer
-`Unimplemented`.
+instance, and the [tenancy commands](#tenancy-commands).
 
 - Tenant IDs are lowercase UUIDs; secret keys match `^[a-z][a-z0-9_.-]{0,62}$`.
 - Configuration JSON and secret values are limited to 64 KiB; a configuration
@@ -233,6 +233,56 @@ instance. The calls of `TenancyCommands`, such as `CreateTenant`, answer
   without details. The tenant purge removes the settings.
 - Settings are not part of the provisioning export, so they must never hold
   personal data.
+
+## Tenancy commands
+
+A platform plugin administers the tenants of a deployment that owns them
+locally, such as a billing plugin that opens a tenant on payment, through the
+`TenancyCommands` of the Host service, which the SDK `HostClient`
+implements. It declares each command it calls in `Manifest.Commands`.
+
+| Command | Effect |
+| --- | --- |
+| `CreateTenant` | Opens a tenant as the platform console does: the tenant, its optional domain, the Home organization, an owner account for the email, which receives the access email, and its owner membership. Returns the tenant ID. |
+| `SetTenantStatus` | Suspends (`TenantSuspended`) or reactivates (`TenantActive`) the tenant. |
+| `ScheduleTenantDeletion` | Suspends and freezes the tenant, as the provisioning `DELETE` does; the worker purges it once `RAG_DELETION_RETENTION` has passed and its export is confirmed ([Resource deletion](../operations/resource-lifecycle.md)). A repeated call keeps the first schedule. |
+| `CancelTenantDeletion` | Takes back the deletion until the purge: the tenant stays suspended, its export confirmation goes, and `SetTenantStatus` reactivates it. A tenant with nothing pending is unchanged. |
+| `SetTenantLimits` | Sets how many active members the tenant may have, 0 for no limit. |
+
+- Each call is checked in this order, and refused before anything is written:
+  the plugin is a platform plugin (`PermissionDenied`), it declared the
+  command in the manifest of the process that calls (`PermissionDenied`), and
+  the deployment owns locally every resource the command writes
+  (`FailedPrecondition`): the tenant, and for `CreateTenant` the domain,
+  organization, member and organization membership as well. A managed
+  deployment, where the control plane owns them, refuses every call. Only
+  `serve` serves the commands: the worker and `rag plugins uninstall` answer
+  them `Unimplemented`.
+- Every fact names the actor `urn:rag:actor:plugin:<name>`, the name of the
+  plugin connection, never one the request carries, and shares a request ID
+  the host draws for the call, in the platform audit and the tenant audit.
+- Invalid input is `InvalidArgument`, a slug or domain already taken
+  `AlreadyExists`, an unknown or purged tenant `NotFound`, and a status or
+  limit for a tenant pending deletion `FailedPrecondition`. Any other failure
+  is `Internal`, without details, and logged without the request, which may
+  carry an email.
+- Applications learn the changes through the change feed only:
+  `tenant.created.v1`, `tenant.status_changed.v1`, `tenant.deleted.v1`, and
+  `tenant.status_changed.v1` for a cancelled deletion, whose status goes from
+  `deleted` back to `suspended`. A limit is RAG's own setting: its fact,
+  `tenant.limits_changed`, stays in the platform audit, off the feed, and the
+  tenant version does not change.
+
+The host enforces the limit itself, without calling the plugin, so a stopped
+plugin never blocks member management. It counts the active accounts of the
+tenant, owners included, and refuses any write that would activate one more
+once the count reaches the limit, a new active account or a suspended one
+reactivated: in `/admin`, with a 409 notice, and in the provisioning API with
+`409 member_limit`. A suspended account, a change to an active one and a
+suspension pass at any count, and a lower limit suspends nobody: the next
+activations wait for a place. The count and the write run in one transaction
+under the tenant owner lock, which `SetTenantLimits` takes too, so two writers
+never share the last place.
 
 ## Data
 

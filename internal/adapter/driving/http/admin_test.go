@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -224,6 +225,7 @@ func TestConsoleReportsTenancyFailuresByKind(t *testing.T) {
 		{name: "not found", err: tenantdomain.ErrNotFound, status: http.StatusNotFound},
 		{name: "forbidden", err: tenantdomain.ErrForbidden, status: http.StatusForbidden},
 		{name: "last owner", err: tenantdomain.ErrLastOwner, status: http.StatusConflict},
+		{name: "member limit", err: tenantdomain.ErrMemberLimit, status: http.StatusConflict},
 		{name: "conflict", err: tenantdomain.ErrConflict, status: http.StatusConflict},
 		{name: "validation", err: &tenantdomain.ValidationError{Field: "slug", Message: "bad"}, status: http.StatusBadRequest},
 	} {
@@ -236,6 +238,37 @@ func TestConsoleReportsTenancyFailuresByKind(t *testing.T) {
 				t.Fatalf("status=%d, want %d", rec.Code, tt.status)
 			}
 		})
+	}
+}
+
+// An activation beyond the member limit renders its notice, translated, as
+// a full document and as an HTMX fragment.
+func TestConsoleRendersTheMemberLimitNotice(t *testing.T) {
+	for _, test := range []struct{ language, message string }{
+		{"en", "This tenant has as many active members as its limit allows."},
+		{"fr", "Ce locataire compte déjà autant de membres actifs que sa limite le permet."},
+	} {
+		for _, fragment := range []bool{false, true} {
+			auth, tenancy := ownerFakes()
+			tenancy.resolveErr = fmt.Errorf("update account status: %w", tenantdomain.ErrMemberLimit)
+			handler := newTestHandler(auth, tenancy, true)
+			req := httptest.NewRequest(http.MethodPost, "http://demo.localhost/admin/accounts/"+httpUserID+"/status", strings.NewReader("status=active"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Accept-Language", test.language)
+			if fragment {
+				req.Header.Set("HX-Request", "true")
+			}
+			req.AddCookie(session())
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, req)
+			body := response.Body.String()
+			if response.Code != http.StatusConflict || !strings.Contains(body, test.message) {
+				t.Fatalf("%s fragment=%t: status=%d body lacks the notice", test.language, fragment, response.Code)
+			}
+			if document := strings.HasPrefix(body, "<!doctype html>"); document == fragment {
+				t.Fatalf("%s fragment=%t rendered a document=%t", test.language, fragment, document)
+			}
+		}
 	}
 }
 
