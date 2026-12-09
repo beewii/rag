@@ -34,6 +34,8 @@ type Options struct {
 	// RetireProfile drops the index schemas of an indexing profile and
 	// returns how many.
 	RetireProfile func(context.Context, config.Config, string) (int, error)
+	// UninstallPlugin runs the uninstall hook of one plugin.
+	UninstallPlugin func(context.Context, config.Config, *slog.Logger, string) error
 }
 
 func New(options Options) *cobra.Command {
@@ -72,6 +74,9 @@ func New(options Options) *cobra.Command {
 	if options.RetireProfile == nil {
 		options.RetireProfile = retireIndexProfile
 	}
+	if options.UninstallPlugin == nil {
+		options.UninstallPlugin = uninstallPlugin
+	}
 	options.Serve = wrapWithAutoMigrate(options.Migrate, options.Serve)
 	options.Worker = wrapWithAutoMigrate(options.Migrate, options.Worker)
 
@@ -89,6 +94,7 @@ func New(options Options) *cobra.Command {
 	root.AddCommand(newWorkerCommand(options))
 	root.AddCommand(newSourceCredentialsCommand(options))
 	root.AddCommand(newIndexCommand(options))
+	root.AddCommand(newPluginsCommand(options))
 	root.AddCommand(newVersionCommand(options))
 	return root
 }

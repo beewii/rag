@@ -34,6 +34,7 @@ internal/core/sources/                        organization sources, their docume
 internal/core/collections/                    organization collections, their documents and grants, and effective access
 internal/core/search/                         catalog search within effective access
 internal/core/webhook/                        webhook subscriptions and bounded delivery
+internal/core/plugins/                        tenant plugin offers, activations and lifecycle hooks
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
@@ -48,7 +49,7 @@ internal/adapter/driven/indecisserve/         embeddings through the OpenAI-comp
 internal/adapter/driven/collectionaccess/     the indexing access port, served by the collections access service
 internal/adapter/driven/indexsearch/          the keyword port of search, served by the one index read path
 internal/adapter/driven/webhook/              signed Standard Webhooks delivery
-internal/adapter/driven/pluginhost/           plugin processes started by serve
+internal/adapter/driven/pluginhost/           plugin processes started by serve and the worker
 internal/architecture/                        tests of cross-package rules, such as the read path guard
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/retrievalapi/        retrieval REST API under /api/v1 on tenant hosts

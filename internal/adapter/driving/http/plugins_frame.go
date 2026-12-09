@@ -306,6 +306,15 @@ func (h *handler) pluginNavigation(r *http.Request, scope pluginsdk.Scope, acces
 	if len(candidates) == 0 {
 		return nil
 	}
+	// Read only when an entry could show, since every page of the shell
+	// asks.
+	active, ok := h.servingPlugins(r, scope)
+	if !ok {
+		return nil
+	}
+	if active != nil {
+		candidates = slices.DeleteFunc(candidates, func(found candidate) bool { return !active[found.plugin] })
+	}
 	ctx := r.Context()
 	granted, err := h.plugins.GrantedPermissions(ctx, roles)
 	if err != nil {
@@ -361,10 +370,14 @@ func (h *handler) pluginConsoleOpen(r *http.Request, plugins []PluginInfo, scope
 		host = pluginsdk.RouteHostBase
 	}
 	open := map[string]bool{}
+	active, ok := h.servingPlugins(r, scope)
+	if !ok {
+		return open
+	}
 	var granted map[string][]string
 	for _, plugin := range plugins {
 		route, ok := matchRoute(plugin.Manifest.Routes, host, "/", true)
-		if !plugin.HasUI || plugin.Manifest.Scope != scope || !ok || route.Access != pluginsdk.RouteAccessAdmin {
+		if !plugin.HasUI || plugin.Manifest.Scope != scope || !ok || route.Access != pluginsdk.RouteAccessAdmin || (active != nil && !active[plugin.Name]) {
 			continue
 		}
 		if granted == nil {
@@ -377,4 +390,19 @@ func (h *handler) pluginConsoleOpen(r *http.Request, plugins []PluginInfo, scope
 		open[plugin.Name] = slices.Contains(effectivePermissions(granted[plugin.Name], plugin.Manifest), route.Permission)
 	}
 	return open
+}
+
+// servingPlugins returns, for the tenant scope, the plugins active for the
+// tenant of the request, and nil for the platform scope, where every plugin
+// serves. A failed read is logged and lists nothing.
+func (h *handler) servingPlugins(r *http.Request, scope pluginsdk.Scope) (map[string]bool, bool) {
+	if scope != pluginsdk.ScopeTenant {
+		return nil, true
+	}
+	active, err := h.activePlugins(r.Context(), tenantFromRequest(r).ID)
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "read plugin activations", "error", err)
+		return nil, false
+	}
+	return active, true
 }

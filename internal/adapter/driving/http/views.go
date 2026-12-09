@@ -9,6 +9,8 @@ import (
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	"github.com/beewii/rag/internal/core/indexing/reindex"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	plugindomain "github.com/beewii/rag/internal/core/plugins/domain"
 	searchdomain "github.com/beewii/rag/internal/core/search/domain"
 	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
@@ -268,14 +270,26 @@ type adminAccountsState struct {
 type adminPluginsState struct {
 	Shell   appshell.Props
 	Plugins []PluginInfo
-	// Open marks the plugins whose console the viewer is granted.
+	// Open marks the plugins whose console the viewer is granted and that
+	// serve the tenant.
 	Open map[string]bool
+	// Activations is the state of each plugin for the tenant; a plugin
+	// without one is neither offered nor enabled.
+	Activations map[string]plugindomain.Activation
+	// Error is the message key of a refused change.
+	Error string
 }
 
 type platformPluginsState struct {
 	Plugins []PluginInfo
 	// Open marks the platform plugins whose console the viewer is granted.
 	Open map[string]bool
+	// Offers holds the offer of each tenant plugin, Tenants every tenant it
+	// may be offered to; both are empty without an activation service.
+	Offers  map[string]plugindomain.Offer
+	Tenants []platformdomain.Tenant
+	// Error is the message key of a refused change.
+	Error string
 }
 
 type adminAuditState struct {

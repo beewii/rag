@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -489,5 +490,107 @@ func TestManagerSeedsDefaultGrantsBeforeServing(t *testing.T) {
 			t.Fatalf("no seed failure:\n%s", &logs)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The lifecycle hooks reach the running plugin of their scope, bounded, and
+// OnEnable runs while the Host service still refuses the tenant.
+func TestManagerCallsTheLifecycleHooks(t *testing.T) {
+	const off, on, bad = "00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a2", "00000000-0000-0000-0000-0000000000a3"
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buildFixture(t, dir, "hooks", "./testdata/hooks")
+	buildFixture(t, dir, "platform-ui", "./testdata/platform-ui")
+	hookLog := filepath.Join(t.TempDir(), "hooks.log")
+	var logs bytes.Buffer
+	manager := New(Options{Dir: dir, StartTimeout: 5 * time.Second, RestartCooldown: time.Hour, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		Env:         map[string]map[string]string{"hooks": {"HOOK_LOG": hookLog, "FAIL_TENANT": bad}},
+		Settings:    &fakeSettings{},
+		Activations: &fakeActivations{tenants: map[string]bool{on: true}},
+	})
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Shutdown)
+	ctx := t.Context()
+	if err := manager.OnEnable(ctx, "hooks", off); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.OnEnable(ctx, "hooks", on); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.OnEnable(ctx, "hooks", bad); err == nil || !strings.Contains(err.Error(), "refused by the fixture") {
+		t.Fatalf("failing OnEnable = %v", err)
+	}
+	if err := manager.OnDisable(ctx, "hooks", on); err != nil {
+		t.Fatal(err)
+	}
+	manager.OnTenantPurge(ctx, off, nil)
+	manager.OnTenantPurge(ctx, on, []string{"hooks"})
+	for name, err := range map[string]error{
+		"OnEnable of a platform plugin":  manager.OnEnable(ctx, "platform-ui", on),
+		"OnDisable of an unknown plugin": manager.OnDisable(ctx, "missing", on),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s = %v, want ErrNotFound", name, err)
+		}
+	}
+	want := "enable " + off + " settings=false\nenable " + on + " settings=true\nenable " + bad + " settings=false\ndisable " + on + "\npurge " + on + "\n"
+	if got, _ := os.ReadFile(hookLog); string(got) != want {
+		t.Fatalf("hooks called:\n%s\nwant:\n%s", got, want)
+	}
+
+	// A plugin that is down is unavailable, never restarted by a hook, and
+	// a purge notice goes on without it.
+	killPlugin(t, manager, "hooks")
+	if err := manager.OnDisable(ctx, "hooks", on); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("OnDisable of an exited plugin = %v", err)
+	}
+	manager.OnTenantPurge(ctx, on, []string{"hooks"})
+	if !strings.Contains(logs.String(), "plugin tenant purge hook failed") {
+		t.Fatalf("logs = %s", logs.String())
+	}
+}
+
+// Uninstall starts the named plugin alone, marked, calls its hook and stops
+// it.
+func TestManagerUninstallsOnePlugin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buildFixture(t, dir, "hooks", "./testdata/hooks")
+	buildFixture(t, dir, "platform-ui", "./testdata/platform-ui")
+	hookLog := filepath.Join(t.TempDir(), "hooks.log")
+	var logs bytes.Buffer
+	manager := New(Options{Dir: dir, StartTimeout: 5 * time.Second, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		Env: map[string]map[string]string{"hooks": {"HOOK_LOG": hookLog}}})
+	if err := manager.Uninstall(t.Context(), "hooks"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(hookLog); string(got) != "uninstall lifecycle=uninstall\n" {
+		t.Fatalf("hooks called: %q", got)
+	}
+	if len(manager.Plugins()) != 0 || strings.Contains(logs.String(), "platform-ui") {
+		t.Fatalf("uninstall loaded other plugins: %v %s", manager.Plugins(), logs.String())
+	}
+	for _, name := range []string{"missing", "../hooks", "Hooks"} {
+		if err := manager.Uninstall(t.Context(), name); err == nil {
+			t.Errorf("Uninstall(%q) succeeded", name)
+		}
+	}
+
+	// An uninstall records no grant, and a grant store that is down does not
+	// hold it back; a plugin without the hook uninstalls.
+	grants := &fakeGrants{err: errors.New("down")}
+	withGrants := New(Options{Dir: dir, StartTimeout: 5 * time.Second, Logger: slog.New(slog.DiscardHandler), Grants: grants})
+	if err := withGrants.Uninstall(t.Context(), "platform-ui"); err != nil {
+		t.Fatalf("uninstall of a plugin declaring permissions: %v", err)
+	}
+	grants.err = nil
+	if err := withGrants.Uninstall(t.Context(), "platform-ui"); err != nil || len(grants.seeded) != 0 {
+		t.Fatalf("uninstall seeded %v: %v", grants.seeded, err)
 	}
 }

@@ -363,4 +363,23 @@
 // and reads the keys granted to a set of roles by plugin; the HTTP adapter
 // counts only those the live plugin declares. The rollback refuses while
 // grants remain.
+//
+// Migration 000040 adds plugin activation. plugin_offers and
+// plugin_offer_tenants are instance data without RLS: an offer covers every
+// tenant or the listed ones, with a revision that refuses a change from a
+// stale read. plugin_activations and plugin_activation_events are under
+// forced RLS, cascade from tenants and are frozen while the tenant is pending
+// deletion; the audit stays out of tenancy_events. plugin_enabled_tenants(),
+// owner-run and granted to the application role outside any tenant context,
+// lists the tenants that enabled a plugin; plugin_activated_tenants() lists
+// those it serves, for the plugin its session role rag_plugin_<name> names,
+// and no role may run it yet. PluginActivationStore locks the offer row:
+// ReplaceOffer holds it for update and turns the plugin off, in the same
+// transaction, for every live tenant the new offer leaves out, while Enable
+// holds it in share mode, so the two serialize. OfferToAllTenants records an
+// offer to every tenant without an actor and widens a narrower one; an offer
+// to every tenant already recorded keeps its revision. LifecycleStore.PurgeDue calls
+// the notice set by BeforeTenantPurge before each tenant purge it attempts,
+// once pending_resource_purges confirms the deletion is still due.
+// The rollback refuses while offers, activations or audit rows remain.
 package persistence

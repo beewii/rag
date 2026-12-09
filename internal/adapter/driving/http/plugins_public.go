@@ -151,7 +151,7 @@ func (h *handler) publicPluginHandler(route publicRoute) http.HandlerFunc {
 			h.notFound(w, r)
 			return
 		}
-		h.proxyPlugin(w, r, pluginMount{name: route.plugin, basePath: route.basePath, segments: route.segments, scope: route.scope, public: true, prefix: route.prefix, exactRoot: route.scope == pluginsdk.ScopePlatform && route.host == pluginsdk.RouteHostBase, host: route.host, identity: func(header http.Header) {
+		h.proxyPlugin(w, r, pluginMount{name: route.plugin, basePath: route.basePath, segments: route.segments, scope: route.scope, tenantID: tenantID, public: true, prefix: route.prefix, exactRoot: route.scope == pluginsdk.ScopePlatform && route.host == pluginsdk.RouteHostBase, host: route.host, identity: func(header http.Header) {
 			if route.host == pluginsdk.RouteHostTenant {
 				header.Set(pluginsdk.HeaderTenantID, tenantID)
 			}

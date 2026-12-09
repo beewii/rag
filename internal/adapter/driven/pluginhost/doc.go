@@ -67,6 +67,16 @@
 // Host service serves tenant and instance settings to a plugin of either
 // scope, bound to its connection.
 //
+// A tenant plugin reaches through the Host service only the tenants
+// Options.Activations reports it active for, read on every call:
+// FailedPrecondition otherwise, Unavailable when the read fails. OnEnable,
+// OnDisable and OnTenantPurge call the lifecycle hooks of a running plugin,
+// each bounded to 20 seconds, within the write deadline of a request that
+// waits on one, an unimplemented hook counting as success and
+// an exited process as ErrUnavailable, without a restart; OnTenantPurge logs
+// each failure and returns nothing. Uninstall starts one plugin alone with
+// PLUGIN_LIFECYCLE=uninstall, calls OnUninstall and stops it, without Start.
+//
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin
 // restart lock. The request that starts a restart cannot cancel it, since the

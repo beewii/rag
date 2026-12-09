@@ -12,9 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type LifecycleStore struct{ pool *pgxpool.Pool }
+type LifecycleStore struct {
+	pool              *pgxpool.Pool
+	beforeTenantPurge func(ctx context.Context, tenantID string)
+}
 
 func NewLifecycleStore(pool *pgxpool.Pool) *LifecycleStore { return &LifecycleStore{pool: pool} }
+
+// BeforeTenantPurge gives PurgeDue a notice to send before each tenant purge
+// it attempts, again on a retry. The notice cannot hold the purge back.
+func (s *LifecycleStore) BeforeTenantPurge(notice func(ctx context.Context, tenantID string)) {
+	s.beforeTenantPurge = notice
+}
 
 // LockLifecycleWrites must precede row locks in every product mutation. Purge
 // and deletion use the exclusive counterpart to freeze a complete export scope.
@@ -126,6 +135,20 @@ func (s *LifecycleStore) PurgeDue(ctx context.Context) (int, error) {
 	count := 0
 	var failures []error
 	for _, k := range keys {
+		if k.kind == "tenant" && s.beforeTenantPurge != nil {
+			// Another worker may have purged the tenant since the batch was
+			// read, and the control plane recreated it: notify only a
+			// deletion still due.
+			var due bool
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pending_resource_purges() WHERE resource_type = 'tenant' AND tenant_id = $1)`, k.tenant).Scan(&due); err != nil {
+				failures = append(failures, fmt.Errorf("check tenant purge: %w", err))
+				continue
+			}
+			if !due {
+				continue
+			}
+			s.beforeTenantPurge(ctx, k.tenant)
+		}
 		var removed bool
 		err := s.pool.QueryRow(ctx, `SELECT purge_resource($1,$2,$3)`, k.kind, k.tenant, k.id).Scan(&removed)
 		if err != nil {

@@ -16,6 +16,8 @@ import (
 
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/beewii/rag/pkg/pluginsdk"
 	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
@@ -30,10 +32,12 @@ var (
 )
 
 // Options configure a Manager. Logger is required. Settings backs the Host
-// service; SecretsEnabled reports that its secret methods have a key. Grants,
-// when set, records the default grants of every plugin process before it is
-// served. Env holds the own variables of each plugin by plugin name, then by
-// variable name.
+// service; SecretsEnabled reports that its secret methods have a key.
+// Activations tells the Host service which tenants a tenant plugin serves:
+// without it, a tenant plugin reaches no tenant setting. Grants, when set,
+// records the default grants of every plugin process before it is served.
+// Env holds the own variables of each plugin by plugin name, then by variable
+// name.
 type Options struct {
 	Dir             string
 	Env             map[string]map[string]string
@@ -44,8 +48,18 @@ type Options struct {
 	Logger          *slog.Logger
 	Settings        Settings
 	SecretsEnabled  bool
+	Activations     Activations
 	Grants          Grants
 }
+
+// Activations reports whether a tenant plugin serves a tenant: offered to it
+// and enabled by it.
+type Activations interface {
+	Active(ctx context.Context, tenantID, plugin string) (bool, error)
+}
+
+// hookTimeout bounds one lifecycle hook call.
+const hookTimeout = 20 * time.Second
 
 // Grants records the default roles of the permissions a plugin declares,
 // keyed by permission, and never removes a grant.
@@ -95,6 +109,7 @@ type entry struct {
 	mu       sync.Mutex
 	plugin   Plugin
 	client   *goplugin.Client
+	rpc      pluginv1.PluginClient
 	target   Target
 	launched time.Time
 }
@@ -267,7 +282,7 @@ func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 	closed := m.closed
 	m.mu.Unlock()
 	if !closed {
-		loaded.plugin, loaded.client, loaded.target = restarted.plugin, restarted.client, restarted.target
+		loaded.plugin, loaded.client, loaded.rpc, loaded.target = restarted.plugin, restarted.client, restarted.rpc, restarted.target
 	}
 	loaded.mu.Unlock()
 	if closed {
@@ -327,8 +342,14 @@ func (m *Manager) warnUnusedEnv(ctx context.Context, candidates []candidate) {
 // launch starts one plugin and runs Describe and Initialize under the start
 // timeout. ctx bounds only these calls: the child outlives it.
 func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
+	return m.launchFor(ctx, found, "")
+}
+
+// launchFor starts one plugin, for a lifecycle operation when lifecycle is
+// set: it is then passed to the plugin as pluginsdk.LifecycleEnv.
+func (m *Manager) launchFor(ctx context.Context, found candidate, lifecycle string) (*entry, error) {
 	cmd := exec.Command(found.path)
-	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit, m.options.Env[found.name])
+	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit, m.options.Env[found.name], lifecycle)
 	bindToHost(cmd)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig: pluginsdk.Handshake(),
@@ -342,9 +363,10 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 		StartTimeout:     m.options.StartTimeout,
 		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
 	})
-	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
+	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, activations: m.options.Activations, logger: m.options.Logger}
 	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
-	if err == nil {
+	// A lifecycle operation serves nothing, so it records no grant.
+	if err == nil && lifecycle == "" {
 		err = m.seedGrants(ctx, loaded.plugin)
 	}
 	if err != nil {
@@ -404,6 +426,10 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 	if err := refuseUnserved(descriptor); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
+	manifest := pluginsdk.ManifestFromProto(descriptor)
+	// The scope decides which tenants the Host service serves the plugin,
+	// so it is set before the service starts.
+	host.scope = manifest.Scope
 	brokerID := plugin.Broker.NextId()
 	go plugin.Broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
 		server := grpc.NewServer(options...)
@@ -428,9 +454,100 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 			DisplayName: descriptor.GetDisplayName(),
 			Description: descriptor.GetDescription(),
 			HasUI:       response.GetUiPort() != 0,
-			Manifest:    pluginsdk.ManifestFromProto(descriptor),
+			Manifest:    manifest,
 		},
 		client: client,
+		rpc:    plugin.Plugin,
 		target: Target{Port: response.GetUiPort(), Token: token},
 	}, nil
+}
+
+// OnEnable calls the OnEnable hook of a running tenant plugin.
+func (m *Manager) OnEnable(ctx context.Context, name, tenantID string) error {
+	return m.hook(ctx, name, pluginsdk.ScopeTenant, func(ctx context.Context, rpc pluginv1.PluginClient) error {
+		_, err := rpc.OnEnable(ctx, &pluginv1.OnEnableRequest{TenantId: tenantID})
+		return err
+	})
+}
+
+// OnDisable calls the OnDisable hook of a running tenant plugin.
+func (m *Manager) OnDisable(ctx context.Context, name, tenantID string) error {
+	return m.hook(ctx, name, pluginsdk.ScopeTenant, func(ctx context.Context, rpc pluginv1.PluginClient) error {
+		_, err := rpc.OnDisable(ctx, &pluginv1.OnDisableRequest{TenantId: tenantID})
+		return err
+	})
+}
+
+// OnTenantPurge calls the OnTenantPurge hook of the listed tenant plugins and
+// of every platform plugin, one after the other. A failure is logged and
+// never stops the others.
+func (m *Manager) OnTenantPurge(ctx context.Context, tenantID string, tenantPlugins []string) {
+	for _, plugin := range m.Plugins() {
+		if plugin.Manifest.Scope == pluginsdk.ScopeTenant && !slices.Contains(tenantPlugins, plugin.Name) {
+			continue
+		}
+		err := m.hook(ctx, plugin.Name, plugin.Manifest.Scope, func(ctx context.Context, rpc pluginv1.PluginClient) error {
+			_, err := rpc.OnTenantPurge(ctx, &pluginv1.OnTenantPurgeRequest{TenantId: tenantID})
+			return err
+		})
+		if err != nil {
+			m.options.Logger.WarnContext(ctx, "plugin tenant purge hook failed", "plugin", plugin.Name, "tenant_id", tenantID, "error", err)
+		}
+	}
+}
+
+// hook calls one lifecycle hook of a running plugin of scope under
+// hookTimeout. A plugin whose process exited is ErrUnavailable: a hook never
+// restarts it. A plugin built without the hook answers Unimplemented, which
+// counts as success.
+func (m *Manager) hook(ctx context.Context, name string, scope pluginsdk.Scope, call func(context.Context, pluginv1.PluginClient) error) error {
+	m.mu.Lock()
+	loaded := m.entries[name]
+	m.mu.Unlock()
+	if loaded == nil {
+		return ErrNotFound
+	}
+	loaded.mu.Lock()
+	plugin, client, rpc := loaded.plugin, loaded.client, loaded.rpc
+	loaded.mu.Unlock()
+	if plugin.Manifest.Scope != scope {
+		return ErrNotFound
+	}
+	if client.Exited() {
+		return ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
+	defer cancel()
+	if err := call(ctx, rpc); err != nil && status.Code(err) != codes.Unimplemented {
+		return err
+	}
+	return nil
+}
+
+// Uninstall starts the plugin name alone, marked for an uninstall with
+// pluginsdk.LifecycleEnv, calls its OnUninstall hook and stops it. It needs no
+// Start and loads no other plugin.
+func (m *Manager) Uninstall(ctx context.Context, name string) error {
+	root, err := resolveChecked(m.options.Dir)
+	if err != nil {
+		return fmt.Errorf("plugins directory: %w", err)
+	}
+	if err := checkDirectory(root); err != nil {
+		return fmt.Errorf("plugins directory: %w", err)
+	}
+	found, err := inspect(root, name)
+	if err != nil {
+		return fmt.Errorf("plugin %s: %w", name, err)
+	}
+	loaded, err := m.launchFor(ctx, found, pluginsdk.LifecycleUninstall)
+	if err != nil {
+		return fmt.Errorf("start plugin %s: %w", name, err)
+	}
+	defer loaded.client.Kill()
+	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
+	defer cancel()
+	if _, err := loaded.rpc.OnUninstall(ctx, &pluginv1.OnUninstallRequest{}); err != nil && status.Code(err) != codes.Unimplemented {
+		return fmt.Errorf("plugin %s uninstall hook: %w", name, err)
+	}
+	return nil
 }

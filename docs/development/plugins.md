@@ -32,7 +32,8 @@ system of the image, and for the system `make plugins` builds on.
 Plugins run on Unix-like systems: the directory checks follow POSIX paths and
 modes, and Linux alone kills a plugin when the host dies.
 
-1. `serve` scans `RAG_PLUGINS_DIR` once, without recursion. An empty value
+1. `serve`, and the worker for the purge hook, scan `RAG_PLUGINS_DIR` once,
+   without recursion. An empty value
    disables plugins; a missing or empty directory is only a warning.
 2. Each candidate starts as a child process, one after another, before the
    HTTP servers accept requests. The handshake allows gRPC only, with mutual
@@ -212,6 +213,10 @@ instance. The calls of `TenancyCommands`, such as `CreateTenant`, answer
   secret calls fail with `FailedPrecondition`; configuration still works.
 - Key rotation is not supported: changing the key makes every stored secret
   unreadable.
+- A tenant plugin reaches only the tenants it is
+  [active](#activation-and-lifecycle-hooks) for: a tenant call for another
+  tenant is `FailedPrecondition`, and `Unavailable` when the activations
+  cannot be read. A platform plugin reaches every tenant.
 - Every call for an unknown tenant is `NotFound`. A tenant pending deletion
   keeps its settings readable and refuses every write, deleting a missing
   secret included (`FailedPrecondition`). Other failures are `Internal`
@@ -232,6 +237,8 @@ reports it. The host mounts the signed-in routes by scope and access:
 | platform | admin | `/platform/plugins/<name>/` on the base host, standalone mode only | `admin:platform` | `admin:platform` | `X-Plugin-Principal-Id`, `X-Plugin-Platform-Role` |
 | platform | principal | `/me/plugins/<name>/` on the base host | any signed-in principal | `admin:platform` for the platform administrator of a standalone deployment, none otherwise | `X-Plugin-Principal-Id` |
 
+A tenant plugin is served only to the tenants it is
+[active](#activation-and-lifecycle-hooks) for.
 A principal page names no tenant, user, organization or platform role, even
 when the session has selected a tenant. A plugin of the other scope is 404
 under a mount, like an unknown one, so a platform plugin stays invisible to
@@ -277,6 +284,81 @@ checks finer actions with `Request.HasPermission`. A public request carries
 none. Plugin permissions stay apart from the core roles, which they never
 extend, and never open a collection: retrieval access stays with the
 effective access service.
+
+## Activation and lifecycle hooks
+
+A tenant plugin serves no tenant by default. The platform administrator
+offers it, on `/platform/plugins` of a standalone deployment, to every tenant
+or to the tenants they check; each change of an offer is checked against the
+revision the page showed, and a change from a stale page is a 409. The tenant
+owner then enables or disables an offered plugin on `/admin/plugins`; a
+replica that failed to load the plugin still disables it, since another may
+serve it, but does not enable it. A plugin is active for a tenant while it is both offered there and enabled.
+Offers are instance data; activations and their audit (`enabled`,
+`disabled`, `withdrawn`, with the actor) are tenant rows under row security,
+kept apart from the tenancy audit and the change journal. After an upgrade
+that brings activation, no tenant plugin is active until offered and
+enabled.
+
+A managed deployment has no `/platform/plugins` page, and the control plane
+cannot offer a plugin yet: on each start, `serve` offers every tenant plugin
+it loaded to every tenant, without an actor, and widens an offer limited to
+listed tenants that an earlier standalone run recorded. The tenant owners
+alone then enable it. An offer to every tenant stays as recorded.
+
+A tenant plugin that is not active for a tenant is unknown there: its pages
+on `/plugins/<name>/`, `/o/<organization>/plugins/<name>/` and its public
+routes on the tenant host are 404, read on every request before the plugin
+is reached (503 when the activations cannot be read), and its navigation
+entries and its link on `/admin/plugins` are hidden. A public page the
+plugin let caches keep (`Cache-Control` with a lifetime) stays in them until
+it expires: a plugin whose public pages must leave with its activation keeps
+them `no-store`, the default. A platform plugin is
+never offered and serves every tenant.
+
+The host calls the hooks of `pluginsdk` a plugin implements (`Enabler`,
+`Disabler`, `TenantPurger`, `Uninstaller`); a hook a plugin does not
+implement succeeds. Each call is bounded to 20 seconds, within the write
+deadline of the request that waits on `OnEnable` or `OnDisable`, and is never retried;
+a hook on a process that has exited fails without restarting it.
+
+- `OnEnable(tenant)` runs when the owner enables the plugin, before the
+  activation is recorded: its error leaves the plugin off and the owner sees
+  it. The plugin is not active yet during the call, so its tenant Host calls
+  for that tenant are `FailedPrecondition`. The offer is checked again when
+  the activation is recorded: a withdrawal during the hook leaves it off, so
+  the hook must be idempotent.
+- `OnDisable(tenant)` runs after the owner disables the plugin, once the
+  change is committed, and after a withdrawn offer disables it for a tenant,
+  then outside the platform administrator's request, one tenant after
+  another, skipping a tenant where a later offer and enable turned the
+  plugin on again meanwhile; a shutdown of the host can cut that series. Its error is logged;
+  the plugin stays off. The hooks of one tenant are not serialized: when two
+  changes race, as two owners disabling and enabling at once, an
+  `OnDisable` may arrive after the `OnEnable` of the later activation.
+- `OnTenantPurge(tenant)` runs in the worker just before each attempt to
+  purge a tenant, for every platform plugin and for every tenant plugin the
+  tenant enabled once, active or not, once the worker has checked that the
+  deletion is still due. Its error is logged and never holds the purge back;
+  a failed purge calls it again on the next attempt. The check claims
+  nothing: two workers may both notify the same tenant, and if one purges it
+  and the control plane recreates the same tenant ID while the other is still
+  calling hooks, the remaining plugins are told about a live tenant. RAG
+  accepts this window, which needs several workers and a reused tenant ID.
+- `OnUninstall()` runs from `rag plugins uninstall <name>`, which starts the
+  plugin alone with `PLUGIN_LIFECYCLE=uninstall`, calls the hook and stops
+  it. Run it with the servers and the worker stopped, then remove the
+  executable. RAG keeps the settings, grants, offers and activations of the
+  plugin.
+
+A tenant pending deletion is frozen: its owner can neither enable nor
+disable a plugin, and a withdrawn offer leaves its activation as it is, the
+offer alone turning the plugin off there.
+
+When `RAG_PLUGINS_DIR` is set, the worker starts its own plugin processes to
+call `OnTenantPurge`; they serve no page and receive no event. A plugins
+directory the host refuses stops the worker, as it stops `serve`; a plugin
+that fails to start is skipped.
 
 ## Framed pages
 

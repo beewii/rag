@@ -40,14 +40,16 @@ var (
 // so a plugin reaches its own settings only.
 type hostServer struct {
 	pluginv1.UnimplementedHostServer
-	plugin   string
-	settings Settings
-	secrets  bool
-	logger   *slog.Logger
+	plugin      string
+	scope       pluginsdk.Scope
+	settings    Settings
+	secrets     bool
+	activations Activations
+	logger      *slog.Logger
 }
 
 func (s *hostServer) GetConfig(ctx context.Context, request *pluginv1.GetConfigRequest) (*pluginv1.GetConfigResponse, error) {
-	if err := s.check(request.GetTenantId(), "", false); err != nil {
+	if err := s.check(ctx, request.GetTenantId(), "", false); err != nil {
 		return nil, err
 	}
 	config, err := s.settings.Config(ctx, request.GetTenantId(), s.plugin)
@@ -58,7 +60,7 @@ func (s *hostServer) GetConfig(ctx context.Context, request *pluginv1.GetConfigR
 }
 
 func (s *hostServer) SaveConfig(ctx context.Context, request *pluginv1.SaveConfigRequest) (*pluginv1.SaveConfigResponse, error) {
-	if err := s.check(request.GetTenantId(), "", false); err != nil {
+	if err := s.check(ctx, request.GetTenantId(), "", false); err != nil {
 		return nil, err
 	}
 	config := request.GetConfigJson()
@@ -72,7 +74,7 @@ func (s *hostServer) SaveConfig(ctx context.Context, request *pluginv1.SaveConfi
 }
 
 func (s *hostServer) GetSecret(ctx context.Context, request *pluginv1.GetSecretRequest) (*pluginv1.GetSecretResponse, error) {
-	if err := s.check(request.GetTenantId(), request.GetKey(), true); err != nil {
+	if err := s.check(ctx, request.GetTenantId(), request.GetKey(), true); err != nil {
 		return nil, err
 	}
 	value, found, err := s.settings.Secret(ctx, request.GetTenantId(), s.plugin, request.GetKey())
@@ -83,7 +85,7 @@ func (s *hostServer) GetSecret(ctx context.Context, request *pluginv1.GetSecretR
 }
 
 func (s *hostServer) SetSecret(ctx context.Context, request *pluginv1.SetSecretRequest) (*pluginv1.SetSecretResponse, error) {
-	if err := s.check(request.GetTenantId(), request.GetKey(), true); err != nil {
+	if err := s.check(ctx, request.GetTenantId(), request.GetKey(), true); err != nil {
 		return nil, err
 	}
 	if len(request.GetValue()) > pluginsdk.MaxPayloadSize {
@@ -96,7 +98,7 @@ func (s *hostServer) SetSecret(ctx context.Context, request *pluginv1.SetSecretR
 }
 
 func (s *hostServer) DeleteSecret(ctx context.Context, request *pluginv1.DeleteSecretRequest) (*pluginv1.DeleteSecretResponse, error) {
-	if err := s.check(request.GetTenantId(), request.GetKey(), true); err != nil {
+	if err := s.check(ctx, request.GetTenantId(), request.GetKey(), true); err != nil {
 		return nil, err
 	}
 	if err := s.settings.DeleteSecret(ctx, request.GetTenantId(), s.plugin, request.GetKey()); err != nil {
@@ -191,7 +193,7 @@ func (s *hostServer) checkInstance(key string, secret bool) error {
 
 // check validates the request before any store call. The tenant ID must be a
 // canonical UUID because it is part of a secret's additional data.
-func (s *hostServer) check(tenantID, key string, secret bool) error {
+func (s *hostServer) check(ctx context.Context, tenantID, key string, secret bool) error {
 	switch {
 	case s.settings == nil:
 		return status.Error(codes.FailedPrecondition, "plugin settings are not configured")
@@ -201,6 +203,27 @@ func (s *hostServer) check(tenantID, key string, secret bool) error {
 		return status.Error(codes.InvalidArgument, "tenant ID must be a lowercase UUID")
 	case secret && !secretKeyPattern.MatchString(key):
 		return status.Error(codes.InvalidArgument, "secret key must match ^[a-z][a-z0-9_.-]{0,62}$")
+	}
+	return s.checkActive(ctx, tenantID)
+}
+
+// checkActive lets a tenant plugin reach the tenants it serves only, read on
+// every call; a platform plugin serves every tenant. A failed read refuses
+// the call.
+func (s *hostServer) checkActive(ctx context.Context, tenantID string) error {
+	if s.scope == pluginsdk.ScopePlatform {
+		return nil
+	}
+	if s.activations == nil {
+		return status.Error(codes.FailedPrecondition, "plugin is not enabled for the tenant")
+	}
+	active, err := s.activations.Active(ctx, tenantID, s.plugin)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "read plugin activation", "plugin", s.plugin, "error", err)
+		return status.Error(codes.Unavailable, "plugin activation unavailable")
+	}
+	if !active {
+		return status.Error(codes.FailedPrecondition, "plugin is not enabled for the tenant")
 	}
 	return nil
 }

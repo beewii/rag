@@ -36,8 +36,11 @@ type Options struct {
 	// Plugins serves the plugin mounts, /plugins/{plugin}/,
 	// /o/{organizationSlug}/plugins/{plugin}/, /me/plugins/{plugin}/ and,
 	// with PlatformPlugins, /platform/plugins/{plugin}/, when set.
-	Plugins  PluginHost
-	Platform platformManager
+	Plugins PluginHost
+	// PluginActivation offers tenant plugins and turns them on per tenant.
+	// Without it, no tenant plugin serves a tenant.
+	PluginActivation PluginActivation
+	Platform         platformManager
 	// Sources serves the Sources screens; nil leaves them unregistered.
 	Sources sourceManager
 	// Sync serves the Source catalog and Sync runs screens, beside the
@@ -98,6 +101,7 @@ type handler struct {
 	tenancy                tenancyResolver
 	teamConsole            teamManager
 	plugins                PluginHost
+	activation             PluginActivation
 	pluginTransport        http.RoundTripper
 	sourceConsole          sourceManager
 	syncConsole            syncConsole
@@ -170,7 +174,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform, plugins: options.Plugins, pluginTransport: newPluginTransport(),
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform, plugins: options.Plugins, activation: options.PluginActivation, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:          !options.Development,
@@ -219,6 +223,7 @@ func NewHandler(options Options) http.Handler {
 		// Registered without plugins too, so the console link never leads to a
 		// 404; only a platform plugin opens under it.
 		h.baseMux.HandleFunc("GET /platform/plugins", h.requirePlatform(h.platformPlugins))
+		h.baseMux.HandleFunc("POST /platform/plugins", h.requirePlatform(h.offerPlugin))
 		if h.plugins != nil {
 			h.baseMux.HandleFunc("/platform/plugins/{plugin}/{path...}", h.requirePlatform(h.platformPluginProxy))
 		}
@@ -318,6 +323,7 @@ func (h *handler) registerApplicationRoutes(mux *routeMux, authLimiter *authRate
 	mux.HandleFunc("POST /admin/accounts/{userID}/role", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountRole)))
 	// Registered without plugins too, so the console link never leads to a 404.
 	mux.HandleFunc("GET /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.adminPlugins))
+	mux.HandleFunc("POST /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.changePluginActivation))
 	if h.plugins != nil {
 		mux.HandleFunc("/plugins/{plugin}/{path...}", h.requirePermission(tenantdomain.PermissionManagePlugins, h.pluginProxy))
 		mux.HandleFunc("/o/{organizationSlug}/plugins/{plugin}/{path...}", h.requireOrganizationMember(h.organizationPluginProxy))
