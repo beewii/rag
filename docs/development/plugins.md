@@ -102,11 +102,11 @@ extension service. No plugin runs with part of its manifest ignored.
 | --- | --- |
 | `Scope` | `ScopeTenant` (what an unspecified scope, the zero value, is read as) serves the tenants that enable it; `ScopePlatform` serves the platform only and stays invisible to tenants. Any other value is refused. |
 | `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required), `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required), `Permission` and `FullDocument`. A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A member or administration route names a declared permission, a principal route may, an anonymous route names none. A tenant plugin declares no base-host route, and a plugin with routes must serve a UI. |
-| `Permissions` | `Key`, a dotted lower-case action unique in the plugin, such as `invoices.read`, and `DefaultRoles`, roles the host grants: `tenant:owner`, `tenant:member`, `organization:owner`, `organization:admin`, `organization:member` or `admin:platform` (the `Role*` constants). |
+| `Permissions` | `Key`, a dotted lower-case action unique in the plugin, such as `invoices.read`, at most 200 characters, and `DefaultRoles`, roles the host grants: `tenant:owner`, `tenant:member`, `organization:owner`, `organization:admin`, `organization:member` or `admin:platform` (the `Role*` constants). |
 | `Navigation` | `Label` by language tag, with a non-empty `en`; `Path`, a route prefix or a path below one; `Permission`, empty or a declared key. |
 | `Slots` | `Name`, a dotted lower-case host slot unique in the plugin, such as `tenant.home`. |
 | `EventTypes` | Change events of RAG, `<resource>.<action>.v<n>` with `n` from 1, such as `member.updated.v1`. |
-| `RedirectOrigins` | Bare https origins on a lower-case DNS name, such as `https://pay.example.com` or `https://pay.example.com:8443`: no IP address, user, path, trailing slash, query or fragment. |
+| `RedirectOrigins` | Bare https origins on a lower-case DNS name, such as `https://pay.example.com` or `https://pay.example.com:8443`: a port without leading zeros, no IP address, user, path, trailing slash, query or fragment. |
 | `Commands` | Host command names, such as `CreateTenant`. Only a platform plugin declares any. |
 | `DataSchemaVersion` | The version of the plugin's own database schema; 0 means none. |
 | `ExtensionServices` | Full names of the product gRPC services the plugin serves next to `Plugin`, such as `acme.billing.v1.Invoices`. |
@@ -374,7 +374,8 @@ navigations, never frames. A framed page of a plugin with redirect origins
 adds them to `form-action`, so a form may post to them and a form redirect
 may reach them: that page is rendered with `hx-boost="false"`, and a boosted
 navigation to it gets `HX-Redirect` to load it whole, since the policy of a
-document only changes with a new document. Every other page, its
+document only changes with a new document. A history restore gets its
+fragment: it restores an entry the plugin pushed from such a document. Every other page, its
 `FullDocument` pages and the pages of other plugins included, keeps the host
 policy.
 

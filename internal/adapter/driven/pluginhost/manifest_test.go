@@ -64,6 +64,8 @@ func TestValidateManifest(t *testing.T) {
 		"permissions":           {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "invoices.read", DefaultRoles: []string{"tenant:owner", "admin:platform"}}, {Key: "export"}}}, ""},
 		"malformed permission":  {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "Invoices.Read"}}}, "permissions[0].key"},
 		"duplicate permission":  {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "export"}, {Key: "export"}}}, "permissions[1].key"},
+		"longest permission":    {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: strings.Repeat("a", 200)}}}, ""},
+		"permission too long":   {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: strings.Repeat("a", 201)}}}, "permissions[0].key: longer than 200 characters"},
 		"malformed role":        {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "export", DefaultRoles: []string{"Owner"}}}}, "permissions[0].default_roles[0]"},
 		"unknown role":          {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "export", DefaultRoles: []string{"tenant:superuser"}}}}, "permissions[0].default_roles[0]: \"tenant:superuser\" is not a role the host grants"},
 		"unqualified role":      {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "export", DefaultRoles: []string{"owner"}}}}, "permissions[0].default_roles[0]"},
@@ -106,7 +108,7 @@ func TestValidateManifestRedirectOrigins(t *testing.T) {
 	for _, origin := range []string{"https://example.com", "https://pay.example.com:8443", "https://xn--bcher-kva.example", "https://a1.example.com"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{RedirectOrigins: []string{origin}}), "")
 	}
-	for _, origin := range []string{"", "http://example.com", "example.com", "https://", "https://u:p@example.com", "https://example.com:99999", "https://example.com:0", "https://example.com:", "https://example.com/", "https://example.com/path", "https://example.com?", "https://example.com?a=b", "https://example.com#", "HTTPS://example.com", "https://exa mple.com", "https://[::1]:8443", "https://127.0.0.1", "https://1.2.3.4:8443", "https://0x7f.1", "https://2130706433", "https://example.123", "https://Example.com", "https://*.example.com", "https://-a.example.com", "https://a..example.com"} {
+	for _, origin := range []string{"", "http://example.com", "example.com", "https://", "https://u:p@example.com", "https://example.com:99999", "https://example.com:0", "https://example.com:0443", "https://example.com:+443", "https://example.com:", "https://example.com/", "https://example.com/path", "https://example.com?", "https://example.com?a=b", "https://example.com#", "HTTPS://example.com", "https://exa mple.com", "https://[::1]:8443", "https://127.0.0.1", "https://1.2.3.4:8443", "https://0x7f.1", "https://2130706433", "https://example.123", "https://Example.com", "https://*.example.com", "https://-a.example.com", "https://a..example.com"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{RedirectOrigins: []string{origin}}), "redirect_origins[0]")
 	}
 }

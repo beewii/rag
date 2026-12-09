@@ -306,9 +306,12 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 	// as is for the plugin's own HTMX requests, which swap part of it.
 	framed := !route.FullDocument && wantsShell(r)
 	external := manifest.RedirectOrigins
-	if framed && len(external) > 0 && isHTMX(r) && r.Method == http.MethodGet {
+	if framed && len(external) > 0 && strings.EqualFold(r.Header.Get("HX-Boosted"), "true") && r.Method == http.MethodGet {
 		// Its form-action policy only takes effect with a document of its
-		// own, which a swapped fragment never installs.
+		// own, which a boosted swap never installs. A history restore gets
+		// its fragment: htmx swaps it without reading HX-Redirect, and it
+		// restores an entry the document that carries the policy pushed,
+		// since links leave such a page without boosting.
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Add("Vary", "HX-Request")
 		w.Header().Set("HX-Redirect", r.URL.RequestURI())

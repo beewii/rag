@@ -506,8 +506,7 @@ func TestRedirectOriginsExtendFormActionOnTheirFramedPagesOnly(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `hx-boost="false"`) || strings.Contains(response.Body.String(), `<body class="min-h-screen style-nova" hx-boost="true"`) {
 		t.Fatal("a page with redirect origins is boosted")
 	}
-	// A boosted navigation, or a history restore, loads it whole, so its
-	// policy applies.
+	// A boosted navigation loads it whole, so its policy applies.
 	before := upstream.count()
 	navigation := serve(handler, boosted(pluginRequest(http.MethodGet, "/o/main/plugins/reports/view", nil, false)))
 	if navigation.Header().Get("HX-Redirect") != "/o/main/plugins/reports/view" || navigation.Body.Len() != 0 || upstream.count() != before {
@@ -515,8 +514,11 @@ func TestRedirectOriginsExtendFormActionOnTheirFramedPagesOnly(t *testing.T) {
 	}
 	restore := pluginRequest(http.MethodGet, "/o/main/plugins/reports/view", nil, true)
 	restore.Header.Set("HX-History-Restore-Request", "true")
-	if response := serve(handler, restore); response.Header().Get("HX-Redirect") != "/o/main/plugins/reports/view" || upstream.count() != before {
-		t.Fatalf("history restore = %d %v", response.Code, response.Header())
+	// A history restore happens in the document that pushed the entry,
+	// which carries the policy, and htmx swaps its body: it gets the shell
+	// fragment.
+	if response := serve(handler, restore); response.Code != http.StatusOK || response.Header().Get("HX-Redirect") != "" || !strings.Contains(response.Body.String(), "content of /view") || strings.Contains(response.Body.String(), "<html") || upstream.count() != before+1 {
+		t.Fatalf("history restore = %d %v %q", response.Code, response.Header(), response.Body)
 	}
 	for _, path := range []string{"/o/main/plugins/reports/view/export", "/o/main/plugins/other/view", "/o/main/plugins/reports/missing-org", "/admin/plugins"} {
 		response := serve(handler, pluginRequest(http.MethodGet, path, nil, false))

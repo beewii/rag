@@ -16,6 +16,9 @@ import (
 	"github.com/beewii/rag/pkg/pluginsdk/pluginv1"
 )
 
+// maxPermissionKey is the longest permission key a grant stores.
+const maxPermissionKey = 200
+
 var (
 	// A route prefix is an absolute path of lower-case letters, digits and
 	// hyphens: no dot segment, escape, query or empty segment can appear.
@@ -89,6 +92,10 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 		field := fmt.Sprintf("permissions[%d]", i)
 		if !dottedName.MatchString(permission.GetKey()) {
 			return fmt.Errorf("%s.key: %q is not a dotted lower-case name", field, permission.GetKey())
+		}
+		// plugin_role_grants stores a key of at most this length.
+		if len(permission.GetKey()) > maxPermissionKey {
+			return fmt.Errorf("%s.key: longer than %d characters", field, maxPermissionKey)
 		}
 		if permissions[permission.GetKey()] {
 			return fmt.Errorf("%s.key: %q is declared twice", field, permission.GetKey())
@@ -313,7 +320,8 @@ func validateOrigin(origin string) error {
 		return fmt.Errorf("%q does not name a lower-case DNS host", origin)
 	}
 	if port := parsed.Port(); port != "" || strings.HasSuffix(parsed.Host, ":") {
-		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
+		// The canonical form only: a redirect compares ports as written.
+		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 || strconv.Itoa(number) != port {
 			return fmt.Errorf("%q has an invalid port", origin)
 		}
 	}
