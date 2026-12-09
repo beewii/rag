@@ -340,7 +340,11 @@ a hook on a process that has exited fails without restarting it.
   purge a tenant, for every platform plugin and for every tenant plugin the
   tenant enabled once, active or not, once the worker has checked that the
   deletion is still due. Its error is logged and never holds the purge back;
-  a failed purge calls it again on the next attempt.
+  a failed purge calls it again on the next attempt. The check claims
+  nothing: two workers may both notify the same tenant, and if one purges it
+  and the control plane recreates the same tenant ID while the other is still
+  calling hooks, the remaining plugins are told about a live tenant. RAG
+  accepts this window, which needs several workers and a reused tenant ID.
 - `OnUninstall()` runs from `rag plugins uninstall <name>`, which starts the
   plugin alone with `PLUGIN_LIFECYCLE=uninstall`, calls the hook and stops
   it. Run it with the servers and the worker stopped, then remove the
