@@ -183,8 +183,8 @@ so the key names its plugin whatever the directory holds. The plural
   ones.
 - `DATABASE_URL` is checked: a `postgres://` URL that logs in as the
   plugin's own role `rag_plugin_<name>`, with no `user` parameter and, in
-  production, `sslmode=verify-full`, or every command refuses to start, so a plugin never receives a role of the host
-  (see [Data](#data)).
+  production, `sslmode=verify-full`, or every command refuses to start, so a
+  plugin never receives a role of the host (see [Data](#data)).
 
 `pluginsdk.Serve` points `slog.Default` at stderr in the format go-plugin
 forwards, so plugin log records reach the host log at their level.

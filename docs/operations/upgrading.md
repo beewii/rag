@@ -45,9 +45,13 @@ each plugin that keeps data. Its rollback drops the `plugin_api_v1` views and
 keeps every plugin role, schema and its data. A plugin object that depends on
 a view, such as a plugin's own view over `plugin_api_v1.members`, makes the
 rollback stop with a dependency error that names it, before anything is
-dropped. The version stays marked dirty: drop that object, or uninstall the
-plugin, run `UPDATE schema_migrations SET dirty = false` as the owner, then
-roll back again.
+dropped, and records version 40 as dirty while the objects of 41 remain.
+Restore version 41 as the owner, check that exactly one row changed, drop
+that object or uninstall the plugin, then run `rag migrate down` again:
+
+```sql
+UPDATE schema_migrations SET version = 41, dirty = false WHERE version = 40 AND dirty;
+```
 
 ## Rollback
 

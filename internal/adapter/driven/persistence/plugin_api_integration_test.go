@@ -337,7 +337,29 @@ func testPluginAPIViews(t *testing.T, databaseURL string, restricted bool) {
 		t.Fatalf("migration version = %d, %v", latest, err)
 	}
 	after := int(latest) - 40
-	if err := engine.Steps(-after); err != nil {
+	// A plugin view over plugin_api_v1 stops the rollback of 000041 before
+	// anything is dropped, leaving version 40 dirty; the recovery of
+	// docs/operations/upgrading.md restores version 41.
+	if _, err := reports.Exec(`CREATE VIEW "plugin_team-reports".organization_names AS SELECT name FROM plugin_api_v1.organizations`); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Steps(-after); err == nil || !strings.Contains(err.Error(), "depend") {
+		t.Fatalf("roll back under a dependent plugin view: %v", err)
+	}
+	if got := queryStrings(t, reports, `SELECT name FROM "plugin_team-reports".organization_names`); len(got) != 1 {
+		t.Fatalf("plugin view after a refused rollback = %v", got)
+	}
+	recovered, err := f.owner.Exec(`UPDATE schema_migrations SET version = 41, dirty = false WHERE version = 40 AND dirty`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := recovered.RowsAffected(); err != nil || rows != 1 {
+		t.Fatalf("recovered versions = %d, %v", rows, err)
+	}
+	if _, err := reports.Exec(`DROP VIEW "plugin_team-reports".organization_names`); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Steps(-1); err != nil {
 		t.Fatalf("roll back to 000040: %v", err)
 	}
 	if got := queryStrings(t, f.owner, `SELECT nspname FROM pg_namespace WHERE nspname = 'plugin_api_v1'`); len(got) != 0 {
