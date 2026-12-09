@@ -15,6 +15,9 @@ type Store interface {
 	// turns the plugin off for every live tenant it no longer covers, in the
 	// same transaction, and returns those tenants.
 	ReplaceOffer(ctx context.Context, actor domain.PlatformActor, offer domain.Offer, expected int64) (withdrawn []string, err error)
+	// OfferToAllTenants offers the plugin to every tenant, without a
+	// platform actor, unless it already is: such an offer withdraws nothing.
+	OfferToAllTenants(ctx context.Context, plugin string) error
 	// Activations returns, for one tenant, every plugin offered to it or
 	// enabled by it once.
 	Activations(ctx context.Context, tenantID string) ([]domain.Activation, error)

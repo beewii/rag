@@ -299,6 +299,12 @@ kept apart from the tenancy audit and the change journal. After an upgrade
 that brings activation, no tenant plugin is active until offered and
 enabled.
 
+A managed deployment has no `/platform/plugins` page, and the control plane
+cannot offer a plugin yet: on each start, `serve` offers every tenant plugin
+it loaded to every tenant, without an actor, and widens an offer limited to
+listed tenants that an earlier standalone run recorded. The tenant owners
+alone then enable it. An offer to every tenant stays as recorded.
+
 A tenant plugin that is not active for a tenant is unknown there: its pages
 on `/plugins/<name>/`, `/o/<organization>/plugins/<name>/` and its public
 routes on the tenant host are 404, read on every request before the plugin

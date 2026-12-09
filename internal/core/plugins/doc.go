@@ -4,7 +4,8 @@
 // a tenant the plugin is offered to then enables or disables it. A tenant
 // plugin is active for a tenant only while it is both enabled and offered
 // there, and it is off by default. Platform plugins serve the platform and
-// are never offered.
+// are never offered. A managed deployment, with no platform console, offers
+// each tenant plugin it runs to every tenant through OfferToAllTenants.
 //
 // The service tells the plugin about every change through its lifecycle
 // hooks. OnEnable runs before the activation commits, while the plugin is

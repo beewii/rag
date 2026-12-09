@@ -38,6 +38,11 @@ func (f *fakeStore) ReplaceOffer(_ context.Context, _ domain.PlatformActor, offe
 	return f.withdrawn, f.changeErr
 }
 
+func (f *fakeStore) OfferToAllTenants(_ context.Context, plugin string) error {
+	f.calls = append(f.calls, "offer all "+plugin)
+	return f.changeErr
+}
+
 func (f *fakeStore) Activations(context.Context, string) ([]domain.Activation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -294,5 +299,24 @@ func TestWithdrawalSkipsATenantActiveAgain(t *testing.T) {
 	service.withdrawals.Wait()
 	if len(hooks.calls) != 0 {
 		t.Fatalf("hooks after a failed read: %v", hooks.calls)
+	}
+}
+
+func TestOfferToAllTenantsOffersEachPlugin(t *testing.T) {
+	store := &fakeStore{}
+	service, _ := newService(t, store, &fakeHooks{})
+	if err := service.OfferToAllTenants(context.Background(), []string{"reports", "audit"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"offer all reports", "offer all audit"}; !slices.Equal(store.calls, want) {
+		t.Fatalf("calls = %v, want %v", store.calls, want)
+	}
+	store.calls = nil
+	if err := service.OfferToAllTenants(context.Background(), []string{"reports", "Bad"}); err == nil || len(store.calls) != 1 {
+		t.Fatalf("a malformed name: error = %v, calls = %v", err, store.calls)
+	}
+	store.calls, store.changeErr = nil, errors.New("down")
+	if err := service.OfferToAllTenants(context.Background(), []string{"reports", "audit"}); !errors.Is(err, store.changeErr) || len(store.calls) != 1 {
+		t.Fatalf("a store failure: error = %v, calls = %v", err, store.calls)
 	}
 }

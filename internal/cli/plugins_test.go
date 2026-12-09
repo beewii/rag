@@ -56,3 +56,13 @@ func TestPluginsUninstallCommand(t *testing.T) {
 		t.Fatalf("uninstall without a plugins directory: %v, %v", uninstalled, err)
 	}
 }
+
+func TestTenantPluginNamesSkipsPlatformPlugins(t *testing.T) {
+	plugins := []pluginhost.Plugin{
+		{Name: "audit", Manifest: pluginsdk.Manifest{Scope: pluginsdk.ScopePlatform}},
+		{Name: "reports", Manifest: pluginsdk.Manifest{Scope: pluginsdk.ScopeTenant}},
+	}
+	if names := tenantPluginNames(plugins); len(names) != 1 || names[0] != "reports" {
+		t.Fatalf("names = %v", names)
+	}
+}

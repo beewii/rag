@@ -68,6 +68,17 @@ func newPluginManager(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool
 	return activation, manager, nil
 }
 
+// tenantPluginNames lists the tenant plugins among plugins.
+func tenantPluginNames(plugins []pluginhost.Plugin) []string {
+	var names []string
+	for _, plugin := range plugins {
+		if plugin.Manifest.Scope == pluginsdk.ScopeTenant {
+			names = append(names, plugin.Name)
+		}
+	}
+	return names
+}
+
 func newPluginsCommand(options Options) *cobra.Command {
 	root := &cobra.Command{Use: "plugins", Short: "Maintain the installed plugins", Args: cobra.NoArgs}
 	root.AddCommand(&cobra.Command{

@@ -398,3 +398,91 @@ func TestMemberPurgeErasesThePluginActivationActor(t *testing.T) {
 		t.Fatalf("audit after the member purge = %v, want %v", actions, want)
 	}
 }
+
+func TestOfferToAllTenantsWidensOnlyANarrowerOffer(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	provision := journalPool(t, f, "rag_provisioner")
+	app := journalPool(t, f, "rag_app")
+	const tenantA, tenantB = "96000000-0000-0000-0000-00000000000a", "96000000-0000-0000-0000-00000000000b"
+	for _, id := range []string{tenantA, tenantB} {
+		if _, err := NewTenancyStore(provision).EnsureTenant(ctx, journalActor, domain.Tenant{ID: id, Slug: "managed-" + id[len(id)-1:], Name: "Managed", Status: domain.StatusActive}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := NewPluginActivationStore(app)
+	platform := plugindomain.PlatformActor{PrincipalID: f.actor.ID}
+	offer := func(plugin string) plugindomain.Offer {
+		t.Helper()
+		offers, err := store.Offers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, offer := range offers {
+			if offer.Plugin == plugin {
+				return offer
+			}
+		}
+		t.Fatalf("no offer of %s", plugin)
+		return plugindomain.Offer{}
+	}
+	var updatedBy *string
+	updater := func(plugin string) *string {
+		t.Helper()
+		if err := app.QueryRow(ctx, `SELECT updated_by::text FROM plugin_offers WHERE plugin_name = $1`, plugin).Scan(&updatedBy); err != nil {
+			t.Fatal(err)
+		}
+		return updatedBy
+	}
+
+	// A first offer, without an actor, on every replica at once.
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for range 4 {
+		wg.Go(func() { errs <- store.OfferToAllTenants(ctx, "reports") })
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := offer("reports"); !got.AllTenants || got.Revision != 1 || updater("reports") != nil {
+		t.Fatalf("first offer = %+v, updated by %v", got, updatedBy)
+	}
+	if _, err := store.Enable(ctx, plugindomain.TenantActor{TenantID: tenantB, UserID: f.actor.ID}, "reports"); err != nil {
+		t.Fatalf("enable an implicit offer: %v", err)
+	}
+
+	// An offer to every tenant stays as the platform recorded it.
+	if _, err := store.ReplaceOffer(ctx, platform, plugindomain.Offer{Plugin: "reports", AllTenants: true}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.OfferToAllTenants(ctx, "reports"); err != nil {
+		t.Fatal(err)
+	}
+	if got := offer("reports"); got.Revision != 2 || updater("reports") == nil {
+		t.Fatalf("an offer to every tenant changed: %+v, updated by %v", got, updatedBy)
+	}
+
+	// A narrower one is widened: its tenant list goes, its revision moves on.
+	if _, err := store.ReplaceOffer(ctx, platform, plugindomain.Offer{Plugin: "audit", TenantIDs: []string{tenantA}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.OfferToAllTenants(ctx, "audit"); err != nil {
+		t.Fatal(err)
+	}
+	if got := offer("audit"); !got.AllTenants || len(got.TenantIDs) != 0 || got.Revision != 2 || updater("audit") != nil {
+		t.Fatalf("widened offer = %+v, updated by %v", got, updatedBy)
+	}
+	activations, err := store.Activations(ctx, tenantB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, activation := range activations {
+		if !activation.Offered {
+			t.Fatalf("not offered to every tenant: %+v", activation)
+		}
+	}
+}

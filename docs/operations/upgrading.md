@@ -29,7 +29,9 @@ builds. Once no organization serves or builds the old profile,
 From migration `000040`, a tenant plugin serves no tenant until the platform
 administrator offers it on `/platform/plugins` and the tenant owner enables
 it on `/admin/plugins`: after the upgrade, every tenant plugin is off. Plan
-the offers and tell the tenant owners before upgrading. Platform plugins are
+the offers and tell the tenant owners before upgrading. A managed deployment
+offers every tenant plugin it loads to every tenant when `serve` starts, and
+the tenant owners enable it. Platform plugins are
 not affected. Before removing a plugin from `RAG_PLUGINS_DIR`, run
 `rag plugins uninstall <name>` with the servers and the worker stopped.
 

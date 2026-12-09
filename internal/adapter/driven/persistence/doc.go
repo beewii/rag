@@ -376,7 +376,9 @@
 // and no role may run it yet. PluginActivationStore locks the offer row:
 // ReplaceOffer holds it for update and turns the plugin off, in the same
 // transaction, for every live tenant the new offer leaves out, while Enable
-// holds it in share mode, so the two serialize. LifecycleStore.PurgeDue calls
+// holds it in share mode, so the two serialize. OfferToAllTenants records an
+// offer to every tenant without an actor and widens a narrower one; an offer
+// to every tenant already recorded keeps its revision. LifecycleStore.PurgeDue calls
 // the notice set by BeforeTenantPurge before each tenant purge it attempts,
 // once pending_resource_purges confirms the deletion is still due.
 // The rollback refuses while offers, activations or audit rows remain.

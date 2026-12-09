@@ -125,6 +125,35 @@ func (s *PluginActivationStore) ReplaceOffer(ctx context.Context, actor plugindo
 	return withdrawn, nil
 }
 
+// OfferToAllTenants records an offer to every tenant without an actor, and
+// changes an existing one, its revision included, only when it is narrower.
+func (s *PluginActivationStore) OfferToAllTenants(ctx context.Context, plugin string) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin plugin offer change: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := LockLifecycleWrites(ctx, tx); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO plugin_offers (plugin_name, all_tenants, revision) VALUES ($1, true, 1)
+		ON CONFLICT (plugin_name) DO UPDATE SET all_tenants = true, revision = plugin_offers.revision + 1, updated_by = NULL, updated_at = now()
+		WHERE NOT plugin_offers.all_tenants`, plugin)
+	if err != nil {
+		return fmt.Errorf("record plugin offer: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM plugin_offer_tenants WHERE plugin_name = $1`, plugin); err != nil {
+		return fmt.Errorf("record plugin offer: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit plugin offer change: %w", err)
+	}
+	return nil
+}
+
 func (s *PluginActivationStore) Activations(ctx context.Context, tenantID string) ([]plugindomain.Activation, error) {
 	var activations []plugindomain.Activation
 	err := withTenantReadOnly(ctx, s.pool, tenantID, func(tx pgx.Tx) error {

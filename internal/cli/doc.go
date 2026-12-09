@@ -68,7 +68,9 @@
 // Its Shutdown is deferred after every pool and the index, so plugins stop
 // once requests have drained and before the pools and the index close. The
 // manager and the plugin activation service need each other: the service is
-// built over hooks the manager is set on once built, before it starts.
+// built over hooks the manager is set on once built, before it starts. In
+// managed mode, serve then offers every tenant plugin the manager loaded to
+// every tenant, and fails if it cannot.
 // The purge loop of the worker, when RAG_PLUGINS_DIR is set, opens its own
 // application pool, starts its own plugin processes and calls the tenant
 // purge hook before each tenant purge; they stop before that pool and the

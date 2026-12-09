@@ -78,6 +78,21 @@ func (s *Service) SetOffer(ctx context.Context, actor domain.PlatformActor, offe
 	return nil
 }
 
+// OfferToAllTenants offers every listed plugin to every tenant. A managed
+// deployment has no platform console to offer a plugin from: each tenant
+// plugin it runs is offered everywhere, and the tenants alone enable it.
+func (s *Service) OfferToAllTenants(ctx context.Context, plugins []string) error {
+	for _, plugin := range plugins {
+		if _, err := domain.NormalizePlugin(plugin); err != nil {
+			return err
+		}
+		if err := s.store.OfferToAllTenants(ctx, plugin); err != nil {
+			return fmt.Errorf("offer plugin %s to every tenant: %w", plugin, err)
+		}
+	}
+	return nil
+}
+
 // Activations returns the plugins offered to a tenant or enabled by it once.
 func (s *Service) Activations(ctx context.Context, tenantID string) ([]domain.Activation, error) {
 	if _, err := domain.NormalizeID("tenant_id", tenantID); err != nil {

@@ -135,6 +135,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		// runServers has drained the requests, before the pools and the index
 		// close.
 		defer plugins.Shutdown()
+		// The control plane cannot offer a plugin yet: in managed mode every
+		// tenant plugin is offered to every tenant, which enables it alone.
+		if !cfg.Standalone() {
+			if err := activation.OfferToAllTenants(ctx, tenantPluginNames(plugins.Plugins())); err != nil {
+				return err
+			}
+		}
 		pluginPages.manager, pluginPages.grants, pluginPages.activation = plugins, persistence.NewPluginGrantStore(publicPool), activation
 	}
 	standalone, platformPlugins := consoleModes(cfg)
