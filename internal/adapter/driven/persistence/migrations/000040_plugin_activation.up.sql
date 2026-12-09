@@ -105,6 +105,7 @@ CREATE OR REPLACE FUNCTION purge_product_resources(kind text, scope uuid, target
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
     IF kind = 'tenant' THEN
+        DELETE FROM public.collection_grants WHERE tenant_id = scope;
         DELETE FROM public.collection_documents WHERE tenant_id = scope;
         DELETE FROM public.collections WHERE tenant_id = scope;
         DELETE FROM public.indexing_tasks WHERE tenant_id = scope;
@@ -114,6 +115,7 @@ BEGIN
         DELETE FROM public.catalog_entries WHERE tenant_id = scope;
         DELETE FROM public.sources WHERE tenant_id = scope;
     ELSIF kind = 'organization' THEN
+        DELETE FROM public.collection_grants WHERE tenant_id = scope AND organization_id = target;
         DELETE FROM public.collection_documents WHERE tenant_id = scope AND organization_id = target;
         DELETE FROM public.collections WHERE tenant_id = scope AND organization_id = target;
         DELETE FROM public.indexing_tasks WHERE tenant_id = scope AND organization_id = target;
@@ -123,6 +125,7 @@ BEGIN
         DELETE FROM public.catalog_entries WHERE tenant_id = scope AND organization_id = target;
         DELETE FROM public.sources WHERE tenant_id = scope AND organization_id = target;
     ELSIF kind = 'member' THEN
+        DELETE FROM public.collection_grants WHERE tenant_id = scope AND user_id = target;
         UPDATE public.plugin_activation_events SET actor_id = NULL
             WHERE tenant_id = scope AND actor_id = target AND action <> 'withdrawn';
     END IF;
