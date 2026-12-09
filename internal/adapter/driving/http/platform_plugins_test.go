@@ -32,9 +32,12 @@ func pluginsFixture(port uint32) *fakePluginHost {
 	return &fakePluginHost{target: PluginTarget{Port: port, Token: "s3cret"}, plugins: []PluginInfo{
 		{Name: "example", Version: "0.1.0", DisplayName: "Example plugin", HasUI: true, Manifest: tenantManifest},
 		{Name: "billing", Version: "3.0.0", DisplayName: "Billing", Description: "Invoices the tenants.", HasUI: true, Manifest: pluginsdk.Manifest{
-			Scope:       pluginsdk.ScopePlatform,
-			Routes:      []pluginsdk.Route{{Prefix: "/pricing", Host: pluginsdk.RouteHostBase, Access: pluginsdk.RouteAccessAnonymous}},
-			Permissions: []pluginsdk.Permission{{Key: "invoices.read", DefaultRoles: []string{"owner"}}},
+			Scope: pluginsdk.ScopePlatform,
+			Routes: []pluginsdk.Route{
+				{Prefix: "/", Host: pluginsdk.RouteHostBase, Access: pluginsdk.RouteAccessAdmin, Permission: "invoices.read", FullDocument: true},
+				{Prefix: "/pricing", Host: pluginsdk.RouteHostBase, Access: pluginsdk.RouteAccessAnonymous, FullDocument: true},
+			},
+			Permissions: []pluginsdk.Permission{{Key: "invoices.read", DefaultRoles: []string{pluginsdk.RolePlatformAdmin}}},
 			EventTypes:  []string{"member.updated.v1"},
 		}},
 		{Name: "audit-export", Version: "1.0.0", HasUI: false, Manifest: platformManifest},
@@ -92,7 +95,7 @@ func TestPlatformPluginsConsole(t *testing.T) {
 		body := response.Body.String()
 		for _, want := range []string{
 			"Example plugin", "Tenant plugin", "Billing", "Invoices the tenants.", "Platform plugin", "audit-export", "No pages",
-			`href="/platform/plugins/billing/"`, "/pricing &middot; base host &middot; anyone", "invoices.read owner", "member.updated.v1",
+			`href="/platform/plugins/billing/"`, "/pricing &middot; base host &middot; anyone", "invoices.read admin:platform", "member.updated.v1",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("fragment=%v: console lacks %q", fragment, want)
@@ -129,7 +132,7 @@ func TestPlatformPluginProxyStatesThePlatformAdministrator(t *testing.T) {
 	auth, tenancy := ownerFakes()
 	auth.identity = platformAdmin
 	handler := newPlatformPluginHandler(auth, tenancy, pluginsFixture(upstream.port(t)), true, true)
-	request := platformRequest(http.MethodPost, "/platform/plugins/billing/invoices/a%2Fb?x=1", strings.NewReader("amount=1"), false)
+	request := platformRequest(http.MethodPost, "/platform/plugins/billing/invoices/a%3Fb?x=1", strings.NewReader("amount=1"), false)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.Header.Set("X-Plugin-Tenant-Id", "forged")
 	request.Header.Set("X-Plugin-Platform-Role", "forged")
@@ -154,7 +157,7 @@ func TestPlatformPluginProxyStatesThePlatformAdministrator(t *testing.T) {
 			t.Errorf("%s = %q, want %q", header, got, want)
 		}
 	}
-	if received.URL.EscapedPath() != "/invoices/a%2Fb" || received.URL.RawQuery != "x=1" || upstream.bodies[0] != "amount=1" {
+	if received.URL.EscapedPath() != "/invoices/a%3Fb" || received.URL.RawQuery != "x=1" || upstream.bodies[0] != "amount=1" {
 		t.Fatalf("forwarded %s?%s %q", received.URL.EscapedPath(), received.URL.RawQuery, upstream.bodies[0])
 	}
 }

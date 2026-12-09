@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,11 @@ type fakePluginHost struct {
 	// liveRoutes, when set, are the routes of the serving process instead of
 	// the listed manifest, as after a restart into another binary.
 	liveRoutes []pluginsdk.Route
+	// grants are the keys granted by role, then by plugin; nil grants every
+	// declared permission to every role.
+	grants     map[string]map[string][]string
+	grantsErr  error
+	grantRoles [][]string
 }
 
 func (f *fakePluginHost) List() []PluginInfo { return f.plugins }
@@ -35,26 +41,70 @@ func (f *fakePluginHost) List() []PluginInfo { return f.plugins }
 var (
 	tenantManifest   = pluginsdk.Manifest{Scope: pluginsdk.ScopeTenant}
 	platformManifest = pluginsdk.Manifest{Scope: pluginsdk.ScopePlatform}
+	// exampleManifest is the console of the example plugin, unless the
+	// target declares another manifest.
+	exampleManifest = pluginsdk.Manifest{
+		Scope:       pluginsdk.ScopeTenant,
+		Routes:      []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, Permission: "manage", FullDocument: true}},
+		Permissions: []pluginsdk.Permission{{Key: "manage", DefaultRoles: []string{pluginsdk.RoleTenantOwner}}},
+	}
 )
+
+func (f *fakePluginHost) exampleManifest() pluginsdk.Manifest {
+	if len(f.target.Manifest.Routes) > 0 {
+		return f.target.Manifest
+	}
+	return exampleManifest
+}
 
 // UITarget serves example as a tenant plugin, and any listed plugin with a UI
 // in its own scope.
 func (f *fakePluginHost) UITarget(_ context.Context, name string, scope pluginsdk.Scope) (PluginTarget, error) {
 	f.resolved++
 	if name == "example" && scope == pluginsdk.ScopeTenant {
-		return f.target, f.err
+		target := f.target
+		target.Manifest = f.exampleManifest()
+		return target, f.err
 	}
 	for _, plugin := range f.plugins {
 		if plugin.Name == name && name != "example" && plugin.HasUI && plugin.Manifest.Scope == scope {
 			target := f.target
-			target.Routes = plugin.Manifest.Routes
+			target.DisplayName, target.Manifest = plugin.DisplayName, plugin.Manifest
 			if f.liveRoutes != nil {
-				target.Routes = f.liveRoutes
+				target.Manifest.Routes = f.liveRoutes
 			}
 			return target, f.err
 		}
 	}
 	return PluginTarget{}, ErrPluginNotFound
+}
+
+func (f *fakePluginHost) GrantedPermissions(_ context.Context, roles []string) (map[string][]string, error) {
+	f.grantRoles = append(f.grantRoles, slices.Clone(roles))
+	if f.grantsErr != nil {
+		return nil, f.grantsErr
+	}
+	granted := map[string][]string{}
+	if len(roles) == 0 {
+		return granted, nil
+	}
+	if f.grants == nil {
+		for _, permission := range f.exampleManifest().Permissions {
+			granted["example"] = append(granted["example"], permission.Key)
+		}
+		for _, plugin := range f.plugins {
+			for _, permission := range plugin.Manifest.Permissions {
+				granted[plugin.Name] = append(granted[plugin.Name], permission.Key)
+			}
+		}
+		return granted, nil
+	}
+	for _, role := range roles {
+		for plugin, keys := range f.grants[role] {
+			granted[plugin] = append(granted[plugin], keys...)
+		}
+	}
+	return granted, nil
 }
 
 // pluginUpstream is a plugin UI that records what it receives.
@@ -140,7 +190,7 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 	handler := newPluginTestHandler(auth, tenancy, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}})
 
 	for _, fragment := range []bool{false, true} {
-		request := pluginRequest(http.MethodPost, "/plugins/example/settings/a%2Fb?x=1&y=2", strings.NewReader("greeting=hi"), fragment)
+		request := pluginRequest(http.MethodPost, "/plugins/example/settings/a%3Fb?x=1&y=2", strings.NewReader("greeting=hi"), fragment)
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.Header.Set("Authorization", "Bearer client")
 		request.Header.Set("X-Plugin-Tenant-Id", "forged")
@@ -169,12 +219,12 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 	}
 	got := upstream.requests[1]
 	for _, mount := range []string{"/plugins/%65xample", "/%70lugins/example"} {
-		response := serve(handler, pluginRequest(http.MethodGet, mount+"/items/a%2Fb", nil, true))
-		if path := upstream.requests[len(upstream.requests)-1].URL.EscapedPath(); response.Code != http.StatusOK || path != "/items/a%2Fb" {
+		response := serve(handler, pluginRequest(http.MethodGet, mount+"/items/a%3Fb", nil, true))
+		if path := upstream.requests[len(upstream.requests)-1].URL.EscapedPath(); response.Code != http.StatusOK || path != "/items/a%3Fb" {
 			t.Fatalf("escaped mount %s: status %d, upstream path %q", mount, response.Code, path)
 		}
 	}
-	if got.Method != http.MethodPost || got.URL.EscapedPath() != "/settings/a%2Fb" || got.URL.RawQuery != "x=1&y=2" || upstream.bodies[1] != "greeting=hi" {
+	if got.Method != http.MethodPost || got.URL.EscapedPath() != "/settings/a%3Fb" || got.URL.RawQuery != "x=1&y=2" || upstream.bodies[1] != "greeting=hi" {
 		t.Fatalf("upstream request = %s %s ? %s body=%q", got.Method, got.URL.EscapedPath(), got.URL.RawQuery, upstream.bodies[1])
 	}
 	for header, value := range map[string]string{
@@ -385,7 +435,7 @@ func TestPluginProxyResponsePolicy(t *testing.T) {
 		w.Header().Set("Location", "details")
 		w.WriteHeader(http.StatusFound)
 	}
-	if response := serve(handler, pluginRequest(http.MethodGet, "/plugins/example/items/a%2Fb/edit", nil, true)); response.Header().Get("Location") != "/plugins/example/items/a%2Fb/details" {
+	if response := serve(handler, pluginRequest(http.MethodGet, "/plugins/example/items/a%3Fb/edit", nil, true)); response.Header().Get("Location") != "/plugins/example/items/a%3Fb/details" {
 		t.Fatalf("relative redirect from an escaped path = %q", response.Header().Get("Location"))
 	}
 	respond = func(w http.ResponseWriter) {
@@ -415,7 +465,7 @@ func TestPluginProxyResponsePolicy(t *testing.T) {
 
 func TestAdminPluginsPage(t *testing.T) {
 	host := &fakePluginHost{plugins: []PluginInfo{
-		{Name: "example", Version: "0.1.0", DisplayName: "Example plugin", Description: "Reference plugin bundled with the application.", HasUI: true, Manifest: tenantManifest},
+		{Name: "example", Version: "0.1.0", DisplayName: "Example plugin", Description: "Reference plugin bundled with the application.", HasUI: true, Manifest: exampleManifest},
 		{Name: "third-party", Version: "2.0.0", DisplayName: "<b>Third</b> party", Description: "Exports rows.", HasUI: false, Manifest: tenantManifest},
 		{Name: "unnamed", Version: "1.0.0", HasUI: false, Manifest: tenantManifest},
 		{Name: "billing", Version: "3.0.0", DisplayName: "Billing", HasUI: true, Manifest: platformManifest},

@@ -11,6 +11,15 @@ import (
 )
 
 templ layout(title string) {
+	@documentLayout(title, true) {
+		{ children... }
+	}
+}
+
+// documentLayout is the document of every page. boost false loads every
+// navigation from the page as a whole document, as a page with a policy of
+// its own needs.
+templ documentLayout(title string, boost bool) {
 	<!DOCTYPE html>
 	<html
 		lang={ lang(ctx) }
@@ -27,7 +36,14 @@ templ layout(title string) {
 			<script defer src="/assets/vendor/htmx.min.js"></script>
 			@components.Scripts()
 		</head>
-		<body class="min-h-screen style-nova" hx-boost="true">
+		<body
+			class="min-h-screen style-nova"
+			if boost {
+				hx-boost="true"
+			} else {
+				hx-boost="false"
+			}
+		>
 			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">{ t(ctx, "layout.skip_to_content") }</a>
 			{ children... }
 		</body>
@@ -414,14 +430,14 @@ templ adminPluginsMain(state adminPluginsState) {
 							}
 							<span class="flex gap-3 font-mono text-xs text-muted-foreground"><span>{ plugin.Name }</span><span>{ t(ctx, "plugins.version", plugin.Version) }</span></span>
 						</span>
-						if plugin.HasUI {
-							// A plugin page is its own document, so the host and the plugin are
-							// crossed by a full navigation: htmx would also leave a 404,
-							// 502 or 503 notice unswapped.
+						if state.Open[plugin.Name] {
+							// A plugin page may be its own document, so the host and the
+							// plugin are crossed by a full navigation: htmx would also leave a
+							// 404, 502 or 503 notice unswapped.
 							@button.Button(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
 								{ t(ctx, "plugins.open") }
 							}
-						} else {
+						} else if !plugin.HasUI {
 							<span class="text-sm text-muted-foreground">{ t(ctx, "plugins.no_ui") }</span>
 						}
 					</li>

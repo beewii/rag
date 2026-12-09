@@ -3,12 +3,14 @@ package httpadapter
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/axadrn/shadcn-templ/v2/components/icon"
 
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
 // sidebarCookieName is the cookie the shadcn-templ sidebar script writes when
@@ -112,7 +114,9 @@ func (h *handler) organizationNavigation(r *http.Request, access tenantdomain.Or
 	if h.teamConsole != nil && access.Role.Permits(tenantdomain.PermissionManageTeams) {
 		members.Items = append(members.Items, appshell.Item{Href: base + "/teams", Label: t(ctx, "teams.title"), Icon: icon.UsersRound, Current: section == sectionTeams, Managed: !h.localResource("team")})
 	}
-	return []appshell.Group{start, knowledge, members, h.tenantGroup(r, section)}, searchHref
+	// Member pages of tenant plugins, for the roles of the viewer there.
+	plugins := appshell.Group{Label: t(ctx, "nav.group.plugins"), Items: h.pluginNavigation(r, pluginsdk.ScopeTenant, pluginsdk.RouteAccessMember, organizationPluginRoles(r, access), organizationPluginBase(access.Organization.Slug))}
+	return []appshell.Group{start, knowledge, members, plugins, h.tenantGroup(r, section)}, searchHref
 }
 
 // workingOrganization is the organization the viewer works in: the one the
@@ -239,7 +243,13 @@ func (h *handler) tenantGroup(r *http.Request, section string) appshell.Group {
 		group.Items = append(group.Items, appshell.Item{Href: "/admin/audit", Label: t(ctx, "console.audit"), Icon: icon.ScrollText, Current: section == sectionAudit})
 	}
 	if role.Permits(tenantdomain.PermissionManagePlugins) {
-		group.Items = append(group.Items, appshell.Item{Href: "/admin/plugins", Label: t(ctx, "console.plugins"), Icon: icon.Puzzle, Current: section == sectionPlugins})
+		// The console pages of tenant plugins follow, behind the same
+		// permission as their mount; the one open is current in place of the
+		// list.
+		pages := h.pluginNavigation(r, pluginsdk.ScopeTenant, pluginsdk.RouteAccessAdmin, tenantPluginRoles(r), consolePluginBase)
+		open := slices.ContainsFunc(pages, func(item appshell.Item) bool { return item.Current })
+		group.Items = append(group.Items, appshell.Item{Href: "/admin/plugins", Label: t(ctx, "console.plugins"), Icon: icon.Puzzle, Current: section == sectionPlugins && !open})
+		group.Items = append(group.Items, pages...)
 	}
 	return group
 }

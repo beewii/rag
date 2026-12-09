@@ -33,7 +33,9 @@ type Options struct {
 	Auth      authenticator
 	Tenancy   tenancyResolver
 	Teams     teamManager
-	// Plugins serves /plugins/{plugin}/ when set.
+	// Plugins serves the plugin mounts, /plugins/{plugin}/,
+	// /o/{organizationSlug}/plugins/{plugin}/, /me/plugins/{plugin}/ and,
+	// with PlatformPlugins, /platform/plugins/{plugin}/, when set.
 	Plugins  PluginHost
 	Platform platformManager
 	// Sources serves the Sources screens; nil leaves them unregistered.
@@ -113,6 +115,9 @@ type handler struct {
 	consoleWrites          bool
 	standalone             bool
 	platformPluginsConsole bool
+	// formActionOrigins extend form-action in the shared policy; a framed
+	// page of a plugin with redirect origins adds its own.
+	formActionOrigins []string
 	// basePluginRoot is set when a platform plugin owns the base root, so the
 	// signed-in landing moves to /home there.
 	basePluginRoot         bool
@@ -185,6 +190,7 @@ func NewHandler(options Options) http.Handler {
 		locales:                locales,
 		defaultLocale:          defaultLocale,
 	}
+	h.formActionOrigins = append([]string{authOrigin.Scheme + "://" + authOrigin.Host}, options.FormActionOrigins...)
 	perClientLimit, globalLimit := options.AuthRateLimitPerClient, options.AuthRateLimitGlobal
 	if perClientLimit <= 0 {
 		perClientLimit = 30
@@ -216,6 +222,11 @@ func NewHandler(options Options) http.Handler {
 		if h.plugins != nil {
 			h.baseMux.HandleFunc("/platform/plugins/{plugin}/{path...}", h.requirePlatform(h.platformPluginProxy))
 		}
+	}
+	// Principal pages of platform plugins, for any signed-in principal of
+	// the base host, in either deployment mode.
+	if h.plugins != nil {
+		h.baseMux.HandleFunc("/me/plugins/{plugin}/{path...}", h.requireAuth(h.principalPluginProxy))
 	}
 	continueSignIn := authLimiter.middleware(h.continueSignIn)
 	h.baseMux.HandleFunc("GET /oidc/continue", func(w http.ResponseWriter, r *http.Request) {
@@ -258,10 +269,7 @@ func NewHandler(options Options) http.Handler {
 	result = withTheme(h.themeCookieName, result)
 	result = recoverPanic(logger, result)
 	result = requestID(result)
-	formActionOrigins := make([]string, 0, len(options.FormActionOrigins)+1)
-	formActionOrigins = append(formActionOrigins, authOrigin.Scheme+"://"+authOrigin.Host)
-	formActionOrigins = append(formActionOrigins, options.FormActionOrigins...)
-	result = securityHeaders(formActionOrigins, result)
+	result = securityHeaders(h.formActionOrigins, result)
 	return result
 }
 
@@ -312,6 +320,7 @@ func (h *handler) registerApplicationRoutes(mux *routeMux, authLimiter *authRate
 	mux.HandleFunc("GET /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.adminPlugins))
 	if h.plugins != nil {
 		mux.HandleFunc("/plugins/{plugin}/{path...}", h.requirePermission(tenantdomain.PermissionManagePlugins, h.pluginProxy))
+		mux.HandleFunc("/o/{organizationSlug}/plugins/{plugin}/{path...}", h.requireOrganizationMember(h.organizationPluginProxy))
 	}
 }
 

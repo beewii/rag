@@ -349,9 +349,18 @@
 // remain. PluginSettingsStore seals secrets with AES-256-GCM, the nonce
 // prefixed, and the additional data tenant|plugin|key; it records no audit
 // fact, since plugin settings are not tenancy facts.
-// Migration 000029 adds plugin_instance_configs and plugin_instance_secrets,
+// Migration 000038 adds plugin_instance_configs and plugin_instance_secrets,
 // the settings a plugin shares across tenants, without tenant or RLS, granted
 // to the application role only; its rollback refuses while rows remain. The
 // Instance methods of PluginSettingsStore seal with the additional data
 // instance|plugin|key, which no tenant secret shares.
+//
+// Migration 000039 adds plugin_role_grants, the roles each plugin permission
+// is granted to for the whole instance, without tenant or RLS: roles are
+// checked against the six grantable ones, and the application role may only
+// read and insert. PluginGrantStore seeds the default roles of a manifest
+// with ON CONFLICT DO NOTHING, so a grant outlives a manifest that drops it,
+// and reads the keys granted to a set of roles by plugin; the HTTP adapter
+// counts only those the live plugin declares. The rollback refuses while
+// grants remain.
 package persistence

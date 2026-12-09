@@ -13,6 +13,7 @@
   "nav.group.organization": "Organization",
   "nav.group.tenant": "Tenant",
   "nav.group.knowledge": "Knowledge",
+  "nav.group.plugins": "Plugins",
   "shell.navigation": "Main navigation",
   "shell.fallback": "Navigation",
   "shell.switcher": "Switch application or organization",

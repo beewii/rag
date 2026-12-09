@@ -15,9 +15,12 @@ type fixture struct{}
 
 func (fixture) Describe(context.Context) (pluginsdk.Descriptor, error) {
 	return pluginsdk.Descriptor{
-		Name:     filepath.Base(os.Args[0]),
-		Version:  "0.0.0",
-		Manifest: pluginsdk.Manifest{Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}}},
+		Name:    filepath.Base(os.Args[0]),
+		Version: "0.0.0",
+		Manifest: pluginsdk.Manifest{
+			Routes:      []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, Permission: "manage", FullDocument: true}},
+			Permissions: []pluginsdk.Permission{{Key: "manage", DefaultRoles: []string{pluginsdk.RoleTenantOwner}}},
+		},
 	}, nil
 }
 

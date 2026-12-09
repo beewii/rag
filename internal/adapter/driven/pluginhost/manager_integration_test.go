@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -148,11 +149,10 @@ func TestManagerRefusesAnInvalidManifest(t *testing.T) {
 			t.Fatalf("invalid manifest not refused with %q:\n%s", want, logs)
 		}
 	}
-	// Both declare the one route this host serves; ui-plugin leaves its scope
-	// unspecified and is read as a tenant plugin.
-	served := pluginsdk.Route{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}
+	// Both declare a console at /; ui-plugin leaves its scope unspecified and
+	// is read as a tenant plugin.
 	for _, plugin := range plugins {
-		if manifest := plugin.Manifest; manifest.Scope != pluginsdk.ScopeTenant || len(manifest.Routes) != 1 || manifest.Routes[0] != served {
+		if manifest := plugin.Manifest; manifest.Scope != pluginsdk.ScopeTenant || len(manifest.Routes) == 0 || manifest.Routes[0].Prefix != "/" || manifest.Routes[0].Access != pluginsdk.RouteAccessAdmin {
 			t.Fatalf("%s manifest = %+v", plugin.Name, manifest)
 		}
 	}
@@ -196,7 +196,7 @@ func TestManagerChecksTheScopeOfARestartedPlugin(t *testing.T) {
 	if _, err := manager.UITarget(t.Context(), "example", pluginsdk.ScopePlatform); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("UITarget(platform) of a tenant plugin = %v", err)
 	}
-	if before, err := manager.UITarget(t.Context(), "example", pluginsdk.ScopeTenant); err != nil || len(before.Routes) != 1 {
+	if before, err := manager.UITarget(t.Context(), "example", pluginsdk.ScopeTenant); err != nil || len(before.Manifest.Routes) != 1 {
 		t.Fatalf("UITarget(tenant) = %+v, %v, want the example route", before, err)
 	}
 	killPlugin(t, manager, "example")
@@ -218,9 +218,9 @@ func TestManagerChecksTheScopeOfARestartedPlugin(t *testing.T) {
 	if target.Port == 0 || !strings.Contains(logs.String(), "plugin restarted") {
 		t.Fatalf("no restart: %+v\n%s", target, logs)
 	}
-	// The target carries the routes of the process that serves it.
-	if len(target.Routes) != 1 || target.Routes[0].Host != pluginsdk.RouteHostBase {
-		t.Fatalf("routes after the restart = %v, want the replacement's base-host route", target.Routes)
+	// The target carries the manifest of the process that serves it.
+	if routes := target.Manifest.Routes; len(routes) != 1 || routes[0].Host != pluginsdk.RouteHostBase || target.Manifest.Permissions[0].Key != "console" {
+		t.Fatalf("manifest after the restart = %+v, want the replacement's", target.Manifest)
 	}
 	if _, err := manager.UITarget(t.Context(), "example", pluginsdk.ScopeTenant); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("UITarget(tenant) after the restart = %v", err)
@@ -392,6 +392,7 @@ func TestManagerTargetReachesThePluginUIWithItsTokenOnly(t *testing.T) {
 		}
 		request.Header.Set(pluginsdk.HeaderTenantID, "tenant-1")
 		request.Header.Set(pluginsdk.HeaderBasePath, "/plugins/ui-plugin/")
+		request.Header.Set(pluginsdk.HeaderPermissions, "manage, reports.read")
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -401,7 +402,7 @@ func TestManagerTargetReachesThePluginUIWithItsTokenOnly(t *testing.T) {
 		if response.StatusCode != want {
 			t.Fatalf("token %q: status %d, want %d", token, response.StatusCode, want)
 		}
-		if want == http.StatusOK && string(body) != "ui-plugin /settings tenant=tenant-1 base=/plugins/ui-plugin/" {
+		if want == http.StatusOK && string(body) != "ui-plugin /settings tenant=tenant-1 base=/plugins/ui-plugin/ permissions=manage,reports.read" {
 			t.Fatalf("body = %q", body)
 		}
 	}
@@ -435,5 +436,58 @@ func TestShutdownRefusesLaterRestarts(t *testing.T) {
 	time.Sleep(time.Second)
 	if _, err := manager.UITarget(t.Context(), "ui-plugin", pluginsdk.ScopeTenant); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("UITarget after Shutdown error = %v, want ErrUnavailable", err)
+	}
+}
+
+// Every process seeds its default grants before it is served: at start, and
+// again when a restart brings another manifest. A process whose grants cannot
+// be seeded is not served.
+func TestManagerSeedsDefaultGrantsBeforeServing(t *testing.T) {
+	dir := buildPlugins(t)
+	var logs bytes.Buffer
+	grants := &fakeGrants{}
+	manager := newTestManager(t, dir, &logs)
+	manager.options.RestartCooldown = time.Millisecond
+	manager.options.Grants = grants
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Shutdown)
+	if calls := grants.calls("ui-plugin"); len(calls) != 1 || !slices.Equal(calls[0]["reports.read"], []string{pluginsdk.RoleOrganizationMember}) {
+		t.Fatalf("ui-plugin grants = %v\n%s", calls, &logs)
+	}
+	if calls := grants.calls("example"); len(calls) != 1 || !slices.Equal(calls[0]["settings.manage"], []string{pluginsdk.RoleTenantOwner}) {
+		t.Fatalf("example grants = %v", calls)
+	}
+
+	killPlugin(t, manager, "example")
+	buildFixture(t, dir, "example", "./testdata/platform-ui")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := manager.UITarget(t.Context(), "example", pluginsdk.ScopePlatform); err == nil {
+			break
+		} else if !errors.Is(err, ErrUnavailable) || time.Now().After(deadline) {
+			t.Fatalf("UITarget after the replacement = %v\n%s", err, &logs)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if calls := grants.calls("example"); len(calls) != 2 || !slices.Equal(calls[1]["console"], []string{pluginsdk.RolePlatformAdmin}) {
+		t.Fatalf("grants after the restart = %v", calls)
+	}
+
+	// A seed that fails leaves the restarted process unserved.
+	grants.mu.Lock()
+	grants.err = errors.New("database down")
+	grants.mu.Unlock()
+	killPlugin(t, manager, "ui-plugin")
+	deadline = time.Now().Add(10 * time.Second)
+	for !strings.Contains(logs.String(), "seed default grants: database down") {
+		if _, err := manager.UITarget(t.Context(), "ui-plugin", pluginsdk.ScopeTenant); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("UITarget with a failing seed = %v", err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no seed failure:\n%s", &logs)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

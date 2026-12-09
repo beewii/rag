@@ -27,10 +27,12 @@ func (example) Describe(context.Context) (pluginsdk.Descriptor, error) {
 		Version:     "0.1.0",
 		DisplayName: "Example plugin",
 		Description: "Reference plugin bundled with RAG: a greeting setting and a write-only token.",
-		// A tenant plugin with one page in the tenant administration space.
+		// A tenant plugin with one page in the tenant administration space,
+		// granted to the tenant owner by default.
 		Manifest: pluginsdk.Manifest{
-			Scope:  pluginsdk.ScopeTenant,
-			Routes: []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, FullDocument: true}},
+			Scope:       pluginsdk.ScopeTenant,
+			Routes:      []pluginsdk.Route{{Prefix: "/", Host: pluginsdk.RouteHostTenant, Access: pluginsdk.RouteAccessAdmin, Permission: "settings.manage", FullDocument: true}},
+			Permissions: []pluginsdk.Permission{{Key: "settings.manage", DefaultRoles: []string{pluginsdk.RoleTenantOwner}}},
 		},
 	}, nil
 }

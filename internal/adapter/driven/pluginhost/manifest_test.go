@@ -18,8 +18,26 @@ const (
 	adminAccess   = pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN
 )
 
+// route names the manage permission on a member or administration route,
+// which must name one; withManage declares it.
 func route(prefix string, host pluginv1.RouteHost, access pluginv1.RouteAccess) *pluginv1.Route {
-	return &pluginv1.Route{Prefix: prefix, Host: host, Access: access}
+	declared := &pluginv1.Route{Prefix: prefix, Host: host, Access: access}
+	if access == pluginv1.RouteAccess_ROUTE_ACCESS_MEMBER || access == adminAccess {
+		declared.Permission = "manage"
+	}
+	return declared
+}
+
+// withManage declares the manage permission route gives member and
+// administration routes.
+func withManage(descriptor *pluginv1.Descriptor) *pluginv1.Descriptor {
+	for _, permission := range descriptor.GetPermissions() {
+		if permission.GetKey() == "manage" {
+			return descriptor
+		}
+	}
+	descriptor.Permissions = append(descriptor.Permissions, &pluginv1.Permission{Key: "manage"})
+	return descriptor
 }
 
 func TestValidateManifest(t *testing.T) {
@@ -64,16 +82,20 @@ func TestValidateManifest(t *testing.T) {
 		"route undeclared":      {&pluginv1.Descriptor{Routes: []*pluginv1.Route{{Prefix: "/b", Host: tenantHost, Access: adminAccess, Permission: "missing"}}}, "routes[0].permission"},
 		"slot permission":       {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home", Permission: "read"}}, Permissions: []*pluginv1.Permission{{Key: "read"}}}, ""},
 		"slot undeclared":       {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home", Permission: "missing"}}}, "slots[0].permission"},
+		"admin no permission":   {&pluginv1.Descriptor{Routes: []*pluginv1.Route{{Prefix: "/", Host: tenantHost, Access: adminAccess}}}, "routes[0].permission: administration routes name a declared permission"},
+		"member no permission":  {&pluginv1.Descriptor{Routes: []*pluginv1.Route{{Prefix: "/", Host: tenantHost, Access: pluginv1.RouteAccess_ROUTE_ACCESS_MEMBER}}}, "routes[0].permission: member routes"},
+		"principal optional":    {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{{Prefix: "/", Host: baseHost, Access: pluginv1.RouteAccess_ROUTE_ACCESS_PRINCIPAL}, {Prefix: "/x", Host: baseHost, Access: pluginv1.RouteAccess_ROUTE_ACCESS_PRINCIPAL, Permission: "manage"}}}, ""},
+		"anonymous permission":  {&pluginv1.Descriptor{Routes: []*pluginv1.Route{{Prefix: "/", Host: tenantHost, Access: pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS, Permission: "manage"}}}, "routes[0].permission: an anonymous route names no permission"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assertValidation(t, validateManifest(test.descriptor), test.want)
+			assertValidation(t, validateManifest(withManage(test.descriptor)), test.want)
 		})
 	}
 }
 
 func TestValidateManifestRoutePrefixes(t *testing.T) {
 	for _, prefix := range []string{"/", "/settings", "/a-1/b2", "/privacy-policy"} {
-		assertValidation(t, validateManifest(&pluginv1.Descriptor{Routes: []*pluginv1.Route{route(prefix, tenantHost, adminAccess)}}), "")
+		assertValidation(t, validateManifest(withManage(&pluginv1.Descriptor{Routes: []*pluginv1.Route{route(prefix, tenantHost, adminAccess)}})), "")
 	}
 	for _, prefix := range []string{"", "relative", "/a/./b", "/a/../b", "/..", "/.", "/a.b", "/%2e", "/A", "/a_b", "/a?x", "/a#x", "/a//b", "/a/", "//", "/a b", "/é"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{Routes: []*pluginv1.Route{route(prefix, tenantHost, adminAccess)}}), "routes[0].prefix")
@@ -81,10 +103,10 @@ func TestValidateManifestRoutePrefixes(t *testing.T) {
 }
 
 func TestValidateManifestRedirectOrigins(t *testing.T) {
-	for _, origin := range []string{"https://example.com", "https://pay.example.com:8443", "https://[::1]:8443"} {
+	for _, origin := range []string{"https://example.com", "https://pay.example.com:8443", "https://xn--bcher-kva.example", "https://a1.example.com"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{RedirectOrigins: []string{origin}}), "")
 	}
-	for _, origin := range []string{"", "http://example.com", "example.com", "https://", "https://u:p@example.com", "https://example.com:99999", "https://example.com:0", "https://example.com:", "https://example.com/", "https://example.com/path", "https://example.com?", "https://example.com?a=b", "https://example.com#", "HTTPS://example.com", "https://exa mple.com"} {
+	for _, origin := range []string{"", "http://example.com", "example.com", "https://", "https://u:p@example.com", "https://example.com:99999", "https://example.com:0", "https://example.com:", "https://example.com/", "https://example.com/path", "https://example.com?", "https://example.com?a=b", "https://example.com#", "HTTPS://example.com", "https://exa mple.com", "https://[::1]:8443", "https://127.0.0.1", "https://1.2.3.4:8443", "https://0x7f.1", "https://2130706433", "https://example.123", "https://Example.com", "https://*.example.com", "https://-a.example.com", "https://a..example.com"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{RedirectOrigins: []string{origin}}), "redirect_origins[0]")
 	}
 }
@@ -133,30 +155,41 @@ func TestRefuseUnserved(t *testing.T) {
 	page := func(prefix string, host pluginv1.RouteHost, access pluginv1.RouteAccess) *pluginv1.Route {
 		return &pluginv1.Route{Prefix: prefix, Host: host, Access: access, FullDocument: true}
 	}
+	framed := func(prefix string, host pluginv1.RouteHost, access pluginv1.RouteAccess) *pluginv1.Route {
+		declared := page(prefix, host, access)
+		declared.FullDocument = false
+		return declared
+	}
+	entry := func(path string) []*pluginv1.NavigationEntry {
+		return []*pluginv1.NavigationEntry{{Path: path, Label: map[string]string{"en": "Entry"}}}
+	}
 	for name, test := range map[string]struct {
 		descriptor *pluginv1.Descriptor
 		want       string
 	}{
-		"nothing declared":      {&pluginv1.Descriptor{}, ""},
-		"platform scope":        {&pluginv1.Descriptor{Scope: platformScope}, ""},
-		"tenant console":        {&pluginv1.Descriptor{Scope: tenantScope, Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess)}}, ""},
-		"tenant public":         {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess), page("/pricing", tenantHost, anonymous)}}, ""},
-		"platform console":      {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/", baseHost, adminAccess)}}, ""},
-		"platform public":       {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/", baseHost, anonymous), page("/legal/privacy", baseHost, anonymous)}}, ""},
-		"platform tenant route": {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/pricing", tenantHost, anonymous)}}, "routes[0].host: this host serves a platform plugin on its base host only"},
-		"admin below root":      {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/reports", tenantHost, adminAccess)}}, "routes[0].prefix: this host serves an administration route at / only"},
-		"principal route":       {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/me", baseHost, principal)}}, "routes[0].access"},
-		"member route":          {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess), page("/m", tenantHost, member)}}, "routes[1].access: this host serves administration and anonymous routes only"},
-		"route permission":      {&pluginv1.Descriptor{Routes: []*pluginv1.Route{{Prefix: "/", Host: tenantHost, Access: adminAccess, Permission: "read", FullDocument: true}}}, "routes[0].permission: this host does not serve route permissions yet"},
-		"framed route":          {&pluginv1.Descriptor{Routes: []*pluginv1.Route{route("/p", tenantHost, anonymous)}}, "routes[0].full_document: this host frames no plugin page yet"},
-		"permissions":           {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "read"}}}, "permissions:"},
-		"navigation":            {&pluginv1.Descriptor{Navigation: []*pluginv1.NavigationEntry{{Path: "/"}}}, "navigation:"},
-		"slots":                 {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home"}}}, "slots:"},
-		"event types":           {&pluginv1.Descriptor{EventTypes: []string{"member.updated.v1"}}, "event_types:"},
-		"redirect origins":      {&pluginv1.Descriptor{RedirectOrigins: []string{"https://pay.example.com"}}, "redirect_origins:"},
-		"commands":              {&pluginv1.Descriptor{Scope: platformScope, Commands: []string{"CreateTenant"}}, "commands:"},
-		"data schema":           {&pluginv1.Descriptor{DataSchemaVersion: 1}, "data_schema_version:"},
-		"extension services":    {&pluginv1.Descriptor{ExtensionServices: []string{"acme.v1.Billing"}}, "extension_services:"},
+		"nothing declared":         {&pluginv1.Descriptor{}, ""},
+		"platform scope":           {&pluginv1.Descriptor{Scope: platformScope}, ""},
+		"tenant console":           {&pluginv1.Descriptor{Scope: tenantScope, Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess)}}, ""},
+		"tenant public":            {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess), page("/pricing", tenantHost, anonymous)}}, ""},
+		"platform console":         {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/", baseHost, adminAccess)}}, ""},
+		"platform public":          {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/", baseHost, anonymous), page("/legal/privacy", baseHost, anonymous)}}, ""},
+		"platform tenant route":    {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/pricing", tenantHost, anonymous)}}, "routes[0].host: this host serves a platform plugin on its base host only"},
+		"admin below root":         {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/reports", tenantHost, adminAccess)}}, ""},
+		"tenant member":            {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess), framed("/m", tenantHost, member)}}, ""},
+		"platform principal":       {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{framed("/account", baseHost, principal)}}, ""},
+		"tenant principal":         {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/me", tenantHost, principal)}}, "routes[0].access: this host serves no principal route for a tenant plugin"},
+		"platform member":          {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/m", baseHost, member)}}, "routes[0].access: this host serves no member route for a platform plugin"},
+		"framed anonymous":         {&pluginv1.Descriptor{Routes: []*pluginv1.Route{route("/p", tenantHost, anonymous)}}, "routes[0].full_document: an anonymous route answers a whole document"},
+		"permissions":              {&pluginv1.Descriptor{Permissions: []*pluginv1.Permission{{Key: "read", DefaultRoles: []string{"tenant:owner"}}}}, ""},
+		"navigation":               {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/", tenantHost, adminAccess)}, Navigation: entry("/invoices")}, ""},
+		"navigation to public":     {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/", tenantHost, adminAccess), page("/pricing", tenantHost, anonymous)}, Navigation: entry("/pricing/annual")}, "navigation[0].path"},
+		"redirect origins":         {&pluginv1.Descriptor{RedirectOrigins: []string{"https://pay.example.com"}}, ""},
+		"slots":                    {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home"}}}, "slots:"},
+		"event types":              {&pluginv1.Descriptor{EventTypes: []string{"member.updated.v1"}}, "event_types:"},
+		"commands":                 {&pluginv1.Descriptor{Scope: platformScope, Commands: []string{"CreateTenant"}}, "commands:"},
+		"data schema":              {&pluginv1.Descriptor{DataSchemaVersion: 1}, "data_schema_version:"},
+		"extension services":       {&pluginv1.Descriptor{ExtensionServices: []string{"acme.v1.Billing"}}, "extension_services:"},
+		"platform navigation host": {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{framed("/", baseHost, adminAccess)}, Navigation: entry("/x")}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertValidation(t, refuseUnserved(test.descriptor), test.want)

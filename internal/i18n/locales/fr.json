@@ -13,6 +13,7 @@
   "nav.group.organization": "Organisation",
   "nav.group.tenant": "Locataire",
   "nav.group.knowledge": "Connaissances",
+  "nav.group.plugins": "Plugins",
   "shell.navigation": "Navigation principale",
   "shell.fallback": "Navigation",
   "shell.switcher": "Changer d'application ou d'organisation",

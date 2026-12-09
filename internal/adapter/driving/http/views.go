@@ -266,6 +266,14 @@ type adminAccountsState struct {
 type adminPluginsState struct {
 	Shell   appshell.Props
 	Plugins []PluginInfo
+	// Open marks the plugins whose console the viewer is granted.
+	Open map[string]bool
+}
+
+type platformPluginsState struct {
+	Plugins []PluginInfo
+	// Open marks the platform plugins whose console the viewer is granted.
+	Open map[string]bool
 }
 
 type adminAuditState struct {

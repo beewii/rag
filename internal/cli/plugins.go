@@ -5,15 +5,17 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/beewii/rag/internal/adapter/driven/persistence"
 	"github.com/beewii/rag/internal/adapter/driven/pluginhost"
 	httpadapter "github.com/beewii/rag/internal/adapter/driving/http"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
-// pluginUI hands the plugin manager to the HTTP adapter, which knows only its
-// own target and errors.
+// pluginUI hands the plugin manager and the role grants to the HTTP
+// adapter, which knows only its own target and errors.
 type pluginUI struct {
 	manager *pluginhost.Manager
+	grants  *persistence.PluginGrantStore
 }
 
 // host returns nil without a manager, so the HTTP adapter registers no plugin
@@ -44,5 +46,9 @@ func (p pluginUI) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 	case err != nil:
 		return httpadapter.PluginTarget{}, err
 	}
-	return httpadapter.PluginTarget{Port: target.Port, Token: target.Token, Routes: target.Routes}, nil
+	return httpadapter.PluginTarget{Port: target.Port, Token: target.Token, DisplayName: target.DisplayName, Manifest: target.Manifest}, nil
+}
+
+func (p pluginUI) GrantedPermissions(ctx context.Context, roles []string) (map[string][]string, error) {
+	return p.grants.GrantedPermissions(ctx, roles)
 }
