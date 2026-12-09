@@ -113,6 +113,9 @@ func TestPlatformStorePluginCreatesATenantAsItself(t *testing.T) {
 	if _, err := tx.Exec(t.Context(), `SELECT record_plugin_tenancy_event($1, 'spiffe://control-plane.test/rag', $2, 'account.created', 'account', $1::text)`, created.ID, pluginRequestID); err == nil {
 		t.Fatal("the application role recorded a provisioner actor")
 	}
+	if _, err := fixture.store.pool.Exec(t.Context(), `INSERT INTO platform_events (actor_uri, action, subject_type, subject_id, request_id) VALUES ('spiffe://control-plane.test/rag', 'tenant.created', 'tenant', $1, $2)`, created.ID, pluginRequestID); err == nil {
+		t.Fatal("the application role recorded a provisioner actor in the platform audit")
+	}
 }
 
 func withTenantQueryRow(t *testing.T, db *sql.DB, tenantID, query string, args []any, dest ...any) {

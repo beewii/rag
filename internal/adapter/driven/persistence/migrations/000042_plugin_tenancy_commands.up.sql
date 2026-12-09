@@ -1,9 +1,11 @@
 -- A platform plugin administers tenants through Host commands. Its facts name
--- it by URI, urn:rag:actor:plugin:<name>, never by a principal.
+-- it by URI, urn:rag:actor:plugin:<name>, never by a principal. The
+-- application role inserts platform facts itself: the check keeps any other
+-- URI, such as the provisioner's, out of the platform audit.
 ALTER TABLE platform_events
     ADD COLUMN actor_uri text,
     ADD CONSTRAINT platform_events_actor_uri_check CHECK (
-        actor_uri IS NULL OR (actor_principal_id IS NULL AND length(actor_uri) BETWEEN 1 AND 2048));
+        actor_uri IS NULL OR (actor_principal_id IS NULL AND actor_uri ~ '^urn:rag:actor:plugin:[a-z](-?[a-z0-9]){0,62}$'));
 
 -- The application role writes no URI actor of its own into the tenant audit,
 -- so it cannot pose as the provisioner: every function below it may call

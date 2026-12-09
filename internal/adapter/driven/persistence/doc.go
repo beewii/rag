@@ -396,7 +396,8 @@
 // without a tenant context; the function returns nothing for a host session,
 // so they widen no host read. Plugin roles get no grant on a core table or
 // an index schema. The rollback keeps the plugin roles and schemas.
-// Migration 000042 lets platform facts name a plugin actor (actor_uri), lets
+// Migration 000042 lets platform facts name a plugin actor (actor_uri, which a
+// check limits to plugin URIs), lets
 // the application role record tenant facts of a plugin through
 // record_plugin_tenancy_event, which takes plugin URIs only, so it still
 // writes no other URI actor, and gives it two tenant-only lifecycle functions:
