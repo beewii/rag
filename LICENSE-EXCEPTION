@@ -10,7 +10,9 @@ RAG plugins are programs that run in a process separate from RAG and
 communicate with it exclusively through the interfaces defined in the plugin
 SDK module (github.com/beewii/rag/pkg/pluginsdk): its gRPC services and,
 for a plugin that serves a user interface, the HTTP requests RAG forwards
-to it under the contract that module documents.
+to it under the contract that module documents. A plugin that keeps data
+may also use, under the database role provisioned for it, its own database
+schema and the published plugin API views of RAG's database.
 
 Notwithstanding any other provision of the AGPLv3, you may convey a plugin,
 in source or object form, under terms of your choice, including proprietary
@@ -28,7 +30,12 @@ This permission applies to a program that:
      .proto files of the plugin SDK module and, for a plugin that serves a
      user interface, through the HTTP requests RAG forwards to it under
      the contract the plugin SDK module documents;
-  c) incorporates no portion of the source code of RAG, other than the
+  c) accesses RAG's database, if at all, only under the role provisioned
+     for that plugin (rag_plugin_<name>), to manage its own schema
+     (plugin_<name>) and to run read-only queries on the views of the
+     published plugin API schemas (plugin_api_v1 and its successors,
+     plugin_api_*);
+  d) incorporates no portion of the source code of RAG, other than the
      plugin SDK module itself, which is distributed under the Apache
      License, Version 2.0 (see pkg/pluginsdk/LICENSE).
 
@@ -39,7 +46,9 @@ This permission does not extend to:
   - modifications to RAG itself, including patches required to integrate
     a plugin, however small;
   - programs using other forms of interaction, in particular dynamic library
-    loading, direct database access, or undocumented internal interfaces;
+    loading, any other database access (to a core table, a tenant index
+    schema, another plugin's schema, or under another role), or
+    undocumented internal interfaces;
   - forks or modified redistributions of RAG.
 
 Everything outside the scope of this permission remains governed by the
@@ -49,4 +58,4 @@ This permission is irrevocable for the versions of RAG to which it is
 attached. It may be omitted or changed for future versions, subject to the
 agreement of the rights holders.
 
-RAG project - 24 November 2026
+RAG project - 9 December 2026

@@ -80,10 +80,14 @@ a plugin may be distributed under any license when it
 2. communicates with it only through the plugin SDK gRPC services and, for a
    plugin that serves a user interface, the HTTP requests the host forwards
    under the SDK contract;
-3. incorporates no source code of the core other than the SDK.
+3. reaches the database, if at all, only under its own role
+   `rag_plugin_<name>`, to manage its own schema `plugin_<name>` and to read
+   the published `plugin_api_*` views;
+4. incorporates no source code of the core other than the SDK.
 
-The permission does not cover changes to the core, dynamic loading, direct
-database access, undocumented internal interfaces, or forks; see the LIMITS
+The permission does not cover changes to the core, dynamic loading, any other
+database access (a core table, a tenant index schema, another plugin's schema
+or another role), undocumented internal interfaces, or forks; see the LIMITS
 section of the exception.
 
 - The plugin SDK (`pkg/pluginsdk`) is distributed under the Apache License 2.0.
