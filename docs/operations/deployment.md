@@ -29,7 +29,8 @@ The PostgreSQL role names are fixed:
   to accounts, sessions or public application data.
 
 Roles are a deployment prerequisite, not a migration step: the migrations
-abort when one of the four roles is missing, so create them and their
+abort when one of the four roles, or one of the plugin groups below, is
+missing, so create them and their
 credentials before running migrations, in every environment including a fresh
 install, `rag_webhook` with CONNECT on the database and USAGE on public. The
 migrations grant minimum table and function privileges; they do not create
@@ -50,10 +51,41 @@ The migrations revoke `CREATE` on schema `public` and on the database from
 `PUBLIC` and `rag_app`, and abort if `rag_app` still holds it through another
 role.
 
-`scripts/postgres/ensure-roles.dev.sql` covers local development only: it sets
-well-known passwords published in this repository and resets them on every run.
-`make dev` applies it through Compose. Production creates the roles with real
-credentials by another means.
+### Plugin roles
+
+Migration `000041` aborts unless the two plugin groups exist as `NOLOGIN
+NOSUPERUSER NOBYPASSRLS`, even without any plugin: `rag_plugin` for tenant
+plugins and `rag_plugin_platform` for platform plugins. A plugin that keeps
+data logs in as its own role `rag_plugin_<name>`, a member of the group of its
+scope only, and owns the schema `plugin_<name>` it migrates; no plugin gets a
+role of the host. The name keeps its hyphens, so quote it, and the role name
+must fit 63 bytes: a plugin with a database has a name of at most 52
+characters, and none is named `platform`.
+
+```sql
+CREATE ROLE rag_plugin NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE rag_plugin_platform NOLOGIN NOSUPERUSER NOBYPASSRLS;
+GRANT CONNECT ON DATABASE rag TO rag_plugin, rag_plugin_platform;
+
+-- For each plugin that keeps data, here the tenant plugin my-plugin:
+CREATE ROLE "rag_plugin_my-plugin" LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS IN ROLE rag_plugin;
+CREATE SCHEMA "plugin_my-plugin" AUTHORIZATION "rag_plugin_my-plugin";
+```
+
+Give the plugin its URL as `RAG_PLUGIN_MY_PLUGIN__DATABASE_URL`, which it
+receives as `DATABASE_URL`; every command refuses to start when that URL does
+not log in as `rag_plugin_<name>`. Grant a plugin role nothing else: the
+migration grants the groups the `plugin_api_v1` views, and nothing in the core
+tables or the tenant index schemas. A rollback of the host migrations leaves
+the plugin roles and schemas in place; `rag plugins uninstall <name>` lets the
+plugin drop its schema, and the role is then dropped by hand.
+
+`scripts/postgres/ensure-roles.dev.sql` and
+`scripts/postgres/ensure-plugin-role.dev.sql` cover local development only:
+they set well-known passwords published in this repository and reset them on
+every run. `make dev` applies them through Compose (`make roles`, for the
+plugins of `PLUGINS` and `PLATFORM_PLUGINS`). Production creates the roles
+with real credentials by another means.
 
 ## Extensions
 

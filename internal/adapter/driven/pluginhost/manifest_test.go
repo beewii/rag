@@ -189,7 +189,8 @@ func TestRefuseUnserved(t *testing.T) {
 		"slots":                    {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home"}}}, "slots:"},
 		"event types":              {&pluginv1.Descriptor{EventTypes: []string{"member.updated.v1"}}, "event_types:"},
 		"commands":                 {&pluginv1.Descriptor{Scope: platformScope, Commands: []string{"CreateTenant"}}, "commands:"},
-		"data schema":              {&pluginv1.Descriptor{DataSchemaVersion: 1}, "data_schema_version:"},
+		"data schema":              {&pluginv1.Descriptor{DataSchemaVersion: 1}, ""},
+		"platform data schema":     {&pluginv1.Descriptor{Scope: platformScope, DataSchemaVersion: 3}, ""},
 		"extension services":       {&pluginv1.Descriptor{ExtensionServices: []string{"acme.v1.Billing"}}, "extension_services:"},
 		"platform navigation host": {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{framed("/", baseHost, adminAccess)}, Navigation: entry("/x")}, ""},
 	} {

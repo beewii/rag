@@ -35,6 +35,15 @@ the tenant owners enable it. Platform plugins are
 not affected. Before removing a plugin from `RAG_PLUGINS_DIR`, run
 `rag plugins uninstall <name>` with the servers and the worker stopped.
 
+## Plugin database roles
+
+Migration `000041` needs the groups `rag_plugin` and `rag_plugin_platform`,
+`NOLOGIN NOSUPERUSER NOBYPASSRLS`, and aborts without them, even when no
+plugin is installed: create them before upgrading, as
+[Deployment](deployment.md#plugin-roles) shows, with the role and schema of
+each plugin that keeps data. Its rollback drops the `plugin_api_v1` views and
+keeps every plugin role, schema and its data.
+
 ## Rollback
 
 Prefer a forward fix to a rollback once production writes happened.

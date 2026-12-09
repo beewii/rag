@@ -26,7 +26,10 @@ const LifecycleUninstall = "uninstall"
 func Uninstalling() bool { return os.Getenv(LifecycleEnv) == LifecycleUninstall }
 
 var (
-	schemaName    = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+	// A schema name of lower-case letters, digits, underscores and hyphens,
+	// such as plugin_my-plugin, within the 63 bytes of an identifier; every
+	// statement quotes it.
+	schemaName    = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,62}$`)
 	migrationName = regexp.MustCompile(`^([0-9]+)_[a-z0-9_]+\.(up|down)\.sql$`)
 )
 
@@ -48,7 +51,7 @@ type Migrator struct {
 // files are broken can still drop its schema.
 func NewMigrator(db *sql.DB, schema string, files fs.FS) (*Migrator, error) {
 	if !schemaName.MatchString(schema) {
-		return nil, fmt.Errorf("schema %q is not a lower-case identifier", schema)
+		return nil, fmt.Errorf("schema %q is not a lower-case identifier of at most 63 characters", schema)
 	}
 	if Uninstalling() {
 		return &Migrator{db: db, schema: schema}, nil

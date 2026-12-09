@@ -1180,6 +1180,45 @@ func TestPluginVariablesAreLoaded(t *testing.T) {
 	}
 }
 
+func TestPluginDatabaseURLLogsInAsThePluginRole(t *testing.T) {
+	const secret = "sentinel-password"
+	long := strings.Repeat("a", 52)
+	for name, tc := range map[string]struct {
+		plugin, value, want string
+	}{
+		"own role":            {"my-plugin", "postgres://rag_plugin_my-plugin:" + secret + "@db:5432/rag?sslmode=require", ""},
+		"postgresql scheme":   {"example", "postgresql://rag_plugin_example:" + secret + "@db/rag", ""},
+		"52 characters":       {long, "postgres://rag_plugin_" + long + ":" + secret + "@db/rag", ""},
+		"application role":    {"example", "postgres://rag_app:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
+		"migration owner":     {"example", "postgres://rag:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
+		"another plugin":      {"example", "postgres://rag_plugin_other:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
+		"no user":             {"example", "postgres://db/rag?password=" + secret, "must be a postgres:// URL with a user"},
+		"user parameter":      {"example", "postgres://rag_plugin_example:" + secret + "@db/rag?user=rag_app", "not in a user parameter"},
+		"keyword string":      {"example", "host=db user=rag_plugin_example password=" + secret, "must be a postgres:// URL with a user"},
+		"malformed":           {"example", "postgres://rag_plugin_example:" + secret + "@db:port/rag", "must be a postgres:// URL with a user"},
+		"other scheme":        {"example", "mysql://rag_plugin_example:" + secret + "@db/rag", "must be a postgres:// URL with a user"},
+		"53 characters":       {long + "b", "postgres://rag_plugin_" + long + "b:" + secret + "@db/rag", "cannot have a database role"},
+		"platform group name": {"platform", "postgres://rag_plugin_platform:" + secret + "@db/rag", "cannot have a database role"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{PluginEnv: PluginVariables{tc.plugin: {"DATABASE_URL": tc.value}}}
+			err := cfg.Validate()
+			if tc.want == "" {
+				if err != nil && strings.Contains(err.Error(), "DATABASE_URL") {
+					t.Fatalf("Validate() error = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "__DATABASE_URL") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Validate() error = %v, want %q", err, tc.want)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("the error shows the value: %v", err)
+			}
+		})
+	}
+}
+
 func TestPluginVariablesRefuseAMalformedKeyWithoutTheValue(t *testing.T) {
 	const sentinel = "sentinel-credential"
 	long := "A" + strings.Repeat("B", maxPluginNameLength-1)

@@ -905,6 +905,36 @@ func checkPluginVariable(plugin, variable, value string) error {
 		return fmt.Errorf("plugin variable %s sets %s, which the host sets itself", key, variable)
 	case strings.ContainsRune(value, 0):
 		return fmt.Errorf("plugin variable %s must not contain NUL", key)
+	case variable == PluginDatabaseURLVariable:
+		return checkPluginDatabaseURL(plugin, key, value)
+	}
+	return nil
+}
+
+// PluginDatabaseURLVariable is the variable a plugin opens its database
+// with; the host checks that it logs in as the plugin's own role.
+const PluginDatabaseURLVariable = "DATABASE_URL"
+
+// checkPluginDatabaseURL refuses a database URL that would not log in as
+// rag_plugin_<plugin>, the role whose rights the plugin_api_v1 views and the
+// plugin's own schema are granted to, so a plugin never receives a host
+// role. A role name holds at most 63 bytes, and rag_plugin_platform is a
+// group. The error names the key, never the value.
+func checkPluginDatabaseURL(plugin, key, value string) error {
+	role := "rag_plugin_" + plugin
+	if len(role) > 63 || plugin == "platform" {
+		return fmt.Errorf("plugin variable %s is set, but plugin %s cannot have a database role: at most 52 characters, not platform", key, plugin)
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.User == nil {
+		return fmt.Errorf("plugin variable %s must be a postgres:// URL with a user", key)
+	}
+	if user := parsed.User.Username(); user != role {
+		return fmt.Errorf("plugin variable %s must log in as role %s", key, role)
+	}
+	// A user parameter would override the user of the URL.
+	if parsed.Query().Has("user") {
+		return fmt.Errorf("plugin variable %s must name its user before the host, not in a user parameter", key)
 	}
 	return nil
 }
