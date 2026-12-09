@@ -49,29 +49,62 @@
 // plugin is invisible there and is 404 under /plugins/. Each title and
 // description is the descriptor's display name (or the plugin name) and
 // description, escaped: the one UI text not from a catalog, since a plugin
-// ships its own catalogs.
+// ships its own catalogs. A plugin opens from the list only when it declares
+// an administration route at / that the viewer is granted.
 //
-// When Options.Plugins is set, /plugins/{plugin}/ forwards any method to the
-// plugin UI, after requireAuth and the tenant manage_plugins permission and
-// inside every global middleware. The body is read first so the 1 MiB limit
-// answers 413 before the plugin sees anything. The proxy replaces every
-// X-Plugin-* header with the host's own (tenant, user, locale, base path,
-// request ID, source URL, theme, UI token), never forwards Cookie or
-// Authorization, drops Set-Cookie, the security and cache headers of the
-// response (plugin pages are no-store), skips 1xx responses, and confines
-// Location and the HTMX navigation headers under the base path. Unknown or
-// headless plugins, and plugins of another scope, are 404, unavailable ones
-// 503, failures 502; the scope is checked on the process that serves the
-// target. These answers are no-store notice pages or fragments that vary with
-// HX-Request, and a boosted GET also gets HX-Redirect to the same URL, so the
-// notice loads as a full page even in a plugin document.
+// When Options.Plugins is set, four signed-in mounts forward any method to a
+// plugin UI, inside every global middleware: /plugins/{plugin}/
+// (administration routes of a tenant plugin, behind manage_plugins, with the
+// tenant role), /o/{organizationSlug}/plugins/{plugin}/ (member routes of a
+// tenant plugin, behind the organization membership, with the tenant and
+// organization roles), /platform/plugins/{plugin}/ (administration routes of
+// a platform plugin, behind requirePlatform) and /me/plugins/{plugin}/ on the
+// base host (principal routes of a platform plugin, behind sign-in, stating
+// the principal only); admin:platform counts on the last two in standalone
+// mode. The body is read first so the 1 MiB limit answers 413 before the
+// plugin sees anything. Against the manifest of the process that serves the
+// target, the most specific route covering the decoded path must have the
+// mount's access (404 otherwise, as for a path with an escaped slash or a dot
+// segment), and its permission must be granted: the grants of the viewer's
+// roles, read on every request, count only for the permissions the live
+// process declares (403 otherwise, 503 when they cannot be read). These
+// permissions are sent in X-Plugin-Permissions. The proxy replaces every
+// X-Plugin-* header with the host's own (identity of the mount, locale, base
+// path, request ID, source URL, theme, permissions, UI token), never forwards
+// Cookie or Authorization, drops Set-Cookie, the security and cache headers
+// of the response (plugin pages are no-store), skips 1xx responses, and
+// confines Location and the HTMX navigation headers under the base path,
+// except a Location or HX-Redirect on an https origin the plugin declares.
+// Unknown or headless plugins, and plugins of another scope, are 404,
+// unavailable ones 503, failures 502; the scope is checked on the process
+// that serves the target. These answers are no-store notice pages or
+// fragments that vary with HX-Request, and a boosted GET also gets
+// HX-Redirect to the same URL, so the notice loads as a full page even in a
+// plugin document.
+//
+// A route without FullDocument answers its content, which the host reads up
+// to 4 MiB (502 beyond, or for content that is not UTF-8) and renders in the
+// shell of the mount: the application shell with its plugin navigation on a
+// tenant host, the header of the platform pages on the base host. A
+// navigation gets the document, an HTMX navigation (boosted or a history
+// restore) the fragment, and the plugin's own HTMX requests its content as
+// is; a redirect, an empty, partial or reset answer, an attachment or one that
+// is not HTML passes unchanged, and the request goes without Range.
+// The framed page of a plugin with redirect origins adds them to form-action,
+// renders hx-boost="false", and answers a boosted GET with HX-Redirect so the
+// document that carries its policy loads. The shells list the navigation
+// entries of the manifests whose route and own permission the viewer is
+// granted, in the page language with an English fallback, a link to a
+// FullDocument route unboosted; a link opens nothing by itself. The base host
+// has no shell: the frames, /platform for administration routes and /tenants
+// for principal routes list the entries of platform plugins.
 //
 // When Options.Standalone and Options.PlatformPlugins are both set (the
 // composition root sets PlatformPlugins in standalone mode only), the base
 // host serves GET /platform/plugins, every plugin with its manifest, linked
-// from /platform, and /platform/plugins/{plugin}/, the same proxy for a
-// platform plugin, both behind requirePlatform. A platform page carries the
-// principal ID and the platform role instead of the tenant and user headers.
+// from /platform, and the /platform/plugins/{plugin}/ mount, both behind
+// requirePlatform. A platform page carries the principal ID and the platform
+// role instead of the tenant and user headers.
 //
 // Public plugin routes are mounted at NewHandler time from the manifests the
 // plugin host lists, after every host route and before the not-found

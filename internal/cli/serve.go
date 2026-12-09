@@ -133,7 +133,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		if err != nil {
 			return err
 		}
-		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, Env: cfg.PluginEnv, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0})
+		grants := persistence.NewPluginGrantStore(publicPool)
+		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, Env: cfg.PluginEnv, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0, Grants: grants})
 		if err := plugins.Start(ctx); err != nil {
 			return err
 		}
@@ -141,7 +142,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		// runServers has drained the requests, before the pools and the index
 		// close.
 		defer plugins.Shutdown()
-		pluginPages.manager = plugins
+		pluginPages.manager, pluginPages.grants = plugins, grants
 	}
 	standalone, platformPlugins := consoleModes(cfg)
 	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, Plugins: pluginPages.host(), BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: standalone, PlatformPlugins: platformPlugins, Development: cfg.Environment == config.Development, ConsoleURL: cfg.ConsoleURL, ChatURL: cfg.ChatURL, SourceCodeURL: cfg.SourceURL}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

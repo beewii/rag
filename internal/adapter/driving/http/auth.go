@@ -10,6 +10,7 @@ import (
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	authservice "github.com/beewii/rag/internal/core/auth/service"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
 const (
@@ -318,6 +319,7 @@ func (h *handler) tenants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := tenantsState{Tenants: accesses, PlatformAdmin: identity.PlatformRole == "admin:platform" && h.standalone}
+	state.PluginNavigation = h.pluginNavigation(r, pluginsdk.ScopePlatform, pluginsdk.RouteAccessPrincipal, h.platformPluginRoles(r), principalPluginBase)
 	h.renderPageOrFragment(w, r, http.StatusOK, tenantsPage(state), tenantsMain(state))
 }
 

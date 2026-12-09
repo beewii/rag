@@ -47,7 +47,9 @@ func startServe(t *testing.T, binary, pluginsDir, databaseURL string, extraEnv .
 		"PATH=" + os.Getenv("PATH"),
 		"RAG_ENVIRONMENT=development",
 		"RAG_HTTP_ADDRESS=127.0.0.1:0",
-		"RAG_DATABASE_AUTO_MIGRATE=false",
+		// Serve records the default grants of a plugin before serving it, so
+		// the schema must be current.
+		"RAG_DATABASE_AUTO_MIGRATE=true",
 		"RAG_DATABASE_URL=" + databaseURL,
 		"RAG_DATABASE_MIGRATION_URL=" + databaseURL,
 		"RAG_PROVISIONING_DATABASE_URL=" + databaseURL,

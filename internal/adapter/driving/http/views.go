@@ -17,6 +17,8 @@ import (
 type tenantsState struct {
 	Tenants       []authdomain.TenantAccess
 	PlatformAdmin bool
+	// PluginNavigation lists the granted principal pages of platform plugins.
+	PluginNavigation []appshell.Item
 }
 
 // View state is passed as one value per page so a template never has to decide
@@ -266,6 +268,14 @@ type adminAccountsState struct {
 type adminPluginsState struct {
 	Shell   appshell.Props
 	Plugins []PluginInfo
+	// Open marks the plugins whose console the viewer is granted.
+	Open map[string]bool
+}
+
+type platformPluginsState struct {
+	Plugins []PluginInfo
+	// Open marks the platform plugins whose console the viewer is granted.
+	Open map[string]bool
 }
 
 type adminAuditState struct {

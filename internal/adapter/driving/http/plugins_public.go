@@ -13,7 +13,7 @@ import (
 // not the route behind them is enabled: a plugin never claims them directly.
 // /api, which dispatch routes to the retrieval API and the MCP server before
 // any mux, /home, the signed-in landing when a plugin owns the base root, and
-// /me, the member plugin mount, are kept too. NewHandler also
+// /me, the principal plugin mount, are kept too. NewHandler also
 // refuses a direct claim the base mux already routes.
 var reservedPluginPaths = map[string]bool{
 	"admin": true, "api": true, "assets": true, "auth": true, "health": true, "home": true, "locale": true, "o": true,
@@ -167,26 +167,8 @@ func (h *handler) publicPluginHandler(route publicRoute) http.HandlerFunc {
 // exact pattern does, so a live root never admits a route the plugin dropped,
 // direct or under /p/.
 func publicAllowed(routes []pluginsdk.Route, host pluginsdk.RouteHost, path string, exactRoot bool) bool {
-	best := -1
-	var access pluginsdk.RouteAccess
-	for _, route := range routes {
-		if route.Host != host {
-			continue
-		}
-		prefix := route.Prefix
-		covers := path == prefix
-		if prefix == "/" {
-			covers = covers || !exactRoot
-		} else {
-			covers = covers || strings.HasPrefix(path, prefix+"/")
-		}
-		if covers {
-			if len(prefix) > best {
-				best, access = len(prefix), route.Access
-			}
-		}
-	}
-	return best >= 0 && access == pluginsdk.RouteAccessAnonymous
+	route, ok := matchRoute(routes, host, path, exactRoot)
+	return ok && route.Access == pluginsdk.RouteAccessAnonymous
 }
 
 // declaresAnonymous reports whether routes declare prefix on host as

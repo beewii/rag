@@ -30,9 +30,10 @@ var (
 )
 
 // Options configure a Manager. Logger is required. Settings backs the Host
-// service; SecretsEnabled reports that its secret methods have a key. Env
-// holds the own variables of each plugin by plugin name, then by variable
-// name.
+// service; SecretsEnabled reports that its secret methods have a key. Grants,
+// when set, records the default grants of every plugin process before it is
+// served. Env holds the own variables of each plugin by plugin name, then by
+// variable name.
 type Options struct {
 	Dir             string
 	Env             map[string]map[string]string
@@ -43,6 +44,13 @@ type Options struct {
 	Logger          *slog.Logger
 	Settings        Settings
 	SecretsEnabled  bool
+	Grants          Grants
+}
+
+// Grants records the default roles of the permissions a plugin declares,
+// keyed by permission, and never removes a grant.
+type Grants interface {
+	SeedDefaultGrants(ctx context.Context, plugin string, defaults map[string][]string) error
 }
 
 // Plugin describes a loaded plugin.
@@ -62,8 +70,10 @@ type Plugin struct {
 type Target struct {
 	Port  uint32
 	Token string
-	// Routes are those the process serving the target declares.
-	Routes []pluginsdk.Route
+	// DisplayName and Manifest are those the process serving the target
+	// describes itself with, never those of a previous process.
+	DisplayName string
+	Manifest    pluginsdk.Manifest
 }
 
 // Manager runs the plugins of one directory.
@@ -223,7 +233,7 @@ func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 		if plugin.Manifest.Scope != scope {
 			return Target{}, ErrNotFound
 		}
-		target.Routes = slices.Clone(plugin.Manifest.Routes)
+		target.DisplayName, target.Manifest = plugin.DisplayName, plugin.Manifest.Clone()
 		return target, nil
 	}
 	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
@@ -268,7 +278,7 @@ func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 	if !restarted.plugin.HasUI || restarted.plugin.Manifest.Scope != scope {
 		return Target{}, ErrNotFound
 	}
-	restarted.target.Routes = slices.Clone(restarted.plugin.Manifest.Routes)
+	restarted.target.DisplayName, restarted.target.Manifest = restarted.plugin.DisplayName, restarted.plugin.Manifest.Clone()
 	return restarted.target, nil
 }
 
@@ -334,11 +344,32 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 	})
 	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
 	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
+	if err == nil {
+		err = m.seedGrants(ctx, loaded.plugin)
+	}
 	if err != nil {
 		client.Kill()
 		return nil, err
 	}
 	return loaded, nil
+}
+
+// seedGrants records the default grants of a process before it is served,
+// so a permission it declares never answers before its defaults exist.
+func (m *Manager) seedGrants(ctx context.Context, plugin Plugin) error {
+	if m.options.Grants == nil || len(plugin.Manifest.Permissions) == 0 {
+		return nil
+	}
+	defaults := map[string][]string{}
+	for _, permission := range plugin.Manifest.Permissions {
+		defaults[permission.Key] = permission.DefaultRoles
+	}
+	ctx, cancel := context.WithTimeout(ctx, m.options.StartTimeout)
+	defer cancel()
+	if err := m.options.Grants.SeedDefaultGrants(ctx, plugin.Name, defaults); err != nil {
+		return fmt.Errorf("seed default grants: %w", err)
+	}
+	return nil
 }
 
 // handshake serves host only once the plugin has described itself under the

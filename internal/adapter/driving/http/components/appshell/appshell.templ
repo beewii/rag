@@ -167,7 +167,7 @@ func appTint(kind AppKind) string {
 
 templ navItem(item Item, managed string) {
 	@sidebar.MenuItem() {
-		@sidebar.MenuButton(sidebar.MenuButtonProps{Href: item.Href, IsActive: item.Current, Tooltip: item.Label, Attributes: current(item.Current)}) {
+		@sidebar.MenuButton(sidebar.MenuButtonProps{Href: item.Href, IsActive: item.Current, Tooltip: item.Label, Attributes: itemAttributes(item)}) {
 			if item.Icon != nil {
 				@item.Icon(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
@@ -330,6 +330,19 @@ func current(active bool) templ.Attributes {
 		return templ.Attributes{"aria-current": "page"}
 	}
 	return nil
+}
+
+// itemAttributes marks the current item and keeps htmx from boosting a link
+// to a whole document of its own.
+func itemAttributes(item Item) templ.Attributes {
+	attributes := templ.Attributes{}
+	if item.Current {
+		attributes["aria-current"] = "page"
+	}
+	if item.NoBoost {
+		attributes["hx-boost"] = "false"
+	}
+	return attributes
 }
 
 func currentItem(active bool) templ.Attributes {

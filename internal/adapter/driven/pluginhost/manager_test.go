@@ -2,11 +2,15 @@ package pluginhost
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,5 +145,57 @@ func TestStartLogsPluginVariablesWithoutADirectory(t *testing.T) {
 	defer manager.Shutdown()
 	if !strings.Contains(logs.String(), `msg="plugin variables ignored, no plugin has their name" plugin=example`) || strings.Contains(logs.String(), "sentinel-credential") {
 		t.Fatalf("logs = %s", logs.String())
+	}
+}
+
+type fakeGrants struct {
+	mu     sync.Mutex
+	err    error
+	seeded map[string][]map[string][]string
+}
+
+func (f *fakeGrants) SeedDefaultGrants(_ context.Context, plugin string, defaults map[string][]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if f.seeded == nil {
+		f.seeded = map[string][]map[string][]string{}
+	}
+	f.seeded[plugin] = append(f.seeded[plugin], defaults)
+	return nil
+}
+
+func (f *fakeGrants) calls(plugin string) []map[string][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.seeded[plugin])
+}
+
+func TestSeedGrantsRecordsTheDefaultsOfEveryPermission(t *testing.T) {
+	grants := &fakeGrants{}
+	manager := New(Options{StartTimeout: time.Second, Grants: grants})
+	plugin := Plugin{Name: "billing", Manifest: pluginsdk.Manifest{Permissions: []pluginsdk.Permission{
+		{Key: "invoices.read", DefaultRoles: []string{pluginsdk.RoleTenantOwner, pluginsdk.RoleOrganizationMember}},
+		{Key: "export"},
+	}}}
+	if err := manager.seedGrants(t.Context(), plugin); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{"invoices.read": {pluginsdk.RoleTenantOwner, pluginsdk.RoleOrganizationMember}, "export": nil}
+	if calls := grants.calls("billing"); len(calls) != 1 || !maps.EqualFunc(calls[0], want, slices.Equal) {
+		t.Fatalf("seeded = %v", calls)
+	}
+	// Nothing to seed without a permission or a store.
+	if err := manager.seedGrants(t.Context(), Plugin{Name: "plain"}); err != nil || len(grants.calls("plain")) != 0 {
+		t.Fatalf("plugin without permissions: %v %v", err, grants.calls("plain"))
+	}
+	if err := New(Options{}).seedGrants(t.Context(), plugin); err != nil {
+		t.Fatal(err)
+	}
+	grants.err = errors.New("database down")
+	if err := manager.seedGrants(t.Context(), plugin); err == nil || !strings.Contains(err.Error(), "seed default grants: database down") {
+		t.Fatalf("failed seed = %v", err)
 	}
 }

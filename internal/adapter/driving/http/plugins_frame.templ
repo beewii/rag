@@ -1,0 +1,63 @@
+package httpadapter
+
+import (
+	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+	"github.com/beewii/rag/internal/adapter/driving/http/components/preferences"
+)
+
+templ pluginFramePage(frame pluginFrame) {
+	@documentLayout(frame.Title, frame.Boost) {
+		@pluginFrameMain(frame)
+	}
+}
+
+// pluginFrameMain renders the content of a plugin page in the shell of its
+// mount. The content is the plugin's own HTML, inserted as is: the host
+// policy refuses its inline scripts and styles, and it lives in its own
+// container.
+templ pluginFrameMain(frame pluginFrame) {
+	<title>{ frame.Title }</title>
+	if frame.Shell != nil {
+		@appshell.Shell(*frame.Shell) {
+			<div class="min-w-0">
+				@templ.Raw(frame.Content)
+			</div>
+		}
+	} else {
+		<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 text-foreground sm:px-8">
+			<div class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+				<h1 class="bw-page-title">{ frame.Title }</h1>
+				<div class="flex flex-wrap items-center gap-4">
+					for _, link := range frame.Links {
+						<a href={ templ.SafeURL(link.Href) } class="text-sm font-medium underline underline-offset-4">{ link.Label }</a>
+					}
+					@sourceCodeLink("")
+					<div class="flex flex-wrap gap-3">
+						@preferences.Theme(themeSwitch(ctx))
+						@preferences.Locale(localeSwitch(ctx))
+					</div>
+				</div>
+			</div>
+			@platformPluginNavigation(frame.Navigation, "mt-4")
+			<div class="mt-6 min-w-0">
+				@templ.Raw(frame.Content)
+			</div>
+		</main>
+	}
+}
+
+// platformPluginNavigation lists the navigation entries of platform plugins on
+// the pages of the base host, which have no application shell.
+templ platformPluginNavigation(items []appshell.Item, class string) {
+	if len(items) > 0 {
+		<nav aria-label={ t(ctx, "nav.group.plugins") } class={ "flex flex-wrap gap-4 text-sm", class }>
+			for _, item := range items {
+				if item.Current {
+					<a href={ templ.SafeURL(item.Href) } aria-current="page" class="font-medium" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
+				} else {
+					<a href={ templ.SafeURL(item.Href) } class="text-muted-foreground hover:text-foreground" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
+				}
+			}
+		</nav>
+	}
+}

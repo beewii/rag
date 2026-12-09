@@ -8,15 +8,15 @@ import (
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
-templ platformPluginsPage(plugins []PluginInfo) {
+templ platformPluginsPage(state platformPluginsState) {
 	@layout(t(ctx, "platform.plugins.title")) {
-		@platformPluginsMain(plugins)
+		@platformPluginsMain(state)
 	}
 }
 
 // platformPluginsMain lists every plugin with what its manifest declares.
 // Only a platform plugin opens here: a tenant plugin serves tenant owners.
-templ platformPluginsMain(plugins []PluginInfo) {
+templ platformPluginsMain(state platformPluginsState) {
 	<title>{ t(ctx, "platform.plugins.title") }</title>
 	<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 text-foreground sm:px-8">
 		<div class="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
@@ -24,13 +24,13 @@ templ platformPluginsMain(plugins []PluginInfo) {
 			<a href="/platform" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "platform.title") }</a>
 		</div>
 		<p class="mt-5 text-sm text-muted-foreground">{ t(ctx, "platform.plugins.intro") }</p>
-		if len(plugins) == 0 {
+		if len(state.Plugins) == 0 {
 			<div class="mt-6">
 				@emptyState(icon.Puzzle, t(ctx, "plugins.empty"))
 			</div>
 		} else {
 			<ul class="bw-panel mt-6 divide-y divide-border overflow-hidden">
-				for _, plugin := range plugins {
+				for _, plugin := range state.Plugins {
 					<li class="grid gap-3 px-4 py-3">
 						<div class="flex flex-wrap items-start gap-3">
 							@iconTile("bw-veil-neutral", "size-8 rounded-lg", 16, icon.Puzzle)
@@ -49,7 +49,7 @@ templ platformPluginsMain(plugins []PluginInfo) {
 									}
 								</span>
 							</span>
-							if plugin.HasUI && plugin.Manifest.Scope == pluginsdk.ScopePlatform {
+							if state.Open[plugin.Name] {
 								// A plugin page is its own document: see adminPluginsMain.
 								@button.Button(button.Props{Href: "/platform/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
 									{ t(ctx, "plugins.open") }

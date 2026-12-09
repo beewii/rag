@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,8 +35,11 @@ var (
 type PluginTarget struct {
 	Port  uint32
 	Token string
-	// Routes are those of the process that serves the target.
-	Routes []pluginsdk.Route
+	// DisplayName and Manifest are those of the process that serves the
+	// target: its routes, permissions and redirect origins decide the
+	// request.
+	DisplayName string
+	Manifest    pluginsdk.Manifest
 }
 
 // PluginInfo describes a loaded plugin for the consoles.
@@ -50,10 +54,13 @@ type PluginInfo struct {
 
 // PluginHost lists the loaded plugins and resolves the UI target of one of
 // the given scope; it returns errors wrapping ErrPluginNotFound, also for a
-// plugin of another scope, or ErrPluginUnavailable.
+// plugin of another scope, or ErrPluginUnavailable. GrantedPermissions
+// returns, by plugin, the permission keys granted to any of roles, which
+// count only while the live plugin declares them.
 type PluginHost interface {
 	List() []PluginInfo
 	UITarget(ctx context.Context, name string, scope pluginsdk.Scope) (PluginTarget, error)
+	GrantedPermissions(ctx context.Context, roles []string) (map[string][]string, error)
 }
 
 // pluginMount is where a plugin UI is served and who it is served to: the
@@ -65,12 +72,20 @@ type pluginMount struct {
 	segments int
 	scope    pluginsdk.Scope
 	identity func(http.Header)
+	host     pluginsdk.RouteHost
 	// public marks an anonymous route of host: it is served only while the
 	// plugin declares the path anonymous, and keeps its own Cache-Control.
 	public    bool
 	prefix    string
 	exactRoot bool
-	host      pluginsdk.RouteHost
+	// access is the route access a signed-in mount serves: the most specific
+	// route of the path must have it. roles are the viewer's roles there,
+	// which the route permission must be granted to.
+	access pluginsdk.RouteAccess
+	roles  []string
+	// frame renders the content of a route that is not FullDocument in the
+	// shell of the mount.
+	frame func(r *http.Request, frame pluginFrame) (page, fragment templ.Component)
 }
 
 // pluginResponseHeaders are the upstream headers the host never relays: a
@@ -164,25 +179,52 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
-// pluginProxy forwards a request under /plugins/{plugin}/ to the UI of a
-// tenant plugin, for the tenant user asking.
+// pluginProxy forwards a request under /plugins/{plugin}/ to an
+// administration route of a tenant plugin, for the tenant user asking, with
+// the tenant role.
 func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 	name, actor := r.PathValue("plugin"), actorFromRequest(r)
-	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/plugins/" + name + "/", segments: 2, scope: pluginsdk.ScopeTenant, identity: func(header http.Header) {
+	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/plugins/" + name + "/", segments: 2, scope: pluginsdk.ScopeTenant, host: pluginsdk.RouteHostTenant, access: pluginsdk.RouteAccessAdmin, roles: tenantPluginRoles(r), identity: func(header http.Header) {
 		header.Set(pluginsdk.HeaderTenantID, actor.TenantID)
 		header.Set(pluginsdk.HeaderUserID, actor.UserID)
-	}})
+	}, frame: h.tenantConsoleFrame})
+}
+
+// organizationPluginProxy forwards a request under
+// /o/{organizationSlug}/plugins/{plugin}/ to a member route of a tenant
+// plugin, for a member of the organization, with the tenant role and the
+// organization role.
+func (h *handler) organizationPluginProxy(w http.ResponseWriter, r *http.Request) {
+	name, actor, access := r.PathValue("plugin"), actorFromRequest(r), organizationAccessFromRequest(r)
+	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/o/" + access.Organization.Slug + "/plugins/" + name + "/", segments: 4, scope: pluginsdk.ScopeTenant, host: pluginsdk.RouteHostTenant, access: pluginsdk.RouteAccessMember, roles: organizationPluginRoles(r, access), identity: func(header http.Header) {
+		header.Set(pluginsdk.HeaderTenantID, actor.TenantID)
+		header.Set(pluginsdk.HeaderUserID, actor.UserID)
+		header.Set(pluginsdk.HeaderOrganizationID, access.Organization.ID)
+	}, frame: h.organizationFrame(access)})
 }
 
 // platformPluginProxy forwards a request under /platform/plugins/{plugin}/
-// to the UI of a platform plugin, for the platform administrator asking. It
-// names no tenant or user, even for an administrator who owns a tenant.
+// to an administration route of a platform plugin, for the platform
+// administrator asking. It names no tenant or user, even for an
+// administrator who owns a tenant.
 func (h *handler) platformPluginProxy(w http.ResponseWriter, r *http.Request) {
 	name, actor := r.PathValue("plugin"), platformActor(r)
-	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/platform/plugins/" + name + "/", segments: 3, scope: pluginsdk.ScopePlatform, identity: func(header http.Header) {
+	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/platform/plugins/" + name + "/", segments: 3, scope: pluginsdk.ScopePlatform, host: pluginsdk.RouteHostBase, access: pluginsdk.RouteAccessAdmin, roles: h.platformPluginRoles(r), identity: func(header http.Header) {
 		header.Set(pluginsdk.HeaderPrincipalID, actor.PrincipalID)
 		header.Set(pluginsdk.HeaderPlatformRole, actor.PlatformRole)
-	}})
+	}, frame: h.baseFrame(pluginsdk.RouteAccessAdmin)})
+}
+
+// principalPluginProxy forwards a request under /me/plugins/{plugin}/ on the
+// base host to a principal route of a platform plugin, for any signed-in
+// principal. It states the principal only: no tenant, user, organization or
+// platform role, even when the session has selected a tenant; the platform
+// role still counts for the grants.
+func (h *handler) principalPluginProxy(w http.ResponseWriter, r *http.Request) {
+	name, principal := r.PathValue("plugin"), identityFromRequest(r).PrincipalID
+	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/me/plugins/" + name + "/", segments: 3, scope: pluginsdk.ScopePlatform, host: pluginsdk.RouteHostBase, access: pluginsdk.RouteAccessPrincipal, roles: h.platformPluginRoles(r), identity: func(header http.Header) {
+		header.Set(pluginsdk.HeaderPrincipalID, principal)
+	}, frame: h.baseFrame(pluginsdk.RouteAccessPrincipal)})
 }
 
 // proxyPlugin forwards a request under a mount to the plugin UI. It runs
@@ -224,11 +266,61 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 	// The check reads the path once decoded, which the plugin must read the
 	// same way: a dot or empty segment, or a segment still escaped, could
 	// lead it to another path than the one checked.
-	// The live process must still declare the prefix the mount comes from,
-	// anonymous, and the path must be anonymous for it.
-	if mount.public && (ambiguousPath(upstreamPath, escapedUpstreamPath) || !declaresAnonymous(target.Routes, mount.host, mount.prefix) || !publicAllowed(target.Routes, mount.host, upstreamPath, mount.exactRoot)) {
+	if ambiguousPath(upstreamPath, escapedUpstreamPath) {
 		h.pluginNotice(w, r, http.StatusNotFound, notFoundPage(), notFoundMain())
 		return
+	}
+	manifest := target.Manifest
+	var route pluginsdk.Route
+	var permissions []string
+	if mount.public {
+		// The live process must still declare the prefix the mount comes
+		// from, anonymous, and the path must be anonymous for it.
+		if !declaresAnonymous(manifest.Routes, mount.host, mount.prefix) || !publicAllowed(manifest.Routes, mount.host, upstreamPath, mount.exactRoot) {
+			h.pluginNotice(w, r, http.StatusNotFound, notFoundPage(), notFoundMain())
+			return
+		}
+		route.FullDocument = true
+	} else {
+		// The most specific route the live process declares decides: a
+		// deeper route of another access is never reached from this mount.
+		matched, ok := matchRoute(manifest.Routes, mount.host, upstreamPath, false)
+		if !ok || matched.Access != mount.access {
+			h.pluginNotice(w, r, http.StatusNotFound, notFoundPage(), notFoundMain())
+			return
+		}
+		route = matched
+		granted, err := h.plugins.GrantedPermissions(r.Context(), mount.roles)
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "read plugin grants", "plugin", name, "error", err)
+			h.pluginNotice(w, r, http.StatusServiceUnavailable, pluginUnavailablePage(), pluginUnavailableMain())
+			return
+		}
+		permissions = effectivePermissions(granted[name], manifest)
+		if route.Permission != "" && !slices.Contains(permissions, route.Permission) {
+			h.pluginNotice(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
+			return
+		}
+	}
+	// A framed page is rendered in the shell for a navigation, and relayed
+	// as is for the plugin's own HTMX requests, which swap part of it.
+	framed := !route.FullDocument && wantsShell(r)
+	external := manifest.RedirectOrigins
+	if framed && len(external) > 0 && strings.EqualFold(r.Header.Get("HX-Boosted"), "true") && r.Method == http.MethodGet {
+		// Its form-action policy only takes effect with a document of its
+		// own, which a boosted swap never installs. A history restore gets
+		// its fragment: htmx swaps it without reading HX-Redirect, and it
+		// restores an entry the document that carries the policy pushed,
+		// since links leave such a page without boosting.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Add("Vary", "HX-Request")
+		w.Header().Set("HX-Redirect", r.URL.RequestURI())
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	title := target.DisplayName
+	if title == "" {
+		title = name
 	}
 	basePath := mount.basePath
 	requestID, _ := r.Context().Value(requestIDKey).(string)
@@ -257,6 +349,17 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 			out.Header.Set(pluginsdk.HeaderSourceURL, h.sourceCodeURL)
 			out.Header.Set(pluginsdk.HeaderTheme, themeFromContext(r.Context()))
 			out.Header.Set(pluginsdk.HeaderToken, target.Token)
+			if !mount.public {
+				out.Header.Set(pluginsdk.HeaderPermissions, strings.Join(permissions, ","))
+			}
+			// A framed page is read whole, as the host renders it: the host
+			// never decodes a compressed one, and a range of the client
+			// names bytes of the host document, not of the plugin content.
+			if framed {
+				out.Header.Del("Accept-Encoding")
+				out.Header.Del("Range")
+				out.Header.Del("If-Range")
+			}
 			// Trailers of the client request would carry fields past this
 			// filter; an empty body is sent without chunking, which carries
 			// them.
@@ -292,10 +395,12 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 			}
 			if location := response.Header.Get("Location"); location != "" {
 				confined, ok := confinePluginLocation(location, response.Request.URL, basePath)
-				if !ok {
+				switch {
+				case ok:
+					response.Header.Set("Location", confined)
+				case !declaredRedirect(location, external):
 					return fmt.Errorf("%w: %s", errPluginLocation, redirectOrigin(location))
 				}
-				response.Header.Set("Location", confined)
 			}
 			for _, header := range pluginNavigationHeaders {
 				value := response.Header.Get(header)
@@ -304,9 +409,12 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 				}
 				if confined, ok := confinePluginNavigation(value, response.Request.URL, basePath); ok {
 					response.Header.Set(header, confined)
-				} else {
+				} else if header != "HX-Redirect" || !declaredRedirect(value, external) {
 					response.Header.Del(header)
 				}
+			}
+			if framed {
+				return h.framePluginResponse(w, r, response, mount, pluginFrame{Title: title, Boost: len(external) == 0}, external)
 			}
 			return nil
 		},
@@ -345,17 +453,21 @@ func (h *handler) adminPlugins(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	state := adminPluginsState{Plugins: plugins, Shell: h.tenantShell(r, sectionPlugins, appshell.Crumb{Label: t(r.Context(), "console.plugins")})}
+	if h.plugins != nil {
+		state.Open = h.pluginConsoleOpen(r, plugins, pluginsdk.ScopeTenant, tenantPluginRoles(r))
+	}
 	h.renderPageOrFragment(w, r, http.StatusOK, adminPluginsPage(state), adminPluginsMain(state))
 }
 
 // platformPlugins lists every plugin with its manifest for the platform
 // administrator.
 func (h *handler) platformPlugins(w http.ResponseWriter, r *http.Request) {
-	var plugins []PluginInfo
+	var state platformPluginsState
 	if h.plugins != nil {
-		plugins = h.plugins.List()
+		state.Plugins = h.plugins.List()
+		state.Open = h.pluginConsoleOpen(r, state.Plugins, pluginsdk.ScopePlatform, h.platformPluginRoles(r))
 	}
-	h.renderPageOrFragment(w, r, http.StatusOK, platformPluginsPage(plugins), platformPluginsMain(plugins))
+	h.renderPageOrFragment(w, r, http.StatusOK, platformPluginsPage(state), platformPluginsMain(state))
 }
 
 // routeHostKey is the message key naming a route host.

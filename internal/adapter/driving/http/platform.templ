@@ -28,6 +28,7 @@ templ platformMain(state platformState) {
 				</div>
 			</div>
 		</div>
+		@platformPluginNavigation(state.PluginNavigation, "mt-4")
 		if state.Create {
 			<section aria-labelledby="create-tenant-title" class="py-8">
 				<h2 id="create-tenant-title" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "platform.create.title") }</h2>
