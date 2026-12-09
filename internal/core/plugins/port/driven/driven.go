@@ -68,8 +68,10 @@ type EventDeliverer interface {
 	// Subscription returns what the running process of plugin subscribes
 	// to; false when it is not loaded.
 	Subscription(plugin string) (domain.Subscription, bool)
-	// DeliverEvent calls the plugin under ctx. It returns an error wrapping
-	// domain.ErrPluginUnavailable for a process that is not running, and
+	// DeliverEvent calls the plugin under ctx if its running process still
+	// has the scope platform says, the one the caller checked the tenant
+	// against. It returns an error wrapping domain.ErrPluginUnavailable for
+	// a process that is not running or changed scope, and
 	// domain.ErrNotSubscribed for one that no longer subscribes to the type.
-	DeliverEvent(ctx context.Context, plugin string, event domain.Event) error
+	DeliverEvent(ctx context.Context, plugin string, platform bool, event domain.Event) error
 }

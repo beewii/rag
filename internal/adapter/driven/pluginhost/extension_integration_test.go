@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
 const (
@@ -138,7 +140,7 @@ func TestManagerHandsEventsToThePlugin(t *testing.T) {
 	occurred := time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC)
 	event := Event{ID: "00000000-0000-0000-0000-0000000000f1", Sequence: 42, Type: "member.updated.v1", TenantID: enabledTenant, ResourceType: "member",
 		ResourceKey: []byte(`{"tenant_id":"` + enabledTenant + `","member_id":"m1"}`), ETag: `W/"u-1"`, OccurredAt: occurred}
-	if err := manager.HandleEvent(ctx, "extension", event); err != nil {
+	if err := manager.HandleEvent(ctx, "extension", pluginsdk.ScopeTenant, event); err != nil {
 		t.Fatal(err)
 	}
 	want := fmt.Sprintf("%s 42 member.updated.v1 %s member %s W/\"u-1\" %d\n", event.ID, enabledTenant, event.ResourceKey, occurred.UnixMicro())
@@ -147,18 +149,22 @@ func TestManagerHandsEventsToThePlugin(t *testing.T) {
 	}
 	refused := event
 	refused.ResourceType = "refused"
-	if err := manager.HandleEvent(ctx, "extension", refused); err == nil || !strings.Contains(err.Error(), "refused by the fixture") {
+	if err := manager.HandleEvent(ctx, "extension", pluginsdk.ScopeTenant, refused); err == nil || !strings.Contains(err.Error(), "refused by the fixture") {
 		t.Fatalf("a failing handler = %v", err)
 	}
 	other := event
 	other.Type = "tenant.created.v1"
-	if err := manager.HandleEvent(ctx, "extension", other); !errors.Is(err, ErrUndeclared) {
+	if err := manager.HandleEvent(ctx, "extension", pluginsdk.ScopeTenant, other); !errors.Is(err, ErrUndeclared) {
 		t.Fatalf("an undeclared type = %v", err)
+	}
+	// Checked as a platform plugin, the tenant plugin gets nothing.
+	if err := manager.HandleEvent(ctx, "extension", pluginsdk.ScopePlatform, event); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another scope = %v", err)
 	}
 	// Delivery restarts an exited process.
 	killPlugin(t, manager, "extension")
 	time.Sleep(5 * time.Millisecond)
-	if err := manager.HandleEvent(ctx, "extension", event); err != nil {
+	if err := manager.HandleEvent(ctx, "extension", pluginsdk.ScopeTenant, event); err != nil {
 		t.Fatalf("after a restart = %v", err)
 	}
 }
@@ -172,6 +178,13 @@ func TestManagerRendersDeclaredSlots(t *testing.T) {
 	}
 	if _, err := manager.RenderSlot(ctx, "extension", SlotRequest{Slot: "tenant.other"}); !errors.Is(err, ErrUndeclared) {
 		t.Fatalf("an undeclared slot = %v", err)
+	}
+	// The live process requires widgets.view on the console overview.
+	if _, err := manager.RenderSlot(ctx, "extension", SlotRequest{Slot: "tenant.console.overview", Permissions: []string{"a"}}); err == nil || !strings.Contains(err.Error(), "needs permission widgets.view") {
+		t.Fatalf("a slot without its permission = %v", err)
+	}
+	if html, err := manager.RenderSlot(ctx, "extension", SlotRequest{Slot: "tenant.console.overview", Permissions: []string{"widgets.view"}}); err != nil || !strings.Contains(html, "tenant.console.overview") {
+		t.Fatalf("a slot with its permission = %q, %v", html, err)
 	}
 	// A page never waits for a restart.
 	killPlugin(t, manager, "extension")

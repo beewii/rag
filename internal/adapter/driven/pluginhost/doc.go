@@ -91,10 +91,13 @@
 // Options.Tenancy a call that passes these checks answers Unimplemented.
 //
 // HandleEvent hands a plugin one change, identifiers only, if the process
-// declares its type (ErrUndeclared otherwise); Subscription reads the event
-// types of the live process. RenderSlot asks a running tenant plugin for a
-// slot it declares under the caller's deadline and never restarts an exited
-// one (ErrUnavailable): a page cannot wait for a start. Extension returns
+// has the scope the caller checked the tenant for (ErrNotFound otherwise)
+// and declares its type (ErrUndeclared otherwise); Subscription reads the
+// event types of the live process, and the manifest refuses collection
+// grant types. RenderSlot asks a running tenant plugin for a slot it
+// declares, if the caller's permissions hold the one the live slot
+// requires, under the caller's deadline, and never restarts an exited one
+// (ErrUnavailable): a page cannot wait for a start. Extension returns
 // the connection on which the live process serves an extension service its
 // manifest declares (ErrUndeclared otherwise); the connection dies with the
 // process, so a caller asks again for every call, and the adapter of a

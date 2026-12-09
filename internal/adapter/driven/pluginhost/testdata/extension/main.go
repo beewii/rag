@@ -36,7 +36,8 @@ type fixture struct{}
 func (fixture) Describe(context.Context) (pluginsdk.Descriptor, error) {
 	return pluginsdk.Descriptor{Name: "extension", Version: "0.0.0", Manifest: pluginsdk.Manifest{
 		EventTypes:        []string{"member.updated.v1"},
-		Slots:             []pluginsdk.Slot{{Name: pluginsdk.SlotTenantHome}, {Name: pluginsdk.SlotTenantConsoleOverview}},
+		Slots:             []pluginsdk.Slot{{Name: pluginsdk.SlotTenantHome}, {Name: pluginsdk.SlotTenantConsoleOverview, Permission: "widgets.view"}},
+		Permissions:       []pluginsdk.Permission{{Key: "widgets.view"}},
 		ExtensionServices: []string{greeter.ServiceName},
 	}}, nil
 }

@@ -19,6 +19,10 @@ import (
 // maxPermissionKey is the longest permission key a grant stores.
 const maxPermissionKey = 200
 
+// collectionGrantEvents prefixes the change events of collection grants,
+// which never reach a plugin; next_plugin_event filters them out too.
+const collectionGrantEvents = "collection_grant."
+
 var (
 	// A route prefix is an absolute path of lower-case letters, digits and
 	// hyphens: no dot segment, escape, query or empty segment can appear.
@@ -157,8 +161,11 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 	}
 
 	for i, value := range descriptor.GetEventTypes() {
-		if !eventType.MatchString(value) {
+		switch {
+		case !eventType.MatchString(value):
 			return fmt.Errorf("event_types[%d]: %q is not <resource>.<action>.v<n>", i, value)
+		case strings.HasPrefix(value, collectionGrantEvents):
+			return fmt.Errorf("event_types[%d]: a plugin receives no collection grant", i)
 		}
 	}
 	for i, origin := range descriptor.GetRedirectOrigins() {

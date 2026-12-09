@@ -98,11 +98,12 @@ func (d *Dispatcher) Run(ctx context.Context, plugin string) error {
 	}
 	for {
 		worked, err := d.Step(ctx, plugin)
+		// An outcome that failed to write during a shutdown is logged too.
+		if err != nil && !errors.Is(err, context.Canceled) {
+			d.logger.ErrorContext(ctx, "plugin event delivery step failed", "plugin", plugin, "error", err)
+		}
 		if ctx.Err() != nil {
 			return nil
-		}
-		if err != nil {
-			d.logger.ErrorContext(ctx, "plugin event delivery step failed", "plugin", plugin, "error", err)
 		}
 		if (!worked || err != nil) && !sleep(ctx, d.options.Poll) {
 			return nil
@@ -138,7 +139,7 @@ func (d *Dispatcher) Step(ctx context.Context, plugin string) (bool, error) {
 		}
 	}
 	call, cancel := context.WithTimeout(ctx, d.options.Timeout)
-	err = d.deliverer.DeliverEvent(call, plugin, event)
+	err = d.deliverer.DeliverEvent(call, plugin, subscription.Platform, event)
 	timedOut := errors.Is(call.Err(), context.DeadlineExceeded)
 	cancel()
 	switch {

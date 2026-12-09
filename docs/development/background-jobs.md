@@ -296,12 +296,16 @@ and the plugin manager are its adapters.
   per plugin, and the cursor moves past it. A shutdown releases the event
   without counting an attempt.
 - Scope: a tenant plugin receives the events of the tenants it is active
-  for, read before every attempt; the event of another tenant is skipped for
-  good. An activation that cannot be read keeps the event waiting, without an
-  attempt. A platform plugin receives every tenant's.
-- Retention: the managed worker prunes the publication. A cursor below the
-  retention floor marks `history_lost_at` and resumes at the next retained
-  event; the plugin reconciles through the `plugin_api_v1` views.
+  for at delivery time, read before every attempt; the event of another
+  tenant is skipped for good. An activation that cannot be read keeps the
+  event waiting, without an attempt. A platform plugin receives every
+  tenant's. The call checks that the running process still has the scope the
+  activation was checked for. Collection grant events never reach a plugin.
+- Deleted history: the managed worker prunes the publication, and a resource
+  purge deletes the events of that resource. A statement trigger on
+  `change_publication` marks `history_lost_at` once, on every cursor behind a
+  deleted row; the cursor resumes at the next remaining event and the plugin
+  reconciles through the `plugin_api_v1` views.
 - Observability: `/platform/plugins` shows, per plugin, the last delivery,
   the event it retries with its failed attempts and next attempt, the count
   of failed events and any history lost. Logs name the plugin, the event ID,

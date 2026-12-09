@@ -22,10 +22,12 @@
 // a time, the same event again after a failure with a delay doubling from
 // five seconds to fifteen minutes, until the attempt limit records it as
 // failed and moves past it. A new subscriber starts at the feed horizon. A
-// tenant plugin receives the events of the tenants it is active for, read
-// before every attempt; an inactive tenant's event is skipped, and an
-// activation that cannot be read keeps the event waiting without counting an
-// attempt. The store leases each delivery, so replicas deliver an event once
+// tenant plugin receives the events of the tenants it is active for when
+// the event is delivered, read before every attempt, not when it occurred;
+// an inactive tenant's event is skipped, and an activation that cannot be
+// read keeps the event waiting without counting an attempt. The deliverer
+// calls the plugin only if its running process still has the scope the
+// attempt was checked for. The store leases each delivery, so replicas deliver an event once
 // unless a lease expires during a call.
 //
 // The context depends on the standard library only.

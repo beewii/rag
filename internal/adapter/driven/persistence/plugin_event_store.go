@@ -67,21 +67,21 @@ func (s *PluginEventStore) Claim(ctx context.Context, plugin string, eventTypes 
 	if err != nil {
 		return domain.EventClaim{}, false, fmt.Errorf("lock plugin event cursor: %w", err)
 	}
-	var horizon, floor int64
+	var horizon int64
 	var sequence *int64
 	var id, tenantID, eventType, resourceType, etag *string
 	var key []byte
 	var occurredAt *time.Time
-	if err := tx.QueryRow(ctx, `SELECT horizon, retention_floor, sequence, id::text, tenant_id::text, event_type, resource_type, resource_key, etag, occurred_at
-		FROM next_plugin_event($1, $2)`, position, eventTypes).Scan(&horizon, &floor, &sequence, &id, &tenantID, &eventType, &resourceType, &key, &etag, &occurredAt); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT horizon, sequence, id::text, tenant_id::text, event_type, resource_type, resource_key, etag, occurred_at
+		FROM next_plugin_event($1, $2)`, position, eventTypes).Scan(&horizon, &sequence, &id, &tenantID, &eventType, &resourceType, &key, &etag, &occurredAt); err != nil {
 		return domain.EventClaim{}, false, fmt.Errorf("read next plugin event: %w", err)
 	}
-	// Retention pruned events the plugin had not received yet.
-	lost := position < floor
 	if sequence == nil {
+		// The lease of an expired claim goes with its event: its late
+		// outcome must not move the cursor back.
 		_, err = tx.Exec(ctx, `UPDATE plugin_event_cursors SET sequence = GREATEST(sequence, $2), pending_sequence = NULL, attempts = 0, last_error = NULL,
-			history_lost_at = CASE WHEN $3 THEN clock_timestamp() ELSE history_lost_at END, updated_at = clock_timestamp()
-			WHERE plugin_name = $1`, plugin, horizon, lost)
+			lease_id = NULL, lease_until = NULL, updated_at = clock_timestamp()
+			WHERE plugin_name = $1`, plugin, horizon)
 		if err != nil {
 			return domain.EventClaim{}, false, fmt.Errorf("advance plugin event cursor: %w", err)
 		}
@@ -92,9 +92,8 @@ func (s *PluginEventStore) Claim(ctx context.Context, plugin string, eventTypes 
 	}
 	var leaseID string
 	err = tx.QueryRow(ctx, `UPDATE plugin_event_cursors SET pending_sequence = $2, attempts = $3, lease_id = gen_random_uuid(),
-		lease_until = clock_timestamp() + $4 * interval '1 microsecond',
-		history_lost_at = CASE WHEN $5 THEN clock_timestamp() ELSE history_lost_at END, updated_at = clock_timestamp()
-		WHERE plugin_name = $1 RETURNING lease_id::text`, plugin, *sequence, attempts, lease.Microseconds(), lost).Scan(&leaseID)
+		lease_until = clock_timestamp() + $4 * interval '1 microsecond', updated_at = clock_timestamp()
+		WHERE plugin_name = $1 RETURNING lease_id::text`, plugin, *sequence, attempts, lease.Microseconds()).Scan(&leaseID)
 	if err != nil {
 		return domain.EventClaim{}, false, fmt.Errorf("lease plugin event: %w", err)
 	}

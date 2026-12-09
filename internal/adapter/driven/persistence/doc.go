@@ -418,12 +418,14 @@
 // failed every attempt of, identifiers only, the last 100 per plugin: both
 // instance data without tenant or RLS, read and written by the application
 // role. It reads no publication row: next_plugin_event, owner-run, returns
-// the horizon, the retention floor and the first event of the given types
-// after a sequence in one snapshot, and the role may refresh the horizon.
+// the horizon and the first event of the given types after a sequence in
+// one snapshot, never a collection grant, and the role may refresh the
+// horizon. A statement trigger on change_publication sets history_lost_at
+// on every cursor behind a row that retention or a resource purge deletes.
 // PluginEventStore places a new plugin at the horizon it settles just
 // before, claims under FOR UPDATE SKIP LOCKED with a lease committed before
-// any call, moves the cursor to the horizon when no event of its types is
-// left, marks history_lost_at when retention passed the cursor, and applies
-// an outcome only under the lease of the claim (ErrLeaseLost otherwise).
+// any call, moves the cursor to the horizon and ends any expired lease when
+// no event of its types is left, and applies an outcome only under the
+// lease of the claim (ErrLeaseLost otherwise).
 // The rollback drops the cursors, so every plugin starts at the horizon again.
 package persistence

@@ -621,13 +621,18 @@ type Event struct {
 }
 
 // HandleEvent hands event to the plugin under ctx, restarting an exited
-// process as UITarget does. A process that does not declare the event type
-// is ErrUndeclared, and one that cannot run ErrUnavailable. A plugin built
-// without the call answers Unimplemented, which counts as delivered.
-func (m *Manager) HandleEvent(ctx context.Context, name string, event Event) error {
+// process as UITarget does. The caller checked the tenant against scope: a
+// process restarted with another scope is ErrNotFound. A process that does
+// not declare the event type is ErrUndeclared, and one that cannot run
+// ErrUnavailable. A plugin built without the call answers Unimplemented,
+// which counts as delivered.
+func (m *Manager) HandleEvent(ctx context.Context, name string, scope pluginsdk.Scope, event Event) error {
 	current, err := m.running(ctx, name)
 	if err != nil {
 		return err
+	}
+	if current.plugin.Manifest.Scope != scope {
+		return fmt.Errorf("plugin %s changed scope: %w", name, ErrNotFound)
 	}
 	if !slices.Contains(current.plugin.Manifest.EventTypes, event.Type) {
 		return fmt.Errorf("event type %s: %w", event.Type, ErrUndeclared)
@@ -659,8 +664,9 @@ type SlotRequest struct {
 }
 
 // RenderSlot asks a running tenant plugin for the HTML of a slot it
-// declares, under ctx. It never restarts an exited process, which a page
-// cannot wait for: ErrUnavailable. A plugin of another scope is
+// declares, under ctx, if request.Permissions hold the permission the slot
+// of the running process requires. It never restarts an exited process,
+// which a page cannot wait for: ErrUnavailable. A plugin of another scope is
 // ErrNotFound, a slot it does not declare ErrUndeclared.
 func (m *Manager) RenderSlot(ctx context.Context, name string, request SlotRequest) (string, error) {
 	m.mu.Lock()
@@ -673,8 +679,14 @@ func (m *Manager) RenderSlot(ctx context.Context, name string, request SlotReque
 	if current.plugin.Manifest.Scope != pluginsdk.ScopeTenant {
 		return "", ErrNotFound
 	}
-	if !slices.ContainsFunc(current.plugin.Manifest.Slots, func(slot pluginsdk.Slot) bool { return slot.Name == request.Slot }) {
+	index := slices.IndexFunc(current.plugin.Manifest.Slots, func(slot pluginsdk.Slot) bool { return slot.Name == request.Slot })
+	if index < 0 {
 		return "", fmt.Errorf("slot %s: %w", request.Slot, ErrUndeclared)
+	}
+	// The caller checked the manifest it listed; a restart may have made
+	// the slot stricter since.
+	if permission := current.plugin.Manifest.Slots[index].Permission; permission != "" && !slices.Contains(request.Permissions, permission) {
+		return "", fmt.Errorf("slot %s needs permission %s", request.Slot, permission)
 	}
 	if current.client.Exited() {
 		return "", ErrUnavailable

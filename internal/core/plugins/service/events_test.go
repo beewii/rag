@@ -96,8 +96,12 @@ func (p *scriptedPlugin) Subscription(string) (domain.Subscription, bool) {
 	return p.subscription, p.subscription.EventTypes != nil
 }
 
-func (p *scriptedPlugin) DeliverEvent(ctx context.Context, _ string, event domain.Event) error {
+func (p *scriptedPlugin) DeliverEvent(ctx context.Context, _ string, platform bool, event domain.Event) error {
 	p.mu.Lock()
+	if platform != p.subscription.Platform {
+		p.mu.Unlock()
+		return fmt.Errorf("delivered as platform=%t: %w", platform, domain.ErrPluginUnavailable)
+	}
 	p.seen = append(p.seen, event.ID)
 	var err error
 	if len(p.script) > 0 {

@@ -184,8 +184,12 @@ func (p pluginEvents) Subscription(name string) (plugindomain.Subscription, bool
 	return plugindomain.Subscription{EventTypes: subscription.EventTypes, Platform: subscription.Platform}, ok
 }
 
-func (p pluginEvents) DeliverEvent(ctx context.Context, name string, event plugindomain.Event) error {
-	err := p.manager.HandleEvent(ctx, name, pluginhost.Event{ID: event.ID, Sequence: event.Sequence, Type: event.Type, TenantID: event.TenantID,
+func (p pluginEvents) DeliverEvent(ctx context.Context, name string, platform bool, event plugindomain.Event) error {
+	scope := pluginsdk.ScopeTenant
+	if platform {
+		scope = pluginsdk.ScopePlatform
+	}
+	err := p.manager.HandleEvent(ctx, name, scope, pluginhost.Event{ID: event.ID, Sequence: event.Sequence, Type: event.Type, TenantID: event.TenantID,
 		ResourceType: event.ResourceType, ResourceKey: event.ResourceKey, ETag: event.ETag, OccurredAt: event.OccurredAt})
 	switch {
 	case errors.Is(err, pluginhost.ErrUndeclared):

@@ -139,7 +139,8 @@ func TestValidateManifestEventTypes(t *testing.T) {
 	for _, value := range []string{"member.updated.v1", "tenant_domain.status_changed.v1", "member.updated.v12"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{EventTypes: []string{value}}), "")
 	}
-	for _, value := range []string{"", "member", "member.updated", ".updated.v1", "member..v1", "a.b.c.v1", "member.updated.v0", "member.updated.V1", "Member.updated.v1", "member.updated.v01"} {
+	for _, value := range []string{"", "member", "member.updated", ".updated.v1", "member..v1", "a.b.c.v1", "member.updated.v0", "member.updated.V1", "Member.updated.v1", "member.updated.v01",
+		"collection_grant.given.v1", "collection_grant.revoked.v1", "collection_grant.given.v2"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{EventTypes: []string{value}}), "event_types[0]")
 	}
 }

@@ -490,7 +490,9 @@ the tenants it is [active](#activation-and-lifecycle-hooks) for, read before
 every attempt, a platform plugin those of every tenant. An event names a
 resource, never its content: its ID, sequence, type, tenant, resource type and
 key (a JSON object of identifiers), ETag and time. The plugin reads what it
-needs through the [views](#data).
+needs through the [views](#data). The events of collection grants
+(`collection_grant.*`) never reach a plugin: the host refuses a manifest that
+lists one and leaves them out of delivery.
 
 `serve` delivers them, one loop per subscribed plugin
 ([background jobs](background-jobs.md#included-plugin-event-delivery)):
@@ -506,12 +508,16 @@ needs through the [views](#data).
 - Replicas share each plugin's position and lease each delivery, so an event
   reaches one process; an expired lease or a crash after the call delivers
   it again.
-- An event of a tenant where the plugin is not active is skipped for good:
-  enabling it later brings the next events, not those in between. A type the
-  plugin stops declaring after a restart is skipped too; a loop starts only
-  for a plugin that declared events when `serve` started.
-- When retention prunes events before the plugin received them, the platform
-  page says so: reconcile through the views.
+- The activation is read when an event is delivered, not when it occurred:
+  an event of a tenant where the plugin is not active at that moment is
+  skipped for good, and one that occurred while the plugin was disabled is
+  delivered if the tenant enabled it again before delivery reached it. A
+  type the plugin stops declaring after a restart is skipped too, and a
+  process restarted with another scope is not called until the next attempt
+  reads it; a loop starts only for a plugin that declared events when
+  `serve` started.
+- When retention or a resource purge deletes events before the plugin
+  received them, the platform page says so: reconcile through the views.
 
 `/platform/plugins` shows, per plugin, its last delivery, the event it
 retries, its failed attempts and next attempt, its failed events and any
@@ -529,7 +535,8 @@ adds a block to a host page:
 
 On every render, the host asks each loaded plugin that declares the slot, is
 active for the tenant and whose slot `Permission`, if any, the viewer is
-granted, all read on that request. `SlotRequest` names the slot, the tenant,
+granted, all read on that request; the slot permission of the running
+process is checked again just before the call. `SlotRequest` names the slot, the tenant,
 the user, the organization slug on `tenant.home`, the page language and the
 plugin permissions the viewer holds. The plugins answer concurrently under
 `RAG_PLUGINS_SLOT_TIMEOUT`; an error, a timeout or an empty answer leaves that
