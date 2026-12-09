@@ -42,9 +42,9 @@ templ pluginFrameMain(frame pluginFrame) {
 				<nav aria-label={ t(ctx, "nav.group.plugins") } class="mt-4 flex flex-wrap gap-4 text-sm">
 					for _, item := range frame.Navigation {
 						if item.Current {
-							<a href={ templ.SafeURL(item.Href) } aria-current="page" class="font-medium">{ item.Label }</a>
+							<a href={ templ.SafeURL(item.Href) } aria-current="page" class="font-medium" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
 						} else {
-							<a href={ templ.SafeURL(item.Href) } class="text-muted-foreground hover:text-foreground">{ item.Label }</a>
+							<a href={ templ.SafeURL(item.Href) } class="text-muted-foreground hover:text-foreground" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
 						}
 					}
 				</nav>

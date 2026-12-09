@@ -287,9 +287,11 @@ the platform pages on the base host. A navigation gets the whole document, an
 HTMX navigation (boosted, or an htmx history restore) the shell fragment, and
 the plugin's own HTMX requests, such as an `hx-get` that swaps part of its
 page, the content as is; the `HX-*` headers reach the plugin. The host reads
-at most 4 MiB of content: more, or another charset, is a 502. A redirect, an
-answer without content, a `HEAD` and an answer that is not HTML, such as a
-download, pass unchanged. A `FullDocument` route answers a whole document, or
+at most 4 MiB of content: more, another charset or bytes that are not UTF-8
+is a 502. A redirect, an answer without content, a 205 or 206, a `HEAD`, an
+attachment (`Content-Disposition: attachment`) and an answer that is not
+HTML, such as a download, pass unchanged; a framed request reaches the plugin
+without `Range` and `If-Range`. A `FullDocument` route answers a whole document, or
 the fragment of an `HX-Request`, which the host relays as it does a public
 page.
 
@@ -299,8 +301,9 @@ route of a tenant plugin in the tenant group, after the plugin list, and
 those of a platform plugin in the header of its framed pages on the same
 mount. An entry shows when the viewer is granted the permission of its route
 and its own, with the label of the page language, then of its base language,
-then the English one. A link opens nothing by itself: the mount checks the
-route again.
+then the English one. A link to a `FullDocument` route is not boosted, so
+the page loads with its own head. A link opens nothing by itself: the mount
+checks the route again.
 
 ## Forwarding
 
@@ -313,7 +316,8 @@ body, and these headers:
   `dark` or `system`, the viewer's choice) and `X-Plugin-Token`;
 - removed from the client request: every `X-Plugin-*` header, `Cookie`,
   `Authorization`, `Proxy-Authorization` and any trailer, so the plugin
-  never sees the session, and `Accept-Encoding` for a framed page;
+  never sees the session, and `Accept-Encoding`, `Range` and `If-Range` for
+  a framed page;
 - unchanged: the `HX-*` headers.
 
 The SDK refuses a request without the UI token, which only the host knows and

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 	"github.com/axadrn/shadcn-templ/v2/components/icon"
@@ -136,13 +137,12 @@ func declaredRedirect(target string, origins []string) bool {
 
 // framePluginResponse renders the HTML content of a framed route in the
 // shell of the mount: the whole document, or the fragment of an HTMX
-// navigation. A redirect, a response without content or one that is not HTML,
-// such as a download, passes as is. Content above maxPluginFrame, compressed,
-// or in another charset than UTF-8 is a 502. A page of a plugin with redirect
-// origins extends form-action with them.
+// navigation. A redirect, a response without content, a partial one, an
+// attachment or one that is not HTML, such as a download, passes as is.
+// Content above maxPluginFrame, compressed, or not in UTF-8 is a 502. A page
+// of a plugin with redirect origins extends form-action with them.
 func (h *handler) framePluginResponse(w http.ResponseWriter, r *http.Request, response *http.Response, mount pluginMount, frame pluginFrame, origins []string) error {
-	status := response.StatusCode
-	if r.Method == http.MethodHead || status < http.StatusOK || status == http.StatusNoContent || status == http.StatusNotModified || (status >= http.StatusMultipleChoices && status < http.StatusBadRequest) {
+	if r.Method == http.MethodHead || !frameableStatus(response.StatusCode) || attachment(response.Header) {
 		return nil
 	}
 	mediaType, parameters, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -162,6 +162,13 @@ func (h *handler) framePluginResponse(w http.ResponseWriter, r *http.Request, re
 	}
 	if len(content) > maxPluginFrame {
 		return fmt.Errorf("%w: content above %d bytes", errPluginFrame, maxPluginFrame)
+	}
+	if len(content) == 0 {
+		response.Body = http.NoBody
+		return nil
+	}
+	if !utf8.Valid(content) {
+		return fmt.Errorf("%w: content is not UTF-8", errPluginFrame)
 	}
 	frame.Content = string(content)
 	page, fragment := mount.frame(r, frame)
@@ -183,6 +190,34 @@ func (h *handler) framePluginResponse(w http.ResponseWriter, r *http.Request, re
 	response.Body = io.NopCloser(&rendered)
 	if len(origins) > 0 {
 		w.Header().Set("Content-Security-Policy", contentSecurityPolicy(append(slices.Clone(h.formActionOrigins), origins...)))
+	}
+	return nil
+}
+
+// frameableStatus reports a status whose answer is a page: a success with
+// content, or a client or server error. A 1xx, 204, 205, 206 or 3xx passes as
+// is.
+func frameableStatus(status int) bool {
+	switch {
+	case status == http.StatusNoContent, status == http.StatusResetContent, status == http.StatusPartialContent:
+		return false
+	case status >= http.StatusOK && status < http.StatusMultipleChoices:
+		return true
+	}
+	return status >= http.StatusBadRequest
+}
+
+// attachment reports an answer the browser saves rather than shows.
+func attachment(header http.Header) bool {
+	disposition, _, err := mime.ParseMediaType(header.Get("Content-Disposition"))
+	return err == nil && disposition == "attachment"
+}
+
+// boostAttribute keeps htmx from boosting a link to a whole document of its
+// own.
+func boostAttribute(noBoost bool) templ.Attributes {
+	if noBoost {
+		return templ.Attributes{"hx-boost": "false"}
 	}
 	return nil
 }
@@ -245,10 +280,10 @@ func (h *handler) pluginNavigation(r *http.Request, scope pluginsdk.Scope, acces
 		host = pluginsdk.RouteHostBase
 	}
 	type candidate struct {
-		plugin     string
-		manifest   pluginsdk.Manifest
-		entry      pluginsdk.NavigationEntry
-		permission string
+		plugin   string
+		manifest pluginsdk.Manifest
+		entry    pluginsdk.NavigationEntry
+		route    pluginsdk.Route
 	}
 	var candidates []candidate
 	for _, plugin := range h.plugins.List() {
@@ -257,7 +292,7 @@ func (h *handler) pluginNavigation(r *http.Request, scope pluginsdk.Scope, acces
 		}
 		for _, entry := range plugin.Manifest.Navigation {
 			if route, ok := matchRoute(plugin.Manifest.Routes, host, entry.Path, false); ok && route.Access == access {
-				candidates = append(candidates, candidate{plugin: plugin.Name, manifest: plugin.Manifest, entry: entry, permission: route.Permission})
+				candidates = append(candidates, candidate{plugin: plugin.Name, manifest: plugin.Manifest, entry: entry, route: route})
 			}
 		}
 	}
@@ -274,14 +309,16 @@ func (h *handler) pluginNavigation(r *http.Request, scope pluginsdk.Scope, acces
 	current, longest := -1, -1
 	for _, found := range candidates {
 		permissions := effectivePermissions(granted[found.plugin], found.manifest)
-		if (found.permission != "" && !slices.Contains(permissions, found.permission)) || (found.entry.Permission != "" && !slices.Contains(permissions, found.entry.Permission)) {
+		if (found.route.Permission != "" && !slices.Contains(permissions, found.route.Permission)) || (found.entry.Permission != "" && !slices.Contains(permissions, found.entry.Permission)) {
 			continue
 		}
 		href := base(found.plugin) + strings.TrimPrefix(found.entry.Path, "/")
 		if covers(r.URL.Path, href) && len(href) > longest {
 			current, longest = len(items), len(href)
 		}
-		items = append(items, appshell.Item{Href: href, Label: pluginLabel(ctx, found.entry.Label), Icon: icon.Puzzle})
+		// A whole document carries its own head, which a boosted swap would
+		// leave out.
+		items = append(items, appshell.Item{Href: href, Label: pluginLabel(ctx, found.entry.Label), Icon: icon.Puzzle, NoBoost: found.route.FullDocument})
 	}
 	if current >= 0 {
 		items[current].Current = true

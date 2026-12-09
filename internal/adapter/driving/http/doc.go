@@ -83,18 +83,19 @@
 // plugin document.
 //
 // A route without FullDocument answers its content, which the host reads up
-// to 4 MiB (502 beyond, or for another charset than UTF-8) and renders in the
+// to 4 MiB (502 beyond, or for content that is not UTF-8) and renders in the
 // shell of the mount: the application shell with its plugin navigation on a
 // tenant host, the header of the platform pages on the base host. A
 // navigation gets the document, an HTMX navigation (boosted or a history
 // restore) the fragment, and the plugin's own HTMX requests its content as
-// is; a redirect, an empty answer or one that is not HTML passes unchanged.
+// is; a redirect, an empty, partial or reset answer, an attachment or one that
+// is not HTML passes unchanged, and the request goes without Range.
 // The framed page of a plugin with redirect origins adds them to form-action,
 // renders hx-boost="false", and answers a boosted GET with HX-Redirect so the
 // document that carries its policy loads. The shells list the navigation
 // entries of the manifests whose route and own permission the viewer is
-// granted, in the page language with an English fallback; a link opens
-// nothing by itself.
+// granted, in the page language with an English fallback, a link to a
+// FullDocument route unboosted; a link opens nothing by itself.
 //
 // When Options.Standalone and Options.PlatformPlugins are both set (the
 // composition root sets PlatformPlugins in standalone mode only), the base

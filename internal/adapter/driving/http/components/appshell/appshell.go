@@ -87,6 +87,9 @@ type Item struct {
 	Current bool
 	// Managed marks a destination the control plane owns, read-only here.
 	Managed bool
+	// NoBoost loads the destination as a whole document, such as a plugin
+	// page that carries its own head.
+	NoBoost bool
 }
 
 // Crumb is one breadcrumb step. The last one is the current page.

@@ -193,6 +193,14 @@ func TestFramedPluginPagesRenderInTheirShell(t *testing.T) {
 			if !fragment && !strings.Contains(body, `hx-boost="true"`) {
 				t.Errorf("%s: a page without redirect origins stays boosted", test.path)
 			}
+			// A link to a whole document of its own is never boosted; a link
+			// to a framed page is.
+			if link := regexp.MustCompile(`<a [^>]*href="/o/main/plugins/reports/view/export"[^>]*>`).FindString(body); !strings.Contains(link, `hx-boost="false"`) {
+				t.Errorf("%s fragment=%v: link to a FullDocument page = %s", test.path, fragment, link)
+			}
+			if link := regexp.MustCompile(`<a [^>]*href="/o/main/plugins/reports/view"[^>]*>`).FindString(body); strings.Contains(link, `hx-boost="false"`) {
+				t.Errorf("%s fragment=%v: link to a framed page = %s", test.path, fragment, link)
+			}
 		}
 	}
 	// The plugin's own HTMX request gets its content as is, and the HTMX
@@ -365,6 +373,47 @@ func TestFramedPluginContentLimitsAndPassThrough(t *testing.T) {
 	if response := get("/o/main/plugins/reports/view"); response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/o/main/plugins/reports/view/done" || response.Body.Len() != 0 {
 		t.Fatalf("redirect = %d %v %q", response.Code, response.Header(), response.Body)
 	}
+	// A partial answer, an HTML attachment, an empty page and a 205 pass as
+	// the plugin answers them; content that is not UTF-8 is refused.
+	respond = func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Range", "bytes 0-3/10")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.WriteString(w, "<p>p")
+	}
+	ranged := pluginRequest(http.MethodGet, "/o/main/plugins/reports/view", nil, false)
+	ranged.Header.Set("Range", "bytes=0-3")
+	ranged.Header.Set("If-Range", `"v1"`)
+	if response := serve(handler, ranged); response.Code != http.StatusPartialContent || response.Body.String() != "<p>p" || response.Header().Get("Content-Range") != "bytes 0-3/10" {
+		t.Fatalf("partial answer = %d %v %q", response.Code, response.Header(), response.Body)
+	}
+	if got := upstream.requests[len(upstream.requests)-1]; got.Header.Get("Range") != "" || got.Header.Get("If-Range") != "" {
+		t.Fatalf("a framed request forwards Range %q If-Range %q", got.Header.Get("Range"), got.Header.Get("If-Range"))
+	}
+	report := "<html><body>" + strings.Repeat("r", maxPluginFrame) + "</body></html>"
+	respond = func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="report.html"`)
+		_, _ = io.WriteString(w, report)
+	}
+	if response := get("/o/main/plugins/reports/view"); response.Code != http.StatusOK || response.Body.String() != report {
+		t.Fatalf("HTML attachment = %d, %d bytes", response.Code, response.Body.Len())
+	}
+	respond = html("")
+	if response := get("/o/main/plugins/reports/view"); response.Code != http.StatusOK || response.Body.Len() != 0 {
+		t.Fatalf("empty page = %d %q", response.Code, response.Body)
+	}
+	respond = func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusResetContent)
+	}
+	if response := get("/o/main/plugins/reports/view"); response.Code != http.StatusResetContent || response.Body.Len() != 0 {
+		t.Fatalf("205 = %d %q", response.Code, response.Body)
+	}
+	respond = html("caf\xe9")
+	if response := get("/o/main/plugins/reports/view"); response.Code != http.StatusBadGateway {
+		t.Fatalf("invalid UTF-8: %d", response.Code)
+	}
 	// An error page of the plugin keeps its status in the shell.
 	respond = func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/html")
@@ -457,11 +506,17 @@ func TestRedirectOriginsExtendFormActionOnTheirFramedPagesOnly(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `hx-boost="false"`) || strings.Contains(response.Body.String(), `<body class="min-h-screen style-nova" hx-boost="true"`) {
 		t.Fatal("a page with redirect origins is boosted")
 	}
-	// A boosted navigation loads it whole, so its policy applies.
+	// A boosted navigation, or a history restore, loads it whole, so its
+	// policy applies.
 	before := upstream.count()
 	navigation := serve(handler, boosted(pluginRequest(http.MethodGet, "/o/main/plugins/reports/view", nil, false)))
 	if navigation.Header().Get("HX-Redirect") != "/o/main/plugins/reports/view" || navigation.Body.Len() != 0 || upstream.count() != before {
 		t.Fatalf("boosted navigation = %d %v", navigation.Code, navigation.Header())
+	}
+	restore := pluginRequest(http.MethodGet, "/o/main/plugins/reports/view", nil, true)
+	restore.Header.Set("HX-History-Restore-Request", "true")
+	if response := serve(handler, restore); response.Header().Get("HX-Redirect") != "/o/main/plugins/reports/view" || upstream.count() != before {
+		t.Fatalf("history restore = %d %v", response.Code, response.Header())
 	}
 	for _, path := range []string{"/o/main/plugins/reports/view/export", "/o/main/plugins/other/view", "/o/main/plugins/reports/missing-org", "/admin/plugins"} {
 		response := serve(handler, pluginRequest(http.MethodGet, path, nil, false))

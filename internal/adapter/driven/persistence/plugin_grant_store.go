@@ -3,6 +3,8 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -19,11 +21,13 @@ func NewPluginGrantStore(pool *pgxpool.Pool) *PluginGrantStore {
 }
 
 // SeedDefaultGrants records the default roles of each permission of plugin,
-// keyed by permission, and keeps every grant already stored.
+// keyed by permission, and keeps every grant already stored. Rows are
+// inserted in key and role order: two servers seeding the same new rows then
+// wait on the same first row instead of on each other.
 func (s *PluginGrantStore) SeedDefaultGrants(ctx context.Context, plugin string, defaults map[string][]string) error {
 	var keys, roles []string
-	for key, granted := range defaults {
-		for _, role := range granted {
+	for _, key := range slices.Sorted(maps.Keys(defaults)) {
+		for _, role := range slices.Sorted(slices.Values(defaults[key])) {
 			keys, roles = append(keys, key), append(roles, role)
 		}
 	}
@@ -31,7 +35,8 @@ func (s *PluginGrantStore) SeedDefaultGrants(ctx context.Context, plugin string,
 		return nil
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO plugin_role_grants (plugin_name, permission_key, role)
-		SELECT $1, key, role FROM unnest($2::text[], $3::text[]) AS input (key, role)
+		SELECT $1, key, role FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS input (key, role, position)
+		ORDER BY position
 		ON CONFLICT DO NOTHING`, plugin, keys, roles)
 	if err != nil {
 		return fmt.Errorf("seed plugin role grants: %w", err)

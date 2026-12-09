@@ -5,6 +5,7 @@ package persistence
 import (
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +35,28 @@ func TestPluginGrantStoreSeedsWithoutRemoving(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Servers seeding several new keys at once never wait on each other:
+	// every seed inserts in the same order.
+	defaults := map[string][]string{}
+	for _, key := range []string{"a.read", "b.read", "c.read", "d.read", "e.read", "f.read"} {
+		defaults[key] = []string{"organization:member", "tenant:owner", "organization:admin"}
+	}
+	for round := range 5 {
+		plugin := "race-" + strconv.Itoa(round)
+		var seeds sync.WaitGroup
+		failures := make(chan error, 8)
+		for range 8 {
+			seeds.Go(func() { failures <- store.SeedDefaultGrants(ctx, plugin, defaults) })
+		}
+		seeds.Wait()
+		close(failures)
+		for err := range failures {
+			if err != nil {
+				t.Fatalf("concurrent seed of %s: %v", plugin, err)
+			}
+		}
+	}
+
 	// A later manifest drops invoices.read and adds a key: the old grant stays.
 	if err := store.SeedDefaultGrants(ctx, "billing", map[string][]string{"invoices.pay": {"tenant:owner"}}); err != nil {
 		t.Fatal(err)
@@ -50,7 +73,7 @@ func TestPluginGrantStoreSeedsWithoutRemoving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := granted["billing"]; !slices.Equal(got, []string{"invoices.pay", "invoices.read"}) || len(granted) != 1 {
+	if got := granted["billing"]; !slices.Equal(got, []string{"invoices.pay", "invoices.read"}) || len(granted["other"]) != 0 || len(granted["race-0"]) != 6 {
 		t.Fatalf("tenant:owner grants = %v", granted)
 	}
 	granted, err = store.GrantedPermissions(ctx, []string{"organization:member", "organization:admin"})

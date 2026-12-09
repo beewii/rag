@@ -349,10 +349,13 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 			if !mount.public {
 				out.Header.Set(pluginsdk.HeaderPermissions, strings.Join(permissions, ","))
 			}
-			// A framed page is read whole: the host never decodes a
-			// compressed one.
+			// A framed page is read whole, as the host renders it: the host
+			// never decodes a compressed one, and a range of the client
+			// names bytes of the host document, not of the plugin content.
 			if framed {
 				out.Header.Del("Accept-Encoding")
+				out.Header.Del("Range")
+				out.Header.Del("If-Range")
 			}
 			// Trailers of the client request would carry fields past this
 			// filter; an empty body is sent without chunking, which carries
