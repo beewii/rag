@@ -72,6 +72,7 @@
 // The purge loop of the worker, when RAG_PLUGINS_DIR is set, opens its own
 // application pool, starts its own plugin processes and calls the tenant
 // purge hook before each tenant purge; they stop before that pool and the
-// purge pool close. plugins uninstall starts one plugin alone, through an
+// purge pool close. A plugins directory the manager refuses fails the purge
+// loop, and so the worker, as it fails serve. plugins uninstall starts one plugin alone, through an
 // application pool, to call its uninstall hook, and changes no data.
 package cli

@@ -365,7 +365,8 @@ func (m *Manager) launchFor(ctx context.Context, found candidate, lifecycle stri
 	})
 	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, activations: m.options.Activations, logger: m.options.Logger}
 	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
-	if err == nil {
+	// A lifecycle operation serves nothing, so it records no grant.
+	if err == nil && lifecycle == "" {
 		err = m.seedGrants(ctx, loaded.plugin)
 	}
 	if err != nil {

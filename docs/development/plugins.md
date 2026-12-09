@@ -303,7 +303,10 @@ A tenant plugin that is not active for a tenant is unknown there: its pages
 on `/plugins/<name>/`, `/o/<organization>/plugins/<name>/` and its public
 routes on the tenant host are 404, read on every request before the plugin
 is reached (503 when the activations cannot be read), and its navigation
-entries and its link on `/admin/plugins` are hidden. A platform plugin is
+entries and its link on `/admin/plugins` are hidden. A public page the
+plugin let caches keep (`Cache-Control` with a lifetime) stays in them until
+it expires: a plugin whose public pages must leave with its activation keeps
+them `no-store`, the default. A platform plugin is
 never offered and serves every tenant.
 
 The host calls the hooks of `pluginsdk` a plugin implements (`Enabler`,
@@ -317,9 +320,13 @@ a hook on a process that has exited fails without restarting it.
   for that tenant are `FailedPrecondition`. The offer is checked again when
   the activation is recorded: a withdrawal during the hook leaves it off, so
   the hook must be idempotent.
-- `OnDisable(tenant)` runs after the owner disables the plugin, and after a
-  withdrawn offer disables it for a tenant, once the change is committed. Its
-  error is logged; the plugin stays off.
+- `OnDisable(tenant)` runs after the owner disables the plugin, once the
+  change is committed, and after a withdrawn offer disables it for a tenant,
+  then outside the platform administrator's request, one tenant after
+  another; a shutdown of the host can cut that series. Its error is logged;
+  the plugin stays off. The hooks of one tenant are not serialized: when two
+  changes race, as two owners disabling and enabling at once, an
+  `OnDisable` may arrive after the `OnEnable` of the later activation.
 - `OnTenantPurge(tenant)` runs in the worker just before each attempt to
   purge a tenant, for every platform plugin and for every tenant plugin the
   tenant enabled once, active or not. Its error is logged and never holds the
@@ -335,7 +342,9 @@ disable a plugin, and a withdrawn offer leaves its activation as it is, the
 offer alone turning the plugin off there.
 
 When `RAG_PLUGINS_DIR` is set, the worker starts its own plugin processes to
-call `OnTenantPurge`; they serve no page and receive no event.
+call `OnTenantPurge`; they serve no page and receive no event. A plugins
+directory the host refuses stops the worker, as it stops `serve`; a plugin
+that fails to start is skipped.
 
 ## Framed pages
 

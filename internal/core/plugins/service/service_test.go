@@ -159,12 +159,15 @@ func TestSetOfferDisablesTheWithdrawnTenants(t *testing.T) {
 	if err := service.SetOffer(context.Background(), domain.PlatformActor{PrincipalID: principal}, offer, 2); err != nil {
 		t.Fatal(err)
 	}
+	service.withdrawals.Wait()
 	if !slices.Equal(store.calls, []string{"offer reports " + tenant}) || !slices.Equal(hooks.calls, []string{"on_disable reports " + other}) {
 		t.Fatalf("store %v hooks %v", store.calls, hooks.calls)
 	}
 	// A stale revision changes nothing and tells nobody.
 	store.calls, hooks.calls, store.changeErr = nil, nil, domain.ErrRevisionConflict
-	if err := service.SetOffer(context.Background(), domain.PlatformActor{PrincipalID: principal}, offer, 1); !errors.Is(err, domain.ErrRevisionConflict) || len(hooks.calls) != 0 {
+	err := service.SetOffer(context.Background(), domain.PlatformActor{PrincipalID: principal}, offer, 1)
+	service.withdrawals.Wait()
+	if !errors.Is(err, domain.ErrRevisionConflict) || len(hooks.calls) != 0 {
 		t.Fatalf("conflict: %v %v", err, hooks.calls)
 	}
 	var invalid *domain.ValidationError
@@ -219,4 +222,37 @@ func TestNotifyTenantPurgeNeverHoldsThePurge(t *testing.T) {
 	if !slices.Equal(hooks.calls, []string{"on_purge " + tenant + " "}) || !strings.Contains(logs.String(), "list the plugins of a purged tenant") {
 		t.Fatalf("hooks = %v, logs %s", hooks.calls, logs)
 	}
+}
+
+// A withdrawal answers once committed: its hooks never hold the request.
+func TestSetOfferAnswersBeforeTheWithdrawalHooks(t *testing.T) {
+	store := &fakeStore{withdrawn: []string{tenant, other}}
+	release := make(chan struct{})
+	hooks := &blockingHooks{release: release}
+	service, err := New(store, hooks, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := service.SetOffer(ctx, domain.PlatformActor{PrincipalID: principal}, domain.Offer{Plugin: "reports", AllTenants: true}, 1); err != nil {
+		t.Fatal(err)
+	}
+	// The request is gone before any hook ran; the hooks still run, in order.
+	cancel()
+	close(release)
+	service.withdrawals.Wait()
+	if !slices.Equal(hooks.calls, []string{"on_disable reports " + tenant, "on_disable reports " + other}) || hooks.canceled {
+		t.Fatalf("hooks = %v, canceled=%v", hooks.calls, hooks.canceled)
+	}
+}
+
+// blockingHooks holds every disable hook until release is closed.
+type blockingHooks struct {
+	fakeHooks
+	release chan struct{}
+}
+
+func (b *blockingHooks) OnDisable(ctx context.Context, plugin, tenantID string) error {
+	<-b.release
+	return b.fakeHooks.OnDisable(ctx, plugin, tenantID)
 }

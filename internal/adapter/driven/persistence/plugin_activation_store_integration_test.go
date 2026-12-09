@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/beewii/rag/internal/adapter/driven/persistence/migrations"
+	authdomain "github.com/beewii/rag/internal/core/auth/domain"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
 	plugindomain "github.com/beewii/rag/internal/core/plugins/domain"
 	"github.com/beewii/rag/internal/core/tenancy/domain"
 )
@@ -267,6 +269,12 @@ func TestPluginActivationStoreOffersAndActivations(t *testing.T) {
 	if _, err := owner.Exec(ctx, `UPDATE resource_deletions SET deleted_at=clock_timestamp()-interval '2 hours',purge_after=clock_timestamp()-interval '1 hour' WHERE tenant_id=$1`, tenantB); err != nil {
 		t.Fatal(err)
 	}
+	// The tenant holds activation and audit rows before its purge, so the
+	// count after it proves the cascade.
+	var before int
+	if err := owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM plugin_activations WHERE tenant_id=$1) + (SELECT count(*) FROM plugin_activation_events WHERE tenant_id=$1)`, tenantB).Scan(&before); err != nil || before == 0 {
+		t.Fatalf("tenant B holds %d plugin rows before its purge: %v", before, err)
+	}
 	purge := NewLifecycleStore(worker)
 	var noticed []string
 	purge.BeforeTenantPurge(func(ctx context.Context, tenant string) {
@@ -290,5 +298,85 @@ func TestPluginActivationStoreOffersAndActivations(t *testing.T) {
 	}
 	if got := state(tenantA)["reports"]; !got.Active() {
 		t.Fatalf("purge crossed tenants: %+v", got)
+	}
+}
+
+// The member purge erases the member from the activation audit and keeps the
+// platform withdrawals.
+func TestMemberPurgeErasesThePluginActivationActor(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	provision := journalPool(t, f, "rag_provisioner")
+	app := journalPool(t, f, "rag_app")
+	owner := journalPool(t, f, "rag")
+	worker := journalPool(t, f, "rag_webhook")
+	tenant, err := f.store.CreateTenant(ctx, platformdomain.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platformdomain.CreateTenant{Slug: "erasure", Name: "Erasure", Domain: "erasure.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const member, other = "95000000-0000-0000-0000-000000000001", "95000000-0000-0000-0000-000000000002"
+	for _, id := range []string{member, other} {
+		if _, err := NewUserStore(provision).EnsureUser(ctx, authdomain.ProvisioningActor(journalActor), authdomain.AccountProvisioning{TenantID: tenant.ID, UserID: id, Email: id[len(id)-1:] + "@example.test", TenantRole: "member", Status: authdomain.AccountActive}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := NewPluginActivationStore(app)
+	platform := plugindomain.PlatformActor{PrincipalID: f.actor.ID}
+	if _, err := store.ReplaceOffer(ctx, platform, plugindomain.Offer{Plugin: "reports", AllTenants: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	steps := []func() error{
+		func() error {
+			_, err := store.Enable(ctx, plugindomain.TenantActor{TenantID: tenant.ID, UserID: member}, "reports")
+			return err
+		},
+		func() error {
+			_, err := store.Disable(ctx, plugindomain.TenantActor{TenantID: tenant.ID, UserID: other}, "reports")
+			return err
+		},
+		func() error {
+			_, err := store.Enable(ctx, plugindomain.TenantActor{TenantID: tenant.ID, UserID: member}, "reports")
+			return err
+		},
+		func() error {
+			_, err := store.ReplaceOffer(ctx, platform, plugindomain.Offer{Plugin: "reports"}, 1)
+			return err
+		},
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	life := NewLifecycleStore(provision)
+	deletion, err := life.ScheduleDeletion(ctx, journalActor, "member", tenant.ID, member, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := life.ConfirmExport(ctx, journalActor, "member", tenant.ID, member, &domain.WriteCondition{UpdatedAtMicros: []int64{deletion.DeletedAt.UnixMicro()}}, strings.Repeat("e", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE resource_deletions SET deleted_at=clock_timestamp()-interval '2 hours',purge_after=clock_timestamp()-interval '1 hour' WHERE resource_id=$1`, member); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := NewLifecycleStore(worker).PurgeDue(ctx); err != nil || count != 1 {
+		t.Fatalf("member purge = %d, %v", count, err)
+	}
+	var actions []string
+	if err := withTenantReadOnly(ctx, app, tenant.ID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT action || ' ' || COALESCE(actor_id::text, 'erased') FROM plugin_activation_events ORDER BY occurred_at, id`)
+		if err != nil {
+			return err
+		}
+		actions, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(actions)
+	want := []string{"disabled " + other, "enabled erased", "enabled erased", "withdrawn " + f.actor.ID}
+	slices.Sort(want)
+	if !slices.Equal(actions, want) {
+		t.Fatalf("audit after the member purge = %v, want %v", actions, want)
 	}
 }

@@ -33,14 +33,15 @@ CREATE TABLE plugin_activations (
 CREATE INDEX plugin_activations_plugin_idx ON plugin_activations (plugin_name) WHERE enabled;
 
 -- The activation audit, identifiers only, apart from tenancy_events. The
--- actor is the tenant member who enabled or disabled the plugin, or the
--- platform principal whose offer withdrew it.
+-- actor is the tenant member who enabled or disabled the plugin, erased to
+-- NULL by the member purge, or the platform principal whose offer withdrew
+-- it.
 CREATE TABLE plugin_activation_events (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id   uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
     plugin_name text NOT NULL CHECK (plugin_name ~ '^[a-z][a-z0-9-]{0,62}$'),
     action      text NOT NULL CHECK (action IN ('enabled', 'disabled', 'withdrawn')),
-    actor_id    uuid NOT NULL,
+    actor_id    uuid,
     occurred_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX plugin_activation_events_tenant_idx ON plugin_activation_events (tenant_id, occurred_at DESC, id);
@@ -97,3 +98,33 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
     ORDER BY a.tenant_id
 $$;
 REVOKE ALL ON FUNCTION plugin_activated_tenants() FROM PUBLIC;
+
+-- The member purge erases the member from the activation audit, as it does
+-- from tenancy_events. CREATE OR REPLACE keeps the owner and privileges.
+CREATE OR REPLACE FUNCTION purge_product_resources(kind text, scope uuid, target uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    IF kind = 'tenant' THEN
+        DELETE FROM public.collection_documents WHERE tenant_id = scope;
+        DELETE FROM public.collections WHERE tenant_id = scope;
+        DELETE FROM public.indexing_tasks WHERE tenant_id = scope;
+        DELETE FROM public.organization_index_profiles WHERE tenant_id = scope;
+        DELETE FROM public.source_runs WHERE tenant_id = scope;
+        DELETE FROM public.source_schedules WHERE tenant_id = scope;
+        DELETE FROM public.catalog_entries WHERE tenant_id = scope;
+        DELETE FROM public.sources WHERE tenant_id = scope;
+    ELSIF kind = 'organization' THEN
+        DELETE FROM public.collection_documents WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.collections WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.indexing_tasks WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.organization_index_profiles WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.source_runs WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.source_schedules WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.catalog_entries WHERE tenant_id = scope AND organization_id = target;
+        DELETE FROM public.sources WHERE tenant_id = scope AND organization_id = target;
+    ELSIF kind = 'member' THEN
+        UPDATE public.plugin_activation_events SET actor_id = NULL
+            WHERE tenant_id = scope AND actor_id = target AND action <> 'withdrawn';
+    END IF;
+    PERFORM public.purge_index_resources(kind, scope, target);
+END $$;

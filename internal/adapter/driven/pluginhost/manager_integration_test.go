@@ -581,4 +581,16 @@ func TestManagerUninstallsOnePlugin(t *testing.T) {
 			t.Errorf("Uninstall(%q) succeeded", name)
 		}
 	}
+
+	// An uninstall records no grant, and a grant store that is down does not
+	// hold it back; a plugin without the hook uninstalls.
+	grants := &fakeGrants{err: errors.New("down")}
+	withGrants := New(Options{Dir: dir, StartTimeout: 5 * time.Second, Logger: slog.New(slog.DiscardHandler), Grants: grants})
+	if err := withGrants.Uninstall(t.Context(), "platform-ui"); err != nil {
+		t.Fatalf("uninstall of a plugin declaring permissions: %v", err)
+	}
+	grants.err = nil
+	if err := withGrants.Uninstall(t.Context(), "platform-ui"); err != nil || len(grants.seeded) != 0 {
+		t.Fatalf("uninstall seeded %v: %v", grants.seeded, err)
+	}
 }

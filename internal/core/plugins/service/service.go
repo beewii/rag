@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/beewii/rag/internal/core/plugins/domain"
 	"github.com/beewii/rag/internal/core/plugins/port/driven"
@@ -16,6 +17,9 @@ type Service struct {
 	store  driven.Store
 	hooks  driven.Hooks
 	logger *slog.Logger
+	// withdrawals tracks the disable hooks of withdrawals, which run after
+	// the request that made them.
+	withdrawals sync.WaitGroup
 }
 
 func New(store driven.Store, hooks driven.Hooks, logger *slog.Logger) (*Service, error) {
@@ -39,7 +43,8 @@ func (s *Service) Offers(ctx context.Context) (map[string]domain.Offer, error) {
 }
 
 // SetOffer replaces the offer of a plugin read at revision expected, then
-// tells the plugin about every tenant the change turned it off for.
+// tells the plugin, one tenant after another and without holding the
+// request, about every tenant the change turned it off for.
 func (s *Service) SetOffer(ctx context.Context, actor domain.PlatformActor, offer domain.Offer, expected int64) error {
 	offer, err := domain.NormalizeOffer(offer)
 	if err != nil {
@@ -52,8 +57,13 @@ func (s *Service) SetOffer(ctx context.Context, actor domain.PlatformActor, offe
 	if err != nil {
 		return fmt.Errorf("replace plugin offer: %w", err)
 	}
-	for _, tenant := range withdrawn {
-		s.disabled(ctx, offer.Plugin, tenant)
+	if len(withdrawn) > 0 {
+		ctx = context.WithoutCancel(ctx)
+		s.withdrawals.Go(func() {
+			for _, tenant := range withdrawn {
+				s.disabled(ctx, offer.Plugin, tenant)
+			}
+		})
 	}
 	return nil
 }

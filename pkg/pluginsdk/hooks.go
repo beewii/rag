@@ -18,7 +18,10 @@ import (
 
 // Enabler prepares the data of a tenant that enables a tenant plugin. It runs
 // before the activation commits, so the Host service still refuses that
-// tenant's settings; an error cancels the activation.
+// tenant's settings; an error cancels the activation. Concurrent enables may
+// each call it, and the activation may still be refused after it succeeds
+// (the offer was withdrawn meanwhile), so it must leave nothing that a later
+// call or the absence of the activation breaks.
 type Enabler interface {
 	OnEnable(ctx context.Context, tenantID string) error
 }
@@ -26,7 +29,8 @@ type Enabler interface {
 // Disabler is told that a tenant plugin was turned off for a tenant, by its
 // owner or by a platform withdrawal, once the change committed: the Host
 // service already refuses that tenant's settings, which stay stored. The
-// change holds even if it fails.
+// change holds even if it fails. Under concurrent changes for one tenant it
+// may arrive after the OnEnable of a later activation.
 type Disabler interface {
 	OnDisable(ctx context.Context, tenantID string) error
 }
