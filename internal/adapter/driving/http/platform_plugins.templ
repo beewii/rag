@@ -1,10 +1,15 @@
 package httpadapter
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/axadrn/shadcn-templ/v2/components/alert"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
 	"github.com/axadrn/shadcn-templ/v2/components/icon"
+	platformdomain "github.com/beewii/rag/internal/core/platform/domain"
+	plugindomain "github.com/beewii/rag/internal/core/plugins/domain"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
@@ -24,6 +29,13 @@ templ platformPluginsMain(state platformPluginsState) {
 			<a href="/platform" class="text-sm font-medium underline underline-offset-4">{ t(ctx, "platform.title") }</a>
 		</div>
 		<p class="mt-5 text-sm text-muted-foreground">{ t(ctx, "platform.plugins.intro") }</p>
+		if state.Error != "" {
+			@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Class: "mt-6"}) {
+				@alert.Description() {
+					{ t(ctx, state.Error) }
+				}
+			}
+		}
 		if len(state.Plugins) == 0 {
 			<div class="mt-6">
 				@emptyState(icon.Puzzle, t(ctx, "plugins.empty"))
@@ -78,6 +90,9 @@ templ platformPluginsMain(state platformPluginsState) {
 								</ul>
 							</div>
 						}
+						if plugin.Manifest.Scope == pluginsdk.ScopeTenant && state.Offers != nil {
+							@pluginOfferForm(plugin.Name, state.Offers[plugin.Name], state.Tenants)
+						}
 						if len(plugin.Manifest.EventTypes) > 0 {
 							<div class="text-sm">
 								<h2 class="font-medium">{ t(ctx, "platform.plugins.events") }</h2>
@@ -89,4 +104,32 @@ templ platformPluginsMain(state platformPluginsState) {
 			</ul>
 		}
 	</main>
+}
+
+// pluginOfferForm offers a tenant plugin to every tenant or to the checked
+// ones, from the revision it shows.
+templ pluginOfferForm(plugin string, offer plugindomain.Offer, tenants []platformdomain.Tenant) {
+	<form method="post" action="/platform/plugins" hx-boost="false" class="grid gap-2 text-sm">
+		<h2 class="font-medium">{ t(ctx, "platform.plugins.offer.title") }</h2>
+		<input type="hidden" name="plugin" value={ plugin }/>
+		<input type="hidden" name="revision" value={ strconv.FormatInt(offer.Revision, 10) }/>
+		<fieldset class="grid gap-1">
+			<legend class="sr-only">{ t(ctx, "platform.plugins.offer.audience") }</legend>
+			<label class="flex items-center gap-2"><input type="radio" name="audience" value="all" checked?={ offer.AllTenants }/>{ t(ctx, "platform.plugins.offer.all") }</label>
+			<label class="flex items-center gap-2"><input type="radio" name="audience" value="listed" checked?={ !offer.AllTenants }/>{ t(ctx, "platform.plugins.offer.listed") }</label>
+		</fieldset>
+		if len(tenants) > 0 {
+			<fieldset class="grid gap-1 pl-6">
+				<legend class="sr-only">{ t(ctx, "platform.plugins.offer.tenants") }</legend>
+				for _, tenant := range tenants {
+					<label class="flex items-center gap-2"><input type="checkbox" name="tenant" value={ tenant.ID } checked?={ slices.Contains(offer.TenantIDs, tenant.ID) }/>{ tenant.Name } <span class="font-mono text-xs text-muted-foreground">{ tenant.Slug }</span></label>
+				}
+			</fieldset>
+		}
+		<div>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				{ t(ctx, "platform.plugins.offer.save") }
+			}
+		</div>
+	</form>
 }

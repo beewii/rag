@@ -22,6 +22,23 @@ import (
 
 const testTenant = "a1b2c3d4-0000-4000-8000-00000000000f"
 
+// allActive serves every tenant.
+type allActive struct{}
+
+func (allActive) Active(context.Context, string, string) (bool, error) { return true, nil }
+
+// fakeActivations serves the tenants it lists, or fails.
+type fakeActivations struct {
+	tenants map[string]bool
+	err     error
+	calls   []string
+}
+
+func (f *fakeActivations) Active(_ context.Context, tenantID, plugin string) (bool, error) {
+	f.calls = append(f.calls, plugin+"@"+tenantID)
+	return f.tenants[tenantID], f.err
+}
+
 type fakeSettings struct {
 	mu      sync.Mutex
 	plugins []string
@@ -97,7 +114,7 @@ func dialHost(t *testing.T, host *hostServer) pluginv1.HostClient {
 
 func TestHostServerBindsEveryCallToItsPlugin(t *testing.T) {
 	settings := &fakeSettings{values: map[string]string{"token": "s3cret"}}
-	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 	ctx := t.Context()
 	if response, err := client.GetConfig(ctx, &pluginv1.GetConfigRequest{TenantId: testTenant}); err != nil || response.GetConfigJson() != `{"tenant":"`+testTenant+`"}` {
 		t.Fatalf("GetConfig = %v, %v", response, err)
@@ -126,7 +143,7 @@ func TestHostServerBindsEveryCallToItsPlugin(t *testing.T) {
 
 func TestHostServerValidatesBeforeTheStore(t *testing.T) {
 	settings := &fakeSettings{}
-	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 	ctx := t.Context()
 	oversized := strings.Repeat("a", pluginsdk.MaxPayloadSize+1)
 	for name, call := range map[string]func() error{
@@ -174,7 +191,7 @@ func TestHostServerValidatesBeforeTheStore(t *testing.T) {
 
 func TestHostServerRefusesSecretsWithoutAKey(t *testing.T) {
 	settings := &fakeSettings{}
-	client := dialHost(t, &hostServer{plugin: "example", settings: settings, logger: slog.New(slog.DiscardHandler)})
+	client := dialHost(t, &hostServer{plugin: "example", settings: settings, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 	_, err := client.SetSecret(t.Context(), &pluginv1.SetSecretRequest{TenantId: testTenant, Key: "token", Value: "v"})
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("error = %v, want FailedPrecondition", err)
@@ -194,7 +211,7 @@ func TestHostServerMapsStoreErrors(t *testing.T) {
 		{err: &tenantdomain.ValidationError{Field: "config", Message: "exceeds 64 KiB once stored"}, code: codes.InvalidArgument},
 		{err: errors.New("connection refused to postgres://user:password@db"), code: codes.Internal},
 	} {
-		client := dialHost(t, &hostServer{plugin: "example", settings: &fakeSettings{err: tt.err}, secrets: true, logger: slog.New(slog.DiscardHandler)})
+		client := dialHost(t, &hostServer{plugin: "example", settings: &fakeSettings{err: tt.err}, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 		_, err := client.SaveConfig(t.Context(), &pluginv1.SaveConfigRequest{TenantId: testTenant, ConfigJson: `{}`})
 		if status.Code(err) != tt.code {
 			t.Fatalf("store error %v: status = %v, want %s", tt.err, err, tt.code)
@@ -208,7 +225,7 @@ func TestHostServerMapsStoreErrors(t *testing.T) {
 func TestHostServerBindsInstanceCallsToItsPlugin(t *testing.T) {
 	settings := &fakeSettings{values: map[string]string{"instance/token": "s3cret"}}
 	for _, plugin := range []string{"billing", "other"} {
-		client := dialHost(t, &hostServer{plugin: plugin, settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+		client := dialHost(t, &hostServer{plugin: plugin, settings: settings, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 		ctx := t.Context()
 		if response, err := client.GetInstanceConfig(ctx, &pluginv1.GetInstanceConfigRequest{}); err != nil || response.GetConfigJson() != `{"instance":true}` {
 			t.Fatalf("GetInstanceConfig = %v, %v", response, err)
@@ -234,7 +251,7 @@ func TestHostServerBindsInstanceCallsToItsPlugin(t *testing.T) {
 
 func TestHostServerValidatesInstanceCallsBeforeTheStore(t *testing.T) {
 	settings := &fakeSettings{}
-	client := dialHost(t, &hostServer{plugin: "billing", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	client := dialHost(t, &hostServer{plugin: "billing", settings: settings, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 	ctx := t.Context()
 	oversized := strings.Repeat("a", pluginsdk.MaxPayloadSize+1)
 	for name, call := range map[string]func() error{
@@ -266,7 +283,7 @@ func TestHostServerValidatesInstanceCallsBeforeTheStore(t *testing.T) {
 	if len(settings.plugins) != 0 {
 		t.Fatalf("an invalid request reached the store: %v", settings.plugins)
 	}
-	disabled := dialHost(t, &hostServer{plugin: "billing", settings: settings, logger: slog.New(slog.DiscardHandler)})
+	disabled := dialHost(t, &hostServer{plugin: "billing", settings: settings, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 	if _, err := disabled.SetInstanceSecret(ctx, &pluginv1.SetInstanceSecretRequest{Key: "token", Value: "v"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("instance secret without a key: %v", err)
 	}
@@ -279,7 +296,7 @@ func TestHostServerValidatesInstanceCallsBeforeTheStore(t *testing.T) {
 // Unimplemented and never reach the settings store.
 func TestHostServerAnswersUnservedCallsUnimplemented(t *testing.T) {
 	settings := &fakeSettings{}
-	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	client := dialHost(t, &hostServer{plugin: "example", settings: settings, secrets: true, activations: allActive{}, logger: slog.New(slog.DiscardHandler)})
 	ctx := t.Context()
 	calls := map[string]func() error{
 		"CreateTenant": func() error { _, err := client.CreateTenant(ctx, &pluginv1.CreateTenantRequest{}); return err },
@@ -295,5 +312,76 @@ func TestHostServerAnswersUnservedCallsUnimplemented(t *testing.T) {
 	}
 	if len(settings.plugins) != 0 {
 		t.Fatalf("the store was reached: %v", settings.plugins)
+	}
+}
+
+// A tenant plugin reaches the settings of the tenants it serves only, read
+// on every call; a platform plugin those of every tenant. Instance calls are
+// never gated.
+func TestHostServerServesATenantPluginItsActiveTenantsOnly(t *testing.T) {
+	const active, inactive = "00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000b2"
+	calls := func(client pluginv1.HostClient, tenant string) map[string]func() error {
+		ctx := t.Context()
+		return map[string]func() error{
+			"GetConfig": func() error {
+				_, err := client.GetConfig(ctx, &pluginv1.GetConfigRequest{TenantId: tenant})
+				return err
+			},
+			"SaveConfig": func() error {
+				_, err := client.SaveConfig(ctx, &pluginv1.SaveConfigRequest{TenantId: tenant, ConfigJson: `{}`})
+				return err
+			},
+			"GetSecret": func() error {
+				_, err := client.GetSecret(ctx, &pluginv1.GetSecretRequest{TenantId: tenant, Key: "token"})
+				return err
+			},
+			"SetSecret": func() error {
+				_, err := client.SetSecret(ctx, &pluginv1.SetSecretRequest{TenantId: tenant, Key: "token", Value: "v"})
+				return err
+			},
+			"DeleteSecret": func() error {
+				_, err := client.DeleteSecret(ctx, &pluginv1.DeleteSecretRequest{TenantId: tenant, Key: "token"})
+				return err
+			},
+		}
+	}
+	settings := &fakeSettings{}
+	activations := &fakeActivations{tenants: map[string]bool{active: true}}
+	tenantPlugin := dialHost(t, &hostServer{plugin: "billing", scope: pluginsdk.ScopeTenant, settings: settings, secrets: true, activations: activations, logger: slog.New(slog.DiscardHandler)})
+	for name, call := range calls(tenantPlugin, inactive) {
+		if err := call(); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("%s for an inactive tenant: %v", name, err)
+		}
+	}
+	if len(settings.plugins) != 0 {
+		t.Fatalf("a call for an inactive tenant reached the store: %v", settings.plugins)
+	}
+	for name, call := range calls(tenantPlugin, active) {
+		if err := call(); err != nil {
+			t.Errorf("%s for an active tenant: %v", name, err)
+		}
+	}
+	if len(activations.calls) != 10 || activations.calls[0] != "billing@"+inactive {
+		t.Fatalf("activation reads = %v, want one per call for the plugin", activations.calls)
+	}
+	if _, err := tenantPlugin.GetInstanceConfig(t.Context(), &pluginv1.GetInstanceConfigRequest{}); err != nil {
+		t.Fatalf("an instance call is gated: %v", err)
+	}
+
+	// A failed read refuses the call; so does a host without activations.
+	failing := dialHost(t, &hostServer{plugin: "billing", settings: settings, secrets: true, activations: &fakeActivations{err: errors.New("down")}, logger: slog.New(slog.DiscardHandler)})
+	if _, err := failing.GetConfig(t.Context(), &pluginv1.GetConfigRequest{TenantId: active}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("failed activation read: %v", err)
+	}
+	unwired := dialHost(t, &hostServer{plugin: "billing", settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	if _, err := unwired.GetConfig(t.Context(), &pluginv1.GetConfigRequest{TenantId: active}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("host without activations: %v", err)
+	}
+
+	platformPlugin := dialHost(t, &hostServer{plugin: "portal", scope: pluginsdk.ScopePlatform, settings: settings, secrets: true, logger: slog.New(slog.DiscardHandler)})
+	for name, call := range calls(platformPlugin, inactive) {
+		if err := call(); err != nil {
+			t.Errorf("%s of a platform plugin: %v", name, err)
+		}
 	}
 }

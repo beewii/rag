@@ -20,6 +20,7 @@ import (
 	"github.com/a-h/templ"
 
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
+	plugindomain "github.com/beewii/rag/internal/core/plugins/domain"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
@@ -73,6 +74,9 @@ type pluginMount struct {
 	scope    pluginsdk.Scope
 	identity func(http.Header)
 	host     pluginsdk.RouteHost
+	// tenantID is the tenant a tenant plugin serves the request for: the
+	// plugin must be active there.
+	tenantID string
 	// public marks an anonymous route of host: it is served only while the
 	// plugin declares the path anonymous, and keeps its own Cache-Control.
 	public    bool
@@ -184,7 +188,7 @@ func (b *cancelOnClose) Close() error {
 // the tenant role.
 func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 	name, actor := r.PathValue("plugin"), actorFromRequest(r)
-	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/plugins/" + name + "/", segments: 2, scope: pluginsdk.ScopeTenant, host: pluginsdk.RouteHostTenant, access: pluginsdk.RouteAccessAdmin, roles: tenantPluginRoles(r), identity: func(header http.Header) {
+	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/plugins/" + name + "/", segments: 2, scope: pluginsdk.ScopeTenant, host: pluginsdk.RouteHostTenant, tenantID: actor.TenantID, access: pluginsdk.RouteAccessAdmin, roles: tenantPluginRoles(r), identity: func(header http.Header) {
 		header.Set(pluginsdk.HeaderTenantID, actor.TenantID)
 		header.Set(pluginsdk.HeaderUserID, actor.UserID)
 	}, frame: h.tenantConsoleFrame})
@@ -196,7 +200,7 @@ func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 // organization role.
 func (h *handler) organizationPluginProxy(w http.ResponseWriter, r *http.Request) {
 	name, actor, access := r.PathValue("plugin"), actorFromRequest(r), organizationAccessFromRequest(r)
-	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/o/" + access.Organization.Slug + "/plugins/" + name + "/", segments: 4, scope: pluginsdk.ScopeTenant, host: pluginsdk.RouteHostTenant, access: pluginsdk.RouteAccessMember, roles: organizationPluginRoles(r, access), identity: func(header http.Header) {
+	h.proxyPlugin(w, r, pluginMount{name: name, basePath: "/o/" + access.Organization.Slug + "/plugins/" + name + "/", segments: 4, scope: pluginsdk.ScopeTenant, host: pluginsdk.RouteHostTenant, tenantID: actor.TenantID, access: pluginsdk.RouteAccessMember, roles: organizationPluginRoles(r, access), identity: func(header http.Header) {
 		header.Set(pluginsdk.HeaderTenantID, actor.TenantID)
 		header.Set(pluginsdk.HeaderUserID, actor.UserID)
 		header.Set(pluginsdk.HeaderOrganizationID, access.Organization.ID)
@@ -245,6 +249,20 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 		}
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
+	}
+	// A tenant plugin off for the tenant is unknown there, before it is
+	// resolved, which may restart it.
+	if mount.scope == pluginsdk.ScopeTenant {
+		active, err := h.activePlugins(r.Context(), mount.tenantID)
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "read plugin activations", "plugin", name, "error", err)
+			h.pluginNotice(w, r, http.StatusServiceUnavailable, pluginUnavailablePage(), pluginUnavailableMain())
+			return
+		}
+		if !active[name] {
+			h.pluginNotice(w, r, http.StatusNotFound, notFoundPage(), notFoundMain())
+			return
+		}
 	}
 	target, err := h.plugins.UITarget(r.Context(), name, mount.scope)
 	switch {
@@ -444,6 +462,12 @@ func (h *handler) pluginNotice(w http.ResponseWriter, r *http.Request, status in
 // adminPlugins lists the tenant plugins: a platform plugin stays invisible
 // to every tenant role.
 func (h *handler) adminPlugins(w http.ResponseWriter, r *http.Request) {
+	h.renderAdminPlugins(w, r, http.StatusOK, "")
+}
+
+// renderAdminPlugins lists the tenant plugins with their state for the
+// tenant, and errorKey, when set, above them.
+func (h *handler) renderAdminPlugins(w http.ResponseWriter, r *http.Request, status int, errorKey string) {
 	var plugins []PluginInfo
 	if h.plugins != nil {
 		for _, plugin := range h.plugins.List() {
@@ -452,22 +476,51 @@ func (h *handler) adminPlugins(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	state := adminPluginsState{Plugins: plugins, Shell: h.tenantShell(r, sectionPlugins, appshell.Crumb{Label: t(r.Context(), "console.plugins")})}
+	state := adminPluginsState{Plugins: plugins, Error: errorKey, Shell: h.tenantShell(r, sectionPlugins, appshell.Crumb{Label: t(r.Context(), "console.plugins")}), Activations: map[string]plugindomain.Activation{}}
+	if h.activation != nil {
+		activations, err := h.activation.Activations(r.Context(), tenantFromRequest(r).ID)
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "read plugin activations", "error", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		for _, activation := range activations {
+			state.Activations[activation.Plugin] = activation
+		}
+	}
 	if h.plugins != nil {
 		state.Open = h.pluginConsoleOpen(r, plugins, pluginsdk.ScopeTenant, tenantPluginRoles(r))
 	}
-	h.renderPageOrFragment(w, r, http.StatusOK, adminPluginsPage(state), adminPluginsMain(state))
+	h.renderPageOrFragment(w, r, status, adminPluginsPage(state), adminPluginsMain(state))
 }
 
 // platformPlugins lists every plugin with its manifest for the platform
 // administrator.
 func (h *handler) platformPlugins(w http.ResponseWriter, r *http.Request) {
-	var state platformPluginsState
+	h.renderPlatformPlugins(w, r, http.StatusOK, "")
+}
+
+// renderPlatformPlugins lists every plugin, with the offer of each tenant
+// plugin, and errorKey, when set, above them.
+func (h *handler) renderPlatformPlugins(w http.ResponseWriter, r *http.Request, status int, errorKey string) {
+	state := platformPluginsState{Error: errorKey}
 	if h.plugins != nil {
 		state.Plugins = h.plugins.List()
 		state.Open = h.pluginConsoleOpen(r, state.Plugins, pluginsdk.ScopePlatform, h.platformPluginRoles(r))
 	}
-	h.renderPageOrFragment(w, r, http.StatusOK, platformPluginsPage(state), platformPluginsMain(state))
+	if h.activation != nil && slices.ContainsFunc(state.Plugins, func(plugin PluginInfo) bool { return plugin.Manifest.Scope == pluginsdk.ScopeTenant }) {
+		offers, err := h.activation.Offers(r.Context())
+		if err == nil {
+			state.Tenants, err = h.platform.ListTenants(r.Context(), platformActor(r))
+		}
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "read plugin offers", "error", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		state.Offers = offers
+	}
+	h.renderPageOrFragment(w, r, status, platformPluginsPage(state), platformPluginsMain(state))
 }
 
 // routeHostKey is the message key naming a route host.

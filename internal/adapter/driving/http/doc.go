@@ -50,7 +50,16 @@
 // description is the descriptor's display name (or the plugin name) and
 // description, escaped: the one UI text not from a catalog, since a plugin
 // ships its own catalogs. A plugin opens from the list only when it declares
-// an administration route at / that the viewer is granted.
+// an administration route at / that the viewer is granted and is active for
+// the tenant. POST /admin/plugins enables or disables an offered tenant
+// plugin (409 when no longer offered or the tenant is pending deletion, 502
+// when its enable hook fails); POST /platform/plugins, standalone only behind
+// requirePlatform, replaces the offer of a tenant plugin from the revision the
+// page showed (409 on a stale one). Options.PluginActivation serves both;
+// without it no tenant plugin is active. A tenant plugin that is not active
+// for the tenant of the request is 404 on its signed-in and public tenant
+// mounts before it is resolved (503 when the activations cannot be read), and
+// its navigation entries and console link are hidden.
 //
 // When Options.Plugins is set, four signed-in mounts forward any method to a
 // plugin UI, inside every global middleware: /plugins/{plugin}/

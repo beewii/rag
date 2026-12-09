@@ -67,5 +67,11 @@
 // configuration, like the pools, and starts it just before the servers run.
 // Its Shutdown is deferred after every pool and the index, so plugins stop
 // once requests have drained and before the pools and the index close. The
-// worker starts no plugin.
+// manager and the plugin activation service need each other: the service is
+// built over hooks the manager is set on once built, before it starts.
+// The purge loop of the worker, when RAG_PLUGINS_DIR is set, opens its own
+// application pool, starts its own plugin processes and calls the tenant
+// purge hook before each tenant purge; they stop before that pool and the
+// purge pool close. plugins uninstall starts one plugin alone, through an
+// application pool, to call its uninstall hook, and changes no data.
 package cli

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/axadrn/shadcn-templ/v2/components"
+	"github.com/axadrn/shadcn-templ/v2/components/alert"
 	"github.com/axadrn/shadcn-templ/v2/components/button"
 	"github.com/axadrn/shadcn-templ/v2/components/icon"
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
@@ -416,6 +417,13 @@ templ adminPluginsMain(state adminPluginsState) {
 	<title>{ t(ctx, "console.plugins") }</title>
 	@appshell.Shell(state.Shell) {
 		@pageHeader(t(ctx, "console.plugins"), t(ctx, "plugins.intro"))
+		if state.Error != "" {
+			@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Class: "mb-6"}) {
+				@alert.Description() {
+					{ t(ctx, state.Error) }
+				}
+			}
+		}
 		if len(state.Plugins) == 0 {
 			@emptyState(icon.Puzzle, t(ctx, "plugins.empty"))
 		} else {
@@ -429,7 +437,25 @@ templ adminPluginsMain(state adminPluginsState) {
 								<span class="text-sm text-muted-foreground">{ description }</span>
 							}
 							<span class="flex gap-3 font-mono text-xs text-muted-foreground"><span>{ plugin.Name }</span><span>{ t(ctx, "plugins.version", plugin.Version) }</span></span>
+							<span class="text-sm text-muted-foreground">{ t(ctx, pluginStateKey(state.Activations[plugin.Name])) }</span>
 						</span>
+						if activation := state.Activations[plugin.Name]; activation.Active() {
+							<form method="post" action="/admin/plugins" hx-boost="false">
+								<input type="hidden" name="plugin" value={ plugin.Name }/>
+								<input type="hidden" name="action" value="disable"/>
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeSm}) {
+									{ t(ctx, "plugins.disable") }
+								}
+							</form>
+						} else if activation.Offered {
+							<form method="post" action="/admin/plugins" hx-boost="false">
+								<input type="hidden" name="plugin" value={ plugin.Name }/>
+								<input type="hidden" name="action" value="enable"/>
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									{ t(ctx, "plugins.enable") }
+								}
+							</form>
+						}
 						if state.Open[plugin.Name] {
 							// A plugin page may be its own document, so the host and the
 							// plugin are crossed by a full navigation: htmx would also leave a

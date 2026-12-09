@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	plugindomain "github.com/beewii/rag/internal/core/plugins/domain"
 	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
@@ -151,7 +154,7 @@ func (u *pluginUpstream) count() int {
 }
 
 func newPluginTestHandler(auth *fakeAuth, tenancy *fakeTenancy, plugins PluginHost) http.Handler {
-	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Plugins: plugins, BaseURL: "http://app.localhost:8080", SourceCodeURL: "https://git.example.test/app", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Development: true})
+	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Plugins: plugins, PluginActivation: newFakeActivation(plugins), BaseURL: "http://app.localhost:8080", SourceCodeURL: "https://git.example.test/app", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Development: true})
 }
 
 func pluginRequest(method, target string, body io.Reader, fragment bool) *http.Request {
@@ -634,4 +637,72 @@ func TestPluginTransportEndsAStalledBody(t *testing.T) {
 	if err == nil || time.Since(started) > 5*time.Second {
 		t.Fatalf("stalled body: err=%v after %s", err, time.Since(started))
 	}
+}
+
+// fakeActivation offers example and every tenant plugin of its host to every
+// tenant and enables it, except the plugins off lists. It records the changes asked.
+type fakeActivation struct {
+	mu        sync.Mutex
+	host      PluginHost
+	off       map[string]bool
+	offers    map[string]plugindomain.Offer
+	err       error
+	changeErr error
+	changes   []string
+	reads     int
+}
+
+func newFakeActivation(host PluginHost) *fakeActivation {
+	return &fakeActivation{host: host, off: map[string]bool{}, offers: map[string]plugindomain.Offer{}}
+}
+
+func (f *fakeActivation) Offers(context.Context) (map[string]plugindomain.Offer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.offers), f.err
+}
+
+func (f *fakeActivation) SetOffer(_ context.Context, actor plugindomain.PlatformActor, offer plugindomain.Offer, expected int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, fmt.Sprintf("offer %s all=%t tenants=%v revision=%d by %s", offer.Plugin, offer.AllTenants, offer.TenantIDs, expected, actor.PrincipalID))
+	return f.changeErr
+}
+
+func (f *fakeActivation) Activations(_ context.Context, tenantID string) ([]plugindomain.Activation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.host == nil || tenantID == "" {
+		return nil, nil
+	}
+	// The fake host always serves example as a tenant plugin.
+	names := []string{"example"}
+	for _, plugin := range f.host.List() {
+		if plugin.Manifest.Scope == pluginsdk.ScopeTenant && plugin.Name != "example" {
+			names = append(names, plugin.Name)
+		}
+	}
+	var activations []plugindomain.Activation
+	for _, name := range names {
+		activations = append(activations, plugindomain.Activation{Plugin: name, Offered: true, Enabled: !f.off[name], Recorded: true})
+	}
+	return activations, nil
+}
+
+func (f *fakeActivation) Enable(_ context.Context, actor plugindomain.TenantActor, plugin string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, "enable "+plugin+" for "+actor.TenantID+" by "+actor.UserID)
+	return f.changeErr
+}
+
+func (f *fakeActivation) Disable(_ context.Context, actor plugindomain.TenantActor, plugin string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changes = append(f.changes, "disable "+plugin+" for "+actor.TenantID+" by "+actor.UserID)
+	return f.changeErr
 }

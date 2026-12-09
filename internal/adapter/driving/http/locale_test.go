@@ -187,7 +187,7 @@ func TestLocaleSwitchReturnsToTheCurrentPage(t *testing.T) {
 }
 
 // A key ending with a dot is a prefix completed at runtime and is skipped.
-var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|platform\.plugins|sign_in|sources|sync|indexing|collections|search)\.[a-z0-9_.]*[a-z0-9_])"`)
+var messageKeyPattern = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([a-z0-9_.]*[a-z0-9_])"|"((?:notice|auth\.error|platform\.tenants|platform\.plugins|plugins|sign_in|sources|sync|indexing|collections|search)\.[a-z0-9_.]*[a-z0-9_])"`)
 
 // TestMessageKeysExistInTheSourceCatalog keeps literal keys in sync with
 // locales/en.json. Keys built at runtime use the status., role. and

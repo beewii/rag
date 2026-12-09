@@ -4,18 +4,108 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
 	"github.com/beewii/rag/internal/adapter/driven/pluginhost"
 	httpadapter "github.com/beewii/rag/internal/adapter/driving/http"
+	"github.com/beewii/rag/internal/config"
+	pluginsvc "github.com/beewii/rag/internal/core/plugins/service"
 	"github.com/beewii/rag/pkg/pluginsdk"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/spf13/cobra"
 )
 
 // pluginUI hands the plugin manager and the role grants to the HTTP
 // adapter, which knows only its own target and errors.
 type pluginUI struct {
-	manager *pluginhost.Manager
-	grants  *persistence.PluginGrantStore
+	manager    *pluginhost.Manager
+	grants     *persistence.PluginGrantStore
+	activation *pluginsvc.Service
+}
+
+// activations returns nil without a manager, so no tenant plugin serves.
+func (p pluginUI) activations() httpadapter.PluginActivation {
+	if p.manager == nil {
+		return nil
+	}
+	return p.activation
+}
+
+// pluginHooks hands the plugin manager to the activation service, which the
+// manager itself needs first: the manager is set once built, before it
+// starts.
+type pluginHooks struct{ *pluginhost.Manager }
+
+// newPluginRuntime builds the activation service and the plugin manager over
+// an application pool, and starts the manager.
+func newPluginRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*pluginsvc.Service, *pluginhost.Manager, error) {
+	activation, manager, err := newPluginManager(cfg, logger, pool)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := manager.Start(ctx); err != nil {
+		return nil, nil, err
+	}
+	return activation, manager, nil
+}
+
+// newPluginManager builds the activation service and the plugin manager over
+// an application pool, without starting a plugin.
+func newPluginManager(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool) (*pluginsvc.Service, *pluginhost.Manager, error) {
+	secretKey := cfg.PluginsSecretKeyBytes()
+	settings, err := persistence.NewPluginSettingsStore(pool, secretKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	hooks := &pluginHooks{}
+	activation, err := pluginsvc.New(persistence.NewPluginActivationStore(pool), hooks, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	manager := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, Env: cfg.PluginEnv, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0, Activations: activation, Grants: persistence.NewPluginGrantStore(pool)})
+	hooks.Manager = manager
+	return activation, manager, nil
+}
+
+func newPluginsCommand(options Options) *cobra.Command {
+	root := &cobra.Command{Use: "plugins", Short: "Maintain the installed plugins", Args: cobra.NoArgs}
+	root.AddCommand(&cobra.Command{
+		Use:   "uninstall PLUGIN",
+		Short: "Tell a plugin it is being uninstalled",
+		Long: "Starts PLUGIN alone from RAG_PLUGINS_DIR, with PLUGIN_LIFECYCLE=uninstall, calls its OnUninstall hook and stops it. " +
+			"Run it with the servers and workers stopped, then remove the plugin from the directory. " +
+			"The data RAG keeps for the plugin (settings, grants, offers and activations) stays.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := options.LoadConfig()
+			if err != nil {
+				return err
+			}
+			if cfg.PluginsDir == "" {
+				return errors.New("RAG_PLUGINS_DIR is not set")
+			}
+			if err := options.UninstallPlugin(cmd.Context(), cfg, newLogger(cfg, options.Err), args[0]); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(options.Out, "Plugin %s ran its uninstall hook; remove it from the plugins directory.\n", args[0])
+			return err
+		},
+	})
+	return root
+}
+
+func uninstallPlugin(ctx context.Context, cfg config.Config, logger *slog.Logger, name string) error {
+	pool, err := persistence.Open(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	_, manager, err := newPluginManager(cfg, logger, pool)
+	if err != nil {
+		return err
+	}
+	return manager.Uninstall(ctx, name)
 }
 
 // host returns nil without a manager, so the HTTP adapter registers no plugin

@@ -24,6 +24,15 @@ served profile until then. Naming the served profile again cancels the
 builds. Once no organization serves or builds the old profile,
 `rag index retire-profile <profile>` drops its index.
 
+## Plugin activation
+
+From migration `000040`, a tenant plugin serves no tenant until the platform
+administrator offers it on `/platform/plugins` and the tenant owner enables
+it on `/admin/plugins`: after the upgrade, every tenant plugin is off. Plan
+the offers and tell the tenant owners before upgrading. Platform plugins are
+not affected. Before removing a plugin from `RAG_PLUGINS_DIR`, run
+`rag plugins uninstall <name>` with the servers and the worker stopped.
+
 ## Rollback
 
 Prefer a forward fix to a rollback once production writes happened.
@@ -39,7 +48,9 @@ feature say which. In particular:
 - rolling back the synchronization schedule discards run history and refuses
   while a source cleanup is pending; rolling back the indexing queue discards
   the tasks, which the next synchronization queues again; rolling back the
-  extraction outcome drops it from the catalog.
+  extraction outcome drops it from the catalog;
+- plugin activation (`000040`) refuses to roll back while any offer,
+  activation or activation audit row exists.
 
 ## Source URL requirement
 

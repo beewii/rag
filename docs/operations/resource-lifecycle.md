@@ -130,6 +130,11 @@ Physical purge removes:
   document links and their grants; a member purge deletes the grants that
   name the member, and the facts of those grants with the member's other
   facts.
+- Plugins: a tenant purge deletes the tenant's plugin settings, activations,
+  activation audit and its place in the plugin offers. Before each attempt,
+  a worker with `RAG_PLUGINS_DIR` calls the `OnTenantPurge` hook of every
+  platform plugin and of every tenant plugin the tenant enabled once; a hook
+  that fails or a plugin that is down is logged and never blocks the purge.
 - Index storage: a tenant purge drops the tenant index schema with every
   passage it holds; an organization purge deletes the chunks, collection links
   and document metadata of that organization from the tenant schema; a member
