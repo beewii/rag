@@ -291,8 +291,9 @@ A tenant plugin serves no tenant by default. The platform administrator
 offers it, on `/platform/plugins` of a standalone deployment, to every tenant
 or to the tenants they check; each change of an offer is checked against the
 revision the page showed, and a change from a stale page is a 409. The tenant
-owner then enables or disables an offered plugin on `/admin/plugins`. A
-plugin is active for a tenant while it is both offered there and enabled.
+owner then enables or disables an offered plugin on `/admin/plugins`; a
+replica that failed to load the plugin still disables it, since another may
+serve it, but does not enable it. A plugin is active for a tenant while it is both offered there and enabled.
 Offers are instance data; activations and their audit (`enabled`,
 `disabled`, `withdrawn`, with the actor) are tenant rows under row security,
 kept apart from the tenancy audit and the change journal. After an upgrade

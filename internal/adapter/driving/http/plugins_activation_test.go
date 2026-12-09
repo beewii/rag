@@ -151,6 +151,12 @@ func TestOwnerEnablesAndDisablesAPlugin(t *testing.T) {
 	if len(activation.changes) != 2 {
 		t.Fatalf("a refused form changed the activation: %v", activation.changes)
 	}
+	// A plugin this replica failed to load may still serve from another one:
+	// its owner can still disable it.
+	if response := post(url.Values{"plugin": {"missing"}, "action": {"disable"}}); response.Code != http.StatusSeeOther || len(activation.changes) != 3 || activation.changes[2] != "disable missing for "+httpTenantID+" by "+httpUserID {
+		t.Fatalf("disable an unloaded plugin: %d %v", response.Code, activation.changes)
+	}
+	activation.changes = activation.changes[:2]
 	for err, test := range map[error]struct {
 		status  int
 		message string

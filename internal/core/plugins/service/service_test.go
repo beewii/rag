@@ -23,12 +23,14 @@ const (
 type fakeStore struct {
 	mu          sync.Mutex
 	activations []domain.Activation
-	offers      []domain.Offer
-	withdrawn   []string
-	err         error
-	changeErr   error
-	changed     bool
-	calls       []string
+	// byTenant, when set, answers the activations of the tenants it lists.
+	byTenant  map[string][]domain.Activation
+	offers    []domain.Offer
+	withdrawn []string
+	err       error
+	changeErr error
+	changed   bool
+	calls     []string
 }
 
 func (f *fakeStore) Offers(context.Context) ([]domain.Offer, error) { return f.offers, f.err }
@@ -43,9 +45,12 @@ func (f *fakeStore) OfferToAllTenants(_ context.Context, plugin string) error {
 	return f.changeErr
 }
 
-func (f *fakeStore) Activations(context.Context, string) ([]domain.Activation, error) {
+func (f *fakeStore) Activations(_ context.Context, tenantID string) ([]domain.Activation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if activations, ok := f.byTenant[tenantID]; ok {
+		return activations, f.err
+	}
 	return f.activations, f.err
 }
 
@@ -255,13 +260,18 @@ func TestSetOfferAnswersBeforeTheWithdrawalHooks(t *testing.T) {
 	}
 }
 
-// blockingHooks holds every disable hook until release is closed.
+// blockingHooks reports each disable hook on started, then holds it until
+// release is closed.
 type blockingHooks struct {
 	fakeHooks
+	started chan string
 	release chan struct{}
 }
 
 func (b *blockingHooks) OnDisable(ctx context.Context, plugin, tenantID string) error {
+	if b.started != nil {
+		b.started <- tenantID
+	}
 	<-b.release
 	return b.fakeHooks.OnDisable(ctx, plugin, tenantID)
 }
@@ -271,7 +281,7 @@ func (b *blockingHooks) OnDisable(ctx context.Context, plugin, tenantID string) 
 func TestWithdrawalSkipsATenantActiveAgain(t *testing.T) {
 	store := &fakeStore{withdrawn: []string{tenant, other}}
 	release := make(chan struct{})
-	hooks := &blockingHooks{release: release}
+	hooks := &blockingHooks{started: make(chan string, 1), release: release}
 	service, err := New(store, hooks, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -279,17 +289,21 @@ func TestWithdrawalSkipsATenantActiveAgain(t *testing.T) {
 	if err := service.SetOffer(context.Background(), domain.PlatformActor{PrincipalID: principal}, domain.Offer{Plugin: "reports"}, 1); err != nil {
 		t.Fatal(err)
 	}
-	// Re-offered and enabled again before the hooks run: the fake store
-	// answers the same activation for every tenant.
+	// While the first tenant's hook runs, the second is offered and enabled
+	// again.
+	if first := <-hooks.started; first != tenant {
+		t.Fatalf("first hook for %s", first)
+	}
 	store.mu.Lock()
-	store.activations = []domain.Activation{{Plugin: "reports", Offered: true, Enabled: true, Recorded: true}}
+	store.byTenant = map[string][]domain.Activation{other: {{Plugin: "reports", Offered: true, Enabled: true, Recorded: true}}}
 	store.mu.Unlock()
 	close(release)
 	service.withdrawals.Wait()
-	if len(hooks.calls) != 0 {
-		t.Fatalf("stale disable hooks reached an active plugin: %v", hooks.calls)
+	if want := []string{"on_disable reports " + tenant}; !slices.Equal(hooks.calls, want) {
+		t.Fatalf("hooks = %v, want %v", hooks.calls, want)
 	}
 	// A failed read skips the hook rather than risk a stale one.
+	hooks.calls, hooks.started = nil, nil
 	store.mu.Lock()
 	store.activations, store.err = nil, errors.New("down")
 	store.mu.Unlock()

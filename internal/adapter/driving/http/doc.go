@@ -53,7 +53,9 @@
 // an administration route at / that the viewer is granted and is active for
 // the tenant. POST /admin/plugins enables or disables an offered tenant
 // plugin (409 when no longer offered or the tenant is pending deletion, 502
-// when its enable hook fails); POST /platform/plugins, standalone only behind
+// when its enable hook fails). It enables only a plugin loaded by this
+// replica, but disables any, which another replica may still serve; POST
+// /platform/plugins, standalone only behind
 // requirePlatform, replaces the offer of a tenant plugin from the revision the
 // page showed (409 on a stale one). Options.PluginActivation serves both;
 // without it no tenant plugin is active. A tenant plugin that is not active

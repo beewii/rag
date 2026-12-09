@@ -54,28 +54,29 @@ func (h *handler) tenantPlugin(name string) (PluginInfo, bool) {
 }
 
 // changePluginActivation enables or disables a tenant plugin for the tenant
-// of the owner asking.
+// of the owner asking. Only a plugin loaded here is enabled; any plugin is
+// disabled, since another replica may serve one this replica failed to load.
 func (h *handler) changePluginActivation(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
 		return
 	}
-	name := r.PostFormValue("plugin")
-	if _, ok := h.tenantPlugin(name); !ok || h.activation == nil {
+	name, action := r.PostFormValue("plugin"), r.PostFormValue("action")
+	if action != "enable" && action != "disable" {
+		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
+		return
+	}
+	if _, ok := h.tenantPlugin(name); h.activation == nil || (!ok && action == "enable") {
 		h.notFound(w, r)
 		return
 	}
 	actor := actorFromRequest(r)
 	tenantActor := plugindomain.TenantActor{TenantID: actor.TenantID, UserID: actor.UserID}
 	var err error
-	switch r.PostFormValue("action") {
-	case "enable":
+	if action == "enable" {
 		err = h.activation.Enable(r.Context(), tenantActor, name)
-	case "disable":
+	} else {
 		err = h.activation.Disable(r.Context(), tenantActor, name)
-	default:
-		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
-		return
 	}
 	var validation *plugindomain.ValidationError
 	switch {
