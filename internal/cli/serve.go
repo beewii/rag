@@ -27,6 +27,7 @@ import (
 	indexingdomain "github.com/beewii/rag/internal/core/indexing/domain"
 	"github.com/beewii/rag/internal/core/indexing/reindex"
 	platformservice "github.com/beewii/rag/internal/core/platform/service"
+	pluginsvc "github.com/beewii/rag/internal/core/plugins/service"
 	"github.com/beewii/rag/internal/core/sources/synchronization"
 	tenantservice "github.com/beewii/rag/internal/core/tenancy/service"
 	webhookcore "github.com/beewii/rag/internal/core/webhook"
@@ -150,9 +151,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 			}
 		}
 		pluginPages.manager, pluginPages.grants, pluginPages.activation = plugins, persistence.NewPluginGrantStore(publicPool), activation
+		// Only serve delivers events: it runs the processes that receive
+		// them. Deferred after plugins.Shutdown, the loops stop first.
+		dispatcher, err := pluginsvc.NewDispatcher(persistence.NewPluginEventStore(publicPool), pluginEvents{plugins}, activation, logger, pluginsvc.DispatcherOptions{Timeout: cfg.PluginsEventTimeout, MaxAttempts: cfg.PluginsEventMaxAttempts})
+		if err != nil {
+			return err
+		}
+		stopEvents := startEventDispatchers(ctx, dispatcher, plugins.Plugins(), logger)
+		defer stopEvents()
+		pluginPages.events = dispatcher
 	}
 	standalone, platformPlugins := consoleModes(cfg)
-	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, Plugins: pluginPages.host(), PluginActivation: pluginPages.activations(), BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: standalone, PlatformPlugins: platformPlugins, Development: cfg.Environment == config.Development, ConsoleURL: cfg.ConsoleURL, ChatURL: cfg.ChatURL, SourceCodeURL: cfg.SourceURL}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, Plugins: pluginPages.host(), PluginActivation: pluginPages.activations(), PluginSlots: pluginPages.slots(), PluginSlotTimeout: cfg.PluginsSlotTimeout, PluginEvents: pluginPages.eventStatuses(), BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: standalone, PlatformPlugins: platformPlugins, Development: cfg.Environment == config.Development, ConsoleURL: cfg.ConsoleURL, ChatURL: cfg.ChatURL, SourceCodeURL: cfg.SourceURL}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on public address %s: %w", publicServer.Addr, err)

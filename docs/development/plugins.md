@@ -95,16 +95,18 @@ validates and records it (`Plugin.Manifest` of `pluginhost`) and serves:
   `/platform/plugins/<name>/`, principal routes under `/me/plugins/<name>/`
   and anonymous routes as public routes;
 - permissions and their [grants](#permissions-and-grants), navigation entries
-  and redirect origins.
+  and redirect origins;
+- [events](#events), [slots](#slots) of a tenant plugin, and
+  [extension services](#extension-services).
 
 A route may answer its content, which the host [frames](#framed-pages) in its
 shell, or set `FullDocument` and answer a whole document; an anonymous route
 always sets it. The host refuses any other declaration until it serves it: a
 route on the other host of its scope, a principal route of a tenant plugin, a
 member route of a platform plugin, a navigation entry that leads to an
-anonymous route, any slot, event type or extension service, and any command
-other than the [tenancy commands](#tenancy-commands). No plugin runs with part
-of its manifest ignored.
+anonymous route, a slot of a platform plugin or one the host does not render,
+and any command other than the [tenancy commands](#tenancy-commands). No
+plugin runs with part of its manifest ignored.
 
 | Field | Meaning and rule |
 | --- | --- |
@@ -112,18 +114,18 @@ of its manifest ignored.
 | `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required), `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required), `Permission` and `FullDocument`. A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A member or administration route names a declared permission, a principal route may, an anonymous route names none. A tenant plugin declares no base-host route, and a plugin with routes must serve a UI. |
 | `Permissions` | `Key`, a dotted lower-case action unique in the plugin, such as `invoices.read`, at most 200 characters, and `DefaultRoles`, roles the host grants: `tenant:owner`, `tenant:member`, `organization:owner`, `organization:admin`, `organization:member` or `admin:platform` (the `Role*` constants). |
 | `Navigation` | `Label` by language tag, with a non-empty `en`; `Path`, a route prefix or a path below one; `Permission`, empty or a declared key. |
-| `Slots` | `Name`, a dotted lower-case host slot unique in the plugin, such as `tenant.home`. |
+| `Slots` | `Name`, `SlotTenantHome` (`tenant.home`) or `SlotTenantConsoleOverview` (`tenant.console.overview`), once each, and `Permission`, empty or a declared key. A tenant plugin only. |
 | `EventTypes` | Change events of RAG, `<resource>.<action>.v<n>` with `n` from 1, such as `member.updated.v1`. |
 | `RedirectOrigins` | Bare https origins on a lower-case DNS name, such as `https://pay.example.com` or `https://pay.example.com:8443`: a port without leading zeros, no IP address, user, path, trailing slash, query or fragment. |
 | `Commands` | The [tenancy commands](#tenancy-commands) the plugin calls, such as `CreateTenant` (the `Command*` constants). Only a platform plugin declares any. |
 | `DataSchemaVersion` | The version of the plugin's own database schema, for information; 0 means none. The plugin migrates its schema itself (see [Data](#data)). |
-| `ExtensionServices` | Full names of the product gRPC services the plugin serves next to `Plugin`, such as `acme.billing.v1.Invoices`. |
+| `ExtensionServices` | Full names of the product gRPC services the plugin serves next to `Plugin`, such as `acme.billing.v1.Invoices`, unique and outside the `pluginsdk.`, `plugin.` and `grpc.` packages. |
 
 The host checks the manifest right after `Describe`, before it serves the Host
 service to the plugin, and the routes against the UI port after `Initialize`.
 An inconsistent manifest skips the plugin with the usual `plugin not loaded`
 warning naming the field, such as `manifest: routes[0].prefix: ...` or
-`manifest: permissions: this host does not serve this declaration yet`; on a
+`manifest: slots[0]: a platform plugin renders no slot`; on a
 restart it is `plugin not restarted`, and the manifest last accepted stays.
 The other plugins load. A plugin built against an SDK without the manifest
 declares nothing: it loads as a tenant plugin if it serves no UI, while a
@@ -361,8 +363,8 @@ A principal page names no tenant, user, organization or platform role, even
 when the session has selected a tenant. A plugin of the other scope is 404
 under a mount, like an unknown one, so a platform plugin stays invisible to
 every tenant role: `/admin/plugins` lists tenant plugins only, while
-`/platform/plugins` lists every plugin with its scope, routes, permissions
-and events. Each list opens a plugin whose administration route at `/` the
+`/platform/plugins` lists every plugin with its scope, routes, permissions,
+events and their [delivery](#events). Each list opens a plugin whose administration route at `/` the
 viewer is granted. In managed mode the platform mount and list are absent,
 even with locally owned administration resources, and a platform plugin
 still runs. Every global protection of the host applies first:
@@ -477,6 +479,106 @@ When `RAG_PLUGINS_DIR` is set, the worker starts its own plugin processes to
 call `OnTenantPurge`; they serve no page and receive no event. A plugins
 directory the host refuses stops the worker, as it stops `serve`; a plugin
 that fails to start is skipped.
+
+## Events
+
+A plugin that lists `EventTypes` and implements `pluginsdk.EventHandler`
+receives those facts of the change feed, the ones the
+[provisioning feed](../reference/provisioning-api.md#change-feed) publishes,
+such as `tenant.created.v1` or `member.updated.v1`: a tenant plugin those of
+the tenants it is [active](#activation-and-lifecycle-hooks) for, read before
+every attempt, a platform plugin those of every tenant. An event names a
+resource, never its content: its ID, sequence, type, tenant, resource type and
+key (a JSON object of identifiers), ETag and time. The plugin reads what it
+needs through the [views](#data). The events of collection grants
+(`collection_grant.*`) never reach a plugin: the host refuses a manifest that
+lists one and leaves them out of delivery.
+
+`serve` delivers them, one loop per subscribed plugin
+([background jobs](background-jobs.md#included-plugin-event-delivery)):
+
+- A plugin starts at the horizon of the feed when it first subscribes: it
+  receives the facts that follow, not the history.
+- Delivery is at least once and in order, one event at a time per plugin,
+  under `RAG_PLUGINS_EVENT_TIMEOUT`. A failed call retries the same event
+  after 5 seconds, doubled up to 15 minutes; after
+  `RAG_PLUGINS_EVENT_MAX_ATTEMPTS` failures the event is recorded as failed
+  and the next one follows. An exited process is restarted, as for a page,
+  at most once per restart cooldown. A handler is idempotent on `Event.ID`.
+- Replicas share each plugin's position and lease each delivery, so an event
+  reaches one process; an expired lease or a crash after the call delivers
+  it again. Every replica runs the same plugin version: the position is
+  shared, but each replica reads the feed with the event types of its own
+  process, so during a rolling upgrade that adds a type, an older replica
+  may move past events of that type. A new type is delivered reliably once
+  every replica runs the version that declares it.
+- The activation is read when an event is delivered, not when it occurred:
+  an event of a tenant where the plugin is not active at that moment is
+  skipped for good, and one that occurred while the plugin was disabled is
+  delivered if the tenant enabled it again before delivery reached it. A
+  type the plugin stops declaring after a restart is skipped too, and a
+  process restarted with another scope is not called until the next attempt
+  reads it; a loop starts only for a plugin that declared events when
+  `serve` started.
+- When retention or a resource purge deletes events while the plugin is
+  behind them, the platform page says events may have been lost, possibly
+  of types it does not receive: reconcile through the views.
+
+`/platform/plugins` shows, per plugin, its last delivery, the event it
+retries, its failed attempts and next attempt, its failed events and any
+history lost. The worker and `rag plugins uninstall` deliver no event.
+
+## Slots
+
+A tenant plugin that lists `Slots` and implements `pluginsdk.SlotRenderer`
+adds a block to a host page:
+
+| Slot | Page | Roles |
+| --- | --- | --- |
+| `tenant.home` | the home of an organization, `/o/<organization>/`, for every member | the tenant role and the organization role |
+| `tenant.console.overview` | the tenant console overview, `/admin` | the tenant role |
+
+On every render, the host asks each loaded plugin that declares the slot, is
+active for the tenant and whose slot `Permission`, if any, the viewer is
+granted, all read on that request; the slot permission of the running
+process is checked again just before the call. `SlotRequest` names the slot, the tenant,
+the user, the organization slug on `tenant.home`, the page language and the
+plugin permissions the viewer holds. The plugins answer concurrently under
+`RAG_PLUGINS_SLOT_TIMEOUT`; an error, a timeout or an empty answer leaves that
+block out and the page whole. The host never waits for a process to start: a
+plugin that has exited renders nothing until a page, an event or an extension
+call restarts it. Blocks come in plugin name order, the HTML inserted as is,
+like the content of a framed page, under the host Content Security Policy:
+no inline script or style, links and forms to the plugin's own pages.
+
+## Extension services
+
+The base protocol, `pluginv1`, stays product-neutral and never grows a
+product call. RAG adds an extension point, such as a connector, without
+touching it:
+
+1. Define the contract as a gRPC service of a product package, such as
+   `rag.connector.v1.Connector`, generated with `protoc-gen-go-grpc`.
+2. In the core context that consumes it, define a narrow port named after the
+   business outcome, which names a tenant and never a plugin connection.
+3. Implement the port with an adapter over `pluginhost`: on every call, check
+   the plugin is [active](#activation-and-lifecycle-hooks) for the tenant (a
+   platform plugin serves every tenant), then
+   `Manager.Extension(ctx, plugin, service)` returns the connection on which
+   the live process serves the service, and the generated client calls it.
+   Ask for the connection on every call: it belongs to one process, and a
+   restarted one may no longer declare the service.
+4. The plugin lists the service in `ExtensionServices` and serves it with
+   `pluginsdk.ServeWithServices`. The SDK refuses a manifest that lists a
+   service it does not serve, or the reverse.
+
+`Manager.Extension` answers `ErrUndeclared` for a service the live manifest
+does not list, `ErrNotFound` for an unknown plugin and `ErrUnavailable` for a
+process that cannot restart yet. An extension service carries what its
+contract carries and nothing else: never a document, a passage, extracted
+text, index content, a collection grant, a source credential or an access
+token. `internal/adapter/driven/pluginhost/testdata/extension` serves a
+sample service end to end; RAG declares no extension point of its own yet.
 
 ## Framed pages
 

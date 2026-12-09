@@ -29,6 +29,9 @@ var (
 	// ErrUnavailable reports a plugin that is not running and cannot be
 	// restarted now.
 	ErrUnavailable = errors.New("plugin unavailable")
+	// ErrUndeclared reports an event type, slot or extension service the
+	// running process of a plugin does not declare.
+	ErrUndeclared = errors.New("not declared by the plugin")
 )
 
 // Options configure a Manager. Logger is required. Settings backs the Host
@@ -110,11 +113,13 @@ type Manager struct {
 // start timeout; mu guards the fields only briefly, so Plugins and Shutdown
 // never wait for a restart.
 type entry struct {
-	restart  sync.Mutex
-	mu       sync.Mutex
-	plugin   Plugin
-	client   *goplugin.Client
-	rpc      pluginv1.PluginClient
+	restart sync.Mutex
+	mu      sync.Mutex
+	plugin  Plugin
+	client  *goplugin.Client
+	rpc     pluginv1.PluginClient
+	// conn carries the extension services of the process.
+	conn     grpc.ClientConnInterface
 	target   Target
 	launched time.Time
 }
@@ -123,6 +128,20 @@ func (e *entry) state() (Plugin, *goplugin.Client, Target) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.plugin, e.client, e.target
+}
+
+// process is what one plugin process serves.
+type process struct {
+	plugin Plugin
+	client *goplugin.Client
+	rpc    pluginv1.PluginClient
+	conn   grpc.ClientConnInterface
+}
+
+func (e *entry) process() process {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return process{plugin: e.plugin, client: e.client, rpc: e.rpc, conn: e.conn}
 }
 
 func New(options Options) *Manager {
@@ -256,8 +275,23 @@ func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 		target.DisplayName, target.Manifest = plugin.DisplayName, plugin.Manifest.Clone()
 		return target, nil
 	}
-	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
+	if err := m.revive(ctx, name, root, loaded); err != nil {
 		return Target{}, unavailable()
+	}
+	plugin, _, target = loaded.state()
+	if !plugin.HasUI || plugin.Manifest.Scope != scope {
+		return Target{}, ErrNotFound
+	}
+	target.DisplayName, target.Manifest = plugin.DisplayName, plugin.Manifest.Clone()
+	return target, nil
+}
+
+// revive restarts the exited process of loaded, at most once per restart
+// cooldown counted from its previous start attempt; the caller holds
+// loaded.restart. It returns ErrUnavailable when the process stays down.
+func (m *Manager) revive(ctx context.Context, name, root string, loaded *entry) error {
+	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
+		return ErrUnavailable
 	}
 	loaded.launched = time.Now()
 	logger := m.options.Logger
@@ -269,16 +303,17 @@ func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 	}
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
-		return Target{}, unavailable()
+		return ErrUnavailable
 	}
-	// The restart serves every request waiting on loaded.restart and has used
-	// up the cooldown, so the request that started it must not cancel it; the
+	// The restart serves every caller waiting on loaded.restart and has used
+	// up the cooldown, so the caller that started it must not cancel it; the
 	// start timeout still bounds it.
 	restarted, err := m.launch(context.WithoutCancel(ctx), found)
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
-		return Target{}, unavailable()
+		return ErrUnavailable
 	}
+	_, client, _ := loaded.state()
 	client.Kill()
 	// Shutdown sets closed before it takes mu, so a client published here
 	// after the check is killed by Shutdown.
@@ -287,19 +322,38 @@ func (m *Manager) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 	closed := m.closed
 	m.mu.Unlock()
 	if !closed {
-		loaded.plugin, loaded.client, loaded.rpc, loaded.target = restarted.plugin, restarted.client, restarted.rpc, restarted.target
+		loaded.plugin, loaded.client, loaded.rpc, loaded.conn, loaded.target = restarted.plugin, restarted.client, restarted.rpc, restarted.conn, restarted.target
 	}
 	loaded.mu.Unlock()
 	if closed {
 		restarted.client.Kill()
-		return Target{}, unavailable()
+		return ErrUnavailable
 	}
 	logger.InfoContext(ctx, "plugin restarted", "plugin", name)
-	if !restarted.plugin.HasUI || restarted.plugin.Manifest.Scope != scope {
-		return Target{}, ErrNotFound
+	return nil
+}
+
+// running returns the process of a plugin, restarting it first when it has
+// exited and the restart cooldown has elapsed, as UITarget does.
+func (m *Manager) running(ctx context.Context, name string) (process, error) {
+	m.mu.Lock()
+	loaded, root := m.entries[name], m.root
+	m.mu.Unlock()
+	if loaded == nil {
+		return process{}, ErrNotFound
 	}
-	restarted.target.DisplayName, restarted.target.Manifest = restarted.plugin.DisplayName, restarted.plugin.Manifest.Clone()
-	return restarted.target, nil
+	loaded.restart.Lock()
+	defer loaded.restart.Unlock()
+	if ctx.Err() != nil {
+		return process{}, ErrUnavailable
+	}
+	if current := loaded.process(); !current.client.Exited() {
+		return current, nil
+	}
+	if err := m.revive(ctx, name, root, loaded); err != nil {
+		return process{}, err
+	}
+	return loaded.process(), nil
 }
 
 func (m *Manager) isClosed() bool {
@@ -467,6 +521,7 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 		},
 		client: client,
 		rpc:    plugin.Plugin,
+		conn:   plugin.Conn,
 		target: Target{Port: response.GetUiPort(), Token: token},
 	}, nil
 }
@@ -531,6 +586,141 @@ func (m *Manager) hook(ctx context.Context, name string, scope pluginsdk.Scope, 
 		return err
 	}
 	return nil
+}
+
+// EventSubscription is what the running process of a plugin subscribes
+// to, and whether it serves every tenant.
+type EventSubscription struct {
+	EventTypes []string
+	Platform   bool
+}
+
+// Subscription returns the event types the current process of a loaded
+// plugin declares; false for a plugin that is not loaded.
+func (m *Manager) Subscription(name string) (EventSubscription, bool) {
+	m.mu.Lock()
+	loaded := m.entries[name]
+	m.mu.Unlock()
+	if loaded == nil {
+		return EventSubscription{}, false
+	}
+	plugin := loaded.process().plugin
+	return EventSubscription{EventTypes: slices.Clone(plugin.Manifest.EventTypes), Platform: plugin.Manifest.Scope == pluginsdk.ScopePlatform}, true
+}
+
+// Event is one change the host hands a plugin, identifiers only.
+type Event struct {
+	ID           string
+	Sequence     int64
+	Type         string
+	TenantID     string
+	ResourceType string
+	ResourceKey  []byte
+	ETag         string
+	OccurredAt   time.Time
+}
+
+// HandleEvent hands event to the plugin under ctx, restarting an exited
+// process as UITarget does. The caller checked the tenant against scope: a
+// process restarted with another scope is ErrNotFound. A process that does
+// not declare the event type is ErrUndeclared, and one that cannot run
+// ErrUnavailable. A plugin built without the call answers Unimplemented,
+// which counts as delivered.
+func (m *Manager) HandleEvent(ctx context.Context, name string, scope pluginsdk.Scope, event Event) error {
+	current, err := m.running(ctx, name)
+	if err != nil {
+		return err
+	}
+	if current.plugin.Manifest.Scope != scope {
+		return fmt.Errorf("plugin %s changed scope: %w", name, ErrNotFound)
+	}
+	if !slices.Contains(current.plugin.Manifest.EventTypes, event.Type) {
+		return fmt.Errorf("event type %s: %w", event.Type, ErrUndeclared)
+	}
+	_, err = current.rpc.HandleEvent(ctx, &pluginv1.HandleEventRequest{
+		Id:                   event.ID,
+		Sequence:             event.Sequence,
+		Type:                 event.Type,
+		TenantId:             event.TenantID,
+		ResourceType:         event.ResourceType,
+		ResourceKey:          string(event.ResourceKey),
+		Etag:                 event.ETag,
+		OccurredAtUnixMicros: event.OccurredAt.UnixMicro(),
+	})
+	if err != nil && status.Code(err) != codes.Unimplemented {
+		return err
+	}
+	return nil
+}
+
+// SlotRequest is the page a slot renders into.
+type SlotRequest struct {
+	Slot             string
+	TenantID         string
+	UserID           string
+	OrganizationSlug string
+	Locale           string
+	Permissions      []string
+}
+
+// RenderSlot asks a running tenant plugin for the HTML of a slot it
+// declares, under ctx, if request.Permissions hold the permission the slot
+// of the running process requires. It never restarts an exited process,
+// which a page cannot wait for: ErrUnavailable. A plugin of another scope is
+// ErrNotFound, a slot it does not declare ErrUndeclared.
+func (m *Manager) RenderSlot(ctx context.Context, name string, request SlotRequest) (string, error) {
+	m.mu.Lock()
+	loaded := m.entries[name]
+	m.mu.Unlock()
+	if loaded == nil {
+		return "", ErrNotFound
+	}
+	current := loaded.process()
+	if current.plugin.Manifest.Scope != pluginsdk.ScopeTenant {
+		return "", ErrNotFound
+	}
+	index := slices.IndexFunc(current.plugin.Manifest.Slots, func(slot pluginsdk.Slot) bool { return slot.Name == request.Slot })
+	if index < 0 {
+		return "", fmt.Errorf("slot %s: %w", request.Slot, ErrUndeclared)
+	}
+	// The caller checked the manifest it listed; a restart may have made
+	// the slot stricter since.
+	if permission := current.plugin.Manifest.Slots[index].Permission; permission != "" && !slices.Contains(request.Permissions, permission) {
+		return "", fmt.Errorf("slot %s needs permission %s", request.Slot, permission)
+	}
+	if current.client.Exited() {
+		return "", ErrUnavailable
+	}
+	response, err := current.rpc.RenderSlot(ctx, &pluginv1.RenderSlotRequest{
+		Slot:             request.Slot,
+		TenantId:         request.TenantID,
+		UserId:           request.UserID,
+		OrganizationSlug: request.OrganizationSlug,
+		Locale:           request.Locale,
+		Permissions:      slices.Clone(request.Permissions),
+	})
+	if err != nil {
+		return "", err
+	}
+	return response.GetHtml(), nil
+}
+
+// Extension returns the connection on which the running process of a
+// plugin serves service, an extension service its manifest declares,
+// restarting an exited process as UITarget does. The connection belongs to
+// that process: a caller asks again for every call, so a restarted process
+// and a manifest that stopped declaring the service are seen. It checks no
+// tenant: the adapter of a tenant plugin's extension point checks its
+// activation before each call.
+func (m *Manager) Extension(ctx context.Context, name, service string) (grpc.ClientConnInterface, error) {
+	current, err := m.running(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(current.plugin.Manifest.ExtensionServices, service) {
+		return nil, fmt.Errorf("extension service %s: %w", service, ErrUndeclared)
+	}
+	return current.conn, nil
 }
 
 // Uninstall starts the plugin name alone, marked for an uninstall with

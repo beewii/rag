@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,7 +41,15 @@ type Options struct {
 	// PluginActivation offers tenant plugins and turns them on per tenant.
 	// Without it, no tenant plugin serves a tenant.
 	PluginActivation PluginActivation
-	Platform         platformManager
+	// PluginSlots renders the slots tenant plugins declare on the
+	// organization home and the tenant console overview, each page's slots
+	// under PluginSlotTimeout (500 milliseconds when zero); nil renders none.
+	PluginSlots       PluginSlots
+	PluginSlotTimeout time.Duration
+	// PluginEvents reports the event delivery of each plugin on
+	// /platform/plugins; nil shows none.
+	PluginEvents PluginEventStatuses
+	Platform     platformManager
 	// Sources serves the Sources screens; nil leaves them unregistered.
 	Sources sourceManager
 	// Sync serves the Source catalog and Sync runs screens, beside the
@@ -102,6 +111,9 @@ type handler struct {
 	teamConsole            teamManager
 	plugins                PluginHost
 	activation             PluginActivation
+	slots                  PluginSlots
+	slotTimeout            time.Duration
+	pluginEvents           PluginEventStatuses
 	pluginTransport        http.RoundTripper
 	sourceConsole          sourceManager
 	syncConsole            syncConsole
@@ -174,7 +186,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform, plugins: options.Plugins, activation: options.PluginActivation, pluginTransport: newPluginTransport(),
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, sourceConsole: options.Sources, syncConsole: options.Sync, indexConsole: options.Indexing, collectionConsole: options.Collections, searchConsole: options.Search, api: options.API, platform: options.Platform, plugins: options.Plugins, activation: options.PluginActivation, slots: options.PluginSlots, slotTimeout: cmp.Or(options.PluginSlotTimeout, defaultSlotTimeout), pluginEvents: options.PluginEvents, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:          !options.Development,

@@ -19,6 +19,10 @@ import (
 // maxPermissionKey is the longest permission key a grant stores.
 const maxPermissionKey = 200
 
+// collectionGrantEvents prefixes the change events of collection grants,
+// which never reach a plugin; next_plugin_event filters them out too.
+const collectionGrantEvents = "collection_grant."
+
 var (
 	// A route prefix is an absolute path of lower-case letters, digits and
 	// hyphens: no dot segment, escape, query or empty segment can appear.
@@ -27,6 +31,9 @@ var (
 	dottedName = regexp.MustCompile(`^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$`)
 	// An event type follows the application facts: <resource>.<action>.v<n>.
 	eventType = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.v[1-9][0-9]*$`)
+	// The full name of a gRPC service: a package and the service, such as
+	// acme.billing.v1.Invoices.
+	serviceName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$`)
 	// A Host command is the name of a Host RPC, such as CreateTenant.
 	commandName = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 	// A lower-case DNS name of labels joined by dots.
@@ -154,14 +161,29 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 	}
 
 	for i, value := range descriptor.GetEventTypes() {
-		if !eventType.MatchString(value) {
+		switch {
+		case !eventType.MatchString(value):
 			return fmt.Errorf("event_types[%d]: %q is not <resource>.<action>.v<n>", i, value)
+		case strings.HasPrefix(value, collectionGrantEvents):
+			return fmt.Errorf("event_types[%d]: a plugin receives no collection grant", i)
 		}
 	}
 	for i, origin := range descriptor.GetRedirectOrigins() {
 		if err := validateOrigin(origin); err != nil {
 			return fmt.Errorf("redirect_origins[%d]: %w", i, err)
 		}
+	}
+	services := map[string]bool{}
+	for i, name := range descriptor.GetExtensionServices() {
+		switch {
+		case !serviceName.MatchString(name):
+			return fmt.Errorf("extension_services[%d]: %q is not the full name of a gRPC service", i, name)
+		case pluginsdk.ReservedServiceName(name):
+			return fmt.Errorf("extension_services[%d]: %q is in a package the plugin connection reserves", i, name)
+		case services[name]:
+			return fmt.Errorf("extension_services[%d]: %q is declared twice", i, name)
+		}
+		services[name] = true
 	}
 	if tenant && len(descriptor.GetCommands()) > 0 {
 		return errors.New("commands: a tenant plugin calls no Host command")
@@ -183,6 +205,7 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 // routes. An anonymous route answers a whole document, since a visitor has
 // no shell, and no navigation entry leads to one. A platform plugin may
 // declare the tenancy commands of the Host service, and no other command.
+// Only a tenant plugin declares slots, among those the host renders.
 func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 	consoleHost := pluginv1.RouteHost_ROUTE_HOST_TENANT
 	served := map[pluginv1.RouteAccess]bool{pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS: true, pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN: true, pluginv1.RouteAccess_ROUTE_ACCESS_MEMBER: true}
@@ -210,20 +233,19 @@ func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 			return fmt.Errorf("commands[%d]: this host serves no command %q", i, command)
 		}
 	}
-	for _, section := range []struct {
-		field    string
-		declared bool
-	}{
-		{"slots", len(descriptor.GetSlots()) > 0},
-		{"event_types", len(descriptor.GetEventTypes()) > 0},
-		{"extension_services", len(descriptor.GetExtensionServices()) > 0},
-	} {
-		if section.declared {
-			return fmt.Errorf("%s: this host does not serve this declaration yet", section.field)
+	for i, slot := range descriptor.GetSlots() {
+		switch {
+		case descriptor.GetScope() == pluginv1.Scope_SCOPE_PLATFORM:
+			return fmt.Errorf("slots[%d]: a platform plugin renders no slot", i)
+		case !hostSlots[slot.GetName()]:
+			return fmt.Errorf("slots[%d].name: this host renders no slot %q", i, slot.GetName())
 		}
 	}
 	return nil
 }
+
+// hostSlots are the slots the host renders, all on tenant pages.
+var hostSlots = map[string]bool{pluginsdk.SlotTenantHome: true, pluginsdk.SlotTenantConsoleOverview: true}
 
 // routeFor returns the most specific route on host covering path, by
 // segment.

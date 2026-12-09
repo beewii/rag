@@ -66,6 +66,9 @@ type organizationState struct {
 	CollectionsPath string
 	Collections     int
 	CollectionsRead bool
+
+	// Slots holds what tenant plugins render on the home.
+	Slots []pluginSlot
 }
 
 // Greeting says hello by first name, or plainly without a display name.
@@ -258,6 +261,8 @@ type adminOrganizationsState struct {
 	Organizations []tenantdomain.Organization
 	Writable      bool
 	ConsoleURL    string
+	// Slots holds what tenant plugins render on the console overview.
+	Slots []pluginSlot
 }
 
 type adminAccountsState struct {
@@ -290,6 +295,10 @@ type platformPluginsState struct {
 	Tenants []platformdomain.Tenant
 	// Error is the message key of a refused change.
 	Error string
+	// Events holds the delivery of each plugin with an event position;
+	// EventsFailed reports that it could not be read.
+	Events       map[string]plugindomain.EventStatus
+	EventsFailed bool
 }
 
 type adminAuditState struct {

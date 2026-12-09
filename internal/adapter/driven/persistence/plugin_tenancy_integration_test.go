@@ -547,6 +547,18 @@ func TestPluginTenancyMigrationsRollBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = engine.Close() })
+	for {
+		version, _, err := engine.Version()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if version <= 43 {
+			break
+		}
+		if err := engine.Steps(-1); err != nil {
+			t.Fatalf("roll back to 43: %v", err)
+		}
+	}
 	created, err := fixture.store.CreateTenant(ctx, pluginActor, platformdomain.CreateTenant{Slug: "rollback", Name: "Rollback", OwnerEmail: "owner@rollback.example"})
 	if err != nil {
 		t.Fatal(err)

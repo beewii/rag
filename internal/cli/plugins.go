@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/beewii/rag/internal/adapter/driven/persistence"
 	"github.com/beewii/rag/internal/adapter/driven/pluginhost"
 	httpadapter "github.com/beewii/rag/internal/adapter/driving/http"
 	"github.com/beewii/rag/internal/config"
+	plugindomain "github.com/beewii/rag/internal/core/plugins/domain"
 	pluginsvc "github.com/beewii/rag/internal/core/plugins/service"
 	"github.com/beewii/rag/pkg/pluginsdk"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +24,24 @@ type pluginUI struct {
 	manager    *pluginhost.Manager
 	grants     *persistence.PluginGrantStore
 	activation *pluginsvc.Service
+	events     *pluginsvc.Dispatcher
+}
+
+// slots returns nil without a manager, so no page renders a slot.
+func (p pluginUI) slots() httpadapter.PluginSlots {
+	if p.manager == nil {
+		return nil
+	}
+	return pluginSlots{p.manager}
+}
+
+// eventStatuses returns nil without a dispatcher, so the platform console
+// shows no delivery.
+func (p pluginUI) eventStatuses() httpadapter.PluginEventStatuses {
+	if p.events == nil {
+		return nil
+	}
+	return p.events
 }
 
 // activations returns nil without a manager, so no tenant plugin serves.
@@ -153,4 +173,60 @@ func (p pluginUI) UITarget(ctx context.Context, name string, scope pluginsdk.Sco
 
 func (p pluginUI) GrantedPermissions(ctx context.Context, roles []string) (map[string][]string, error) {
 	return p.grants.GrantedPermissions(ctx, roles)
+}
+
+// pluginEvents hands the plugin manager to the event dispatcher, which knows
+// only its own events and errors.
+type pluginEvents struct{ manager *pluginhost.Manager }
+
+func (p pluginEvents) Subscription(name string) (plugindomain.Subscription, bool) {
+	subscription, ok := p.manager.Subscription(name)
+	return plugindomain.Subscription{EventTypes: subscription.EventTypes, Platform: subscription.Platform}, ok
+}
+
+func (p pluginEvents) DeliverEvent(ctx context.Context, name string, platform bool, event plugindomain.Event) error {
+	scope := pluginsdk.ScopeTenant
+	if platform {
+		scope = pluginsdk.ScopePlatform
+	}
+	err := p.manager.HandleEvent(ctx, name, scope, pluginhost.Event{ID: event.ID, Sequence: event.Sequence, Type: event.Type, TenantID: event.TenantID,
+		ResourceType: event.ResourceType, ResourceKey: event.ResourceKey, ETag: event.ETag, OccurredAt: event.OccurredAt})
+	switch {
+	case errors.Is(err, pluginhost.ErrUndeclared):
+		return fmt.Errorf("%w: %w", plugindomain.ErrNotSubscribed, err)
+	case errors.Is(err, pluginhost.ErrUnavailable), errors.Is(err, pluginhost.ErrNotFound):
+		return fmt.Errorf("%w: %w", plugindomain.ErrPluginUnavailable, err)
+	}
+	return err
+}
+
+// pluginSlots hands the plugin manager to the HTTP adapter for the slots of
+// its pages.
+type pluginSlots struct{ manager *pluginhost.Manager }
+
+func (p pluginSlots) RenderSlot(ctx context.Context, name string, request httpadapter.PluginSlotRequest) (string, error) {
+	return p.manager.RenderSlot(ctx, name, pluginhost.SlotRequest{Slot: request.Slot, TenantID: request.TenantID, UserID: request.UserID,
+		OrganizationSlug: request.OrganizationSlug, Locale: request.Locale, Permissions: request.Permissions})
+}
+
+// startEventDispatchers runs one delivery loop for each loaded plugin that
+// subscribes to events, and returns the function that stops them and waits
+// for them, which runs before the plugins and the pool stop.
+func startEventDispatchers(ctx context.Context, dispatcher *pluginsvc.Dispatcher, plugins []pluginhost.Plugin, logger *slog.Logger) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	var loops sync.WaitGroup
+	for _, plugin := range plugins {
+		if len(plugin.Manifest.EventTypes) == 0 {
+			continue
+		}
+		loops.Go(func() {
+			if err := dispatcher.Run(ctx, plugin.Name); err != nil {
+				logger.ErrorContext(ctx, "plugin event delivery stopped", "plugin", plugin.Name, "error", err)
+			}
+		})
+	}
+	return func() {
+		cancel()
+		loops.Wait()
+	}
 }

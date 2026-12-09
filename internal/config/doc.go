@@ -90,6 +90,10 @@
 // whitespace. PluginsStartTimeout (one second through two minutes) bounds a
 // plugin handshake; PluginsRestartCooldown (one second through one hour)
 // spaces restarts; PluginsMemLimit is empty or a GOMEMLIMIT size.
+// PluginsEventTimeout (one second through two minutes) bounds one event
+// delivery, PluginsEventMaxAttempts (1 through 100) the deliveries of one
+// event, and PluginsSlotTimeout (50 milliseconds through five seconds) the
+// plugin slots of one page.
 // PluginEnv holds every RAG_PLUGIN_<NAME>__<VAR> variable, read from the
 // process environment by Load, by plugin name (NAME in lower case with '_' as
 // '-') and then by VAR, with its value verbatim; the plugin host passes them

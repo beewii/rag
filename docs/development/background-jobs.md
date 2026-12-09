@@ -264,6 +264,62 @@ It never needs owner credentials when automatic migrations are disabled.
 See [managed webhooks](../reference/webhooks.md) for the wire profile,
 retry bounds, configuration, observability and coordinated key rotation.
 
+## Included plugin event delivery
+
+`serve`, not the worker, delivers the change feed to plugins: it runs the
+plugin processes that receive the events. It starts one loop per loaded
+plugin that declares `EventTypes`, over the application pool, and stops and
+joins them before the plugins and the pool close. The core
+`plugins/service.Dispatcher` owns the rules; `persistence.PluginEventStore`
+and the plugin manager are its adapters.
+
+- Position: `plugin_event_cursors` keeps one row per plugin. A new plugin
+  starts at the safe horizon, settled by `refresh_change_horizon()` in its
+  own short transaction, so it receives the facts that follow, not the
+  history, and a writer still in flight is not skipped. The application role
+  reads no publication row: `next_plugin_event` returns the bounds and the
+  next event of the plugin's types in one snapshot. When none is left, the
+  cursor moves to the horizon, past the facts of other types.
+- Claim: the cursor row is locked `FOR UPDATE SKIP LOCKED` and leased for
+  the event timeout plus 30 seconds, committed before the call, so replicas
+  running the same plugin deliver an event once. Every outcome applies only
+  under that lease: a replica whose lease expired and was taken over cannot
+  move the cursor. An expired lease redelivers the event; so does a crash
+  after the plugin answered and before the acknowledgement. A plugin is
+  idempotent on `Event.ID`.
+- Order and retries: one event at a time per plugin. One deadline,
+  `RAG_PLUGINS_EVENT_TIMEOUT`, covers the activation read and the call, well
+  inside the lease, so nothing is sent once another replica may own the
+  event. A failed call (an error,
+  no answer within `RAG_PLUGINS_EVENT_TIMEOUT`, or a process that is not
+  running and cannot restart yet) retries the same event after 5 seconds,
+  doubled after each failure up to 15 minutes; after
+  `RAG_PLUGINS_EVENT_MAX_ATTEMPTS` failures it is recorded in
+  `plugin_event_failures`, identifiers and a fixed reason only, the last 100
+  per plugin, and the cursor moves past it. A shutdown releases the event
+  without counting an attempt.
+- Scope: a tenant plugin receives the events of the tenants it is active
+  for at delivery time, read before every attempt; the event of another
+  tenant is skipped for good. An activation that cannot be read keeps the
+  event waiting, without an attempt. A platform plugin receives every
+  tenant's. The call checks that the running process still has the scope the
+  activation was checked for. Collection grant events never reach a plugin.
+- Deleted history: the managed worker prunes the publication, and a resource
+  purge deletes the events of that resource. A statement trigger on
+  `change_publication` marks `history_lost_at` once, on every cursor behind a
+  deleted row other than a collection grant. The cursor keeps no types, so
+  the mark means events may have been lost, possibly of types the plugin
+  does not receive; the cursor resumes at the next remaining event and the
+  plugin reconciles through the `plugin_api_v1` views.
+- Observability: `/platform/plugins` shows, per plugin, the last delivery,
+  the event it retries with its failed attempts and next attempt, the count
+  of failed events and any history lost. Logs name the plugin, the event ID,
+  type and sequence, the attempt and the reason; the host adds no resource
+  key, and the error text of a failed call is the plugin's own.
+
+An event carries identifiers only: its ID, sequence, type, tenant, resource
+type and key, ETag and time, never a title, a passage or a source location.
+
 ## Authentication replay retention
 
 Both standalone and managed workers call `purge_logout_replays()` during their
