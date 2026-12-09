@@ -71,6 +71,8 @@ never the rejected header value.
   dependency-maintenance cycle.
 - Dependabot checks Go modules, npm, GitHub Actions, and Docker weekly. Preserve
   immutable action SHAs and image digests when updating readable versions.
+  Go minor and patch updates arrive in one grouped pull request, apart from the
+  plugin stack; Dependabot proposes no major Go update, which is upgraded by hand.
 
 ## Secret response
 
