@@ -372,14 +372,28 @@
 // deletion; the audit stays out of tenancy_events. plugin_enabled_tenants(),
 // owner-run and granted to the application role outside any tenant context,
 // lists the tenants that enabled a plugin; plugin_activated_tenants() lists
-// those it serves, for the plugin its session role rag_plugin_<name> names,
-// and no role may run it yet. PluginActivationStore locks the offer row:
-// ReplaceOffer holds it for update and turns the plugin off, in the same
-// transaction, for every live tenant the new offer leaves out, while Enable
-// holds it in share mode, so the two serialize. OfferToAllTenants records an
-// offer to every tenant without an actor and widens a narrower one; an offer
-// to every tenant already recorded keeps its revision. LifecycleStore.PurgeDue calls
-// the notice set by BeforeTenantPurge before each tenant purge it attempts,
+// those it serves, for the plugin its session role rag_plugin_<name> names.
+// PluginActivationStore locks the offer row: ReplaceOffer holds it for update
+// and turns the plugin off, in the same transaction, for every live tenant
+// the new offer leaves out, while Enable holds it in share mode, so the two
+// serialize. OfferToAllTenants records an offer to every tenant without an
+// actor and widens a narrower one; an offer to every tenant already recorded
+// keeps its revision. LifecycleStore.PurgeDue calls the notice set by
+// BeforeTenantPurge before each tenant purge it attempts,
 // once pending_resource_purges confirms the deletion is still due.
 // The rollback refuses while offers, activations or audit rows remain.
+//
+// Migration 000041 publishes plugin_api_v1, the frozen read contract of
+// plugins, and aborts unless the groups rag_plugin and rag_plugin_platform
+// exist as NOLOGIN NOSUPERUSER NOBYPASSRLS. Its security_barrier views, owned
+// by rag, list explicit columns without email, display name or locale: seven
+// tenant views, granted to rag_plugin, keep the rows of the tenants
+// plugin_activated_tenants() returns, which rag_plugin may run since a view
+// calls its functions with its reader's rights; two platform views of
+// tenants and domains are granted to rag_plugin_platform. Policies FOR
+// SELECT TO rag on organizations, organization_memberships, teams and
+// team_memberships let the views read those tenants under forced RLS
+// without a tenant context; the function returns nothing for a host session,
+// so they widen no host read. Plugin roles get no grant on a core table or
+// an index schema. The rollback keeps the plugin roles and schemas.
 package persistence

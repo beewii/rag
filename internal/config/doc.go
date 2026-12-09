@@ -96,7 +96,12 @@
 // to that plugin only. A key without "__", a NAME that is not a plugin name,
 // a VAR that is not upper case, digits and underscores starting with a
 // letter, a VAR the host sets (GOMEMLIMIT, PLUGIN_*) or a NUL in a value is
-// refused, and the error names the key only.
+// refused, and the error names the key only. DATABASE_URL must be a
+// postgres:// URL that logs in as rag_plugin_<name>, without a user
+// parameter and with sslmode=verify-full in production, so a plugin never
+// receives a host role; a plugin whose role
+// name would pass 63 bytes, or named platform, the group of platform
+// plugins, may not have one.
 // PluginsSecretKey is empty, which refuses plugin secrets, or standard base64
 // of exactly 32 bytes; PluginsSecretKeyBytes decodes it.
 package config

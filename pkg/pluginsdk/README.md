@@ -63,7 +63,10 @@ func main() { pluginsdk.Serve(example{}) }
   `ScheduleTenantDeletion`, `CancelTenantDeletion`, and `SetTenantLimits`,
   the active member limit the host enforces without the plugin.
 - A plugin that keeps data owns a PostgreSQL schema the operator provisions,
-  reached through its own `DATABASE_URL`. `NewMigrator` applies its embedded
+  reached through its own `DATABASE_URL` under its own role, and reads the
+  host's data only through the views the host publishes for plugins; see the
+  host's documentation. A schema name may hold hyphens, which every statement
+  quotes. `NewMigrator` applies its embedded
   `NNN_name.up.sql`/`.down.sql` files there through a `*sql.DB` it opens
   with a driver of its choice: `Up` before `Serve`, `DropSchema` in
   `OnUninstall`. On an uninstall start (`Uninstalling()`, from

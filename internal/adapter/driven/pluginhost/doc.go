@@ -26,7 +26,8 @@
 // host for a platform plugin), a principal route of a tenant plugin, a member
 // route of a platform plugin, an anonymous route that is not a whole
 // document, a navigation entry that leads to no signed-in route, and slots,
-// event types, commands, a data schema version or extension services. After
+// event types, commands or extension services. A data schema version is
+// accepted for information: the plugin migrates its own schema. After
 // Initialize, a plugin that declares routes must report a UI port. A process
 // whose manifest is accepted records the default roles of its permissions
 // through Options.Grants, which never removes a grant, before it is served;

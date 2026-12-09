@@ -1,7 +1,7 @@
 -- DEVELOPMENT ONLY. This script sets well-known passwords that are published in
 -- this repository, and it resets them on every run. Never run it against a
 -- shared or production cluster: create runtime roles there yourself before
--- applying migrations 000004 and 000011. See the deployment section of README.md.
+-- applying migrations 000004, 000011 and 000041. See the deployment section of README.md.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_app') THEN
@@ -19,6 +19,18 @@ BEGIN
     ELSE
         ALTER ROLE rag_webhook LOGIN PASSWORD 'rag_webhook' NOBYPASSRLS;
     END IF;
+    -- Plugin groups: each plugin logs in as its own member role, which
+    -- ensure-plugin-role.dev.sql creates. Migration 000041 checks them.
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_plugin') THEN
+        CREATE ROLE rag_plugin NOLOGIN NOSUPERUSER NOBYPASSRLS;
+    ELSE
+        ALTER ROLE rag_plugin NOLOGIN NOSUPERUSER NOBYPASSRLS;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_plugin_platform') THEN
+        CREATE ROLE rag_plugin_platform NOLOGIN NOSUPERUSER NOBYPASSRLS;
+    ELSE
+        ALTER ROLE rag_plugin_platform NOLOGIN NOSUPERUSER NOBYPASSRLS;
+    END IF;
     ALTER ROLE rag NOBYPASSRLS;
 END $$;
 
@@ -26,5 +38,5 @@ END $$;
 -- this membership; it grants rag_app nothing.
 GRANT rag_app TO rag WITH INHERIT TRUE, SET FALSE;
 
-SELECT format('GRANT CONNECT ON DATABASE %I TO rag_app, rag_provisioner, rag_webhook', current_database()) \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO rag_app, rag_provisioner, rag_webhook, rag_plugin, rag_plugin_platform', current_database()) \gexec
 GRANT USAGE ON SCHEMA public TO rag_app, rag_provisioner, rag_webhook;

@@ -35,6 +35,24 @@ the tenant owners enable it. Platform plugins are
 not affected. Before removing a plugin from `RAG_PLUGINS_DIR`, run
 `rag plugins uninstall <name>` with the servers and the worker stopped.
 
+## Plugin database roles
+
+Migration `000041` needs the groups `rag_plugin` and `rag_plugin_platform`,
+`NOLOGIN NOSUPERUSER NOBYPASSRLS`, and aborts without them, even when no
+plugin is installed: create them before upgrading, as
+[Deployment](deployment.md#plugin-roles) shows, with the role and schema of
+each plugin that keeps data. Its rollback drops the `plugin_api_v1` views and
+keeps every plugin role, schema and its data. A plugin object that depends on
+a view, such as a plugin's own view over `plugin_api_v1.members`, makes the
+rollback stop with a dependency error that names it, before anything is
+dropped, and records version 40 as dirty while the objects of 41 remain.
+Restore version 41 as the owner, check that exactly one row changed, drop
+that object or uninstall the plugin, then run `rag migrate down` again:
+
+```sql
+UPDATE schema_migrations SET version = 41, dirty = false WHERE version = 40 AND dirty;
+```
+
 ## Rollback
 
 Prefer a forward fix to a rollback once production writes happened.

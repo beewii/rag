@@ -16,6 +16,11 @@ owner must verify deployment controls against the real environment.
   migration owner. `rag` owns the database, runs every migration, may be
   `NOSUPERUSER NOBYPASSRLS`, and must not be granted to a runtime role. Create the non-superuser `rag_webhook` with CONNECT and
   schema USAGE before migration `000011`.
+- Create the plugin groups `rag_plugin` and `rag_plugin_platform`, `NOLOGIN
+  NOSUPERUSER NOBYPASSRLS`, before migration `000041`. Each plugin that keeps
+  data logs in as its own `rag_plugin_<name>` in one of them, with its own
+  password, and is granted nothing beyond its schema and the views; never give
+  a plugin a host URL.
 - Terminate public TLS at a trusted edge, redirect HTTP to HTTPS, and enable
   `Strict-Transport-Security` there. Verify base-origin and tenant DNS/TLS
   independently; wildcard tenant TLS does not cover arbitrary custom domains.

@@ -88,8 +88,17 @@ ocr-models:
 down:
 	$(MAKE) run-with-env CMD="docker compose down"
 
+# The plugins of PLATFORM_PLUGINS get a platform role, the other plugins of
+# PLUGINS, the bundled ones by default, a tenant role:
+#   make roles PLUGINS="example billing" PLATFORM_PLUGINS=billing
+PLATFORM_PLUGINS ?=
+
 roles: .env
 	$(MAKE) run-with-env CMD='docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $${POSTGRES_USER} -d $${POSTGRES_DB} -f /docker-entrypoint-initdb.d/010-ensure-roles.dev.sql'
+	@for plugin in $(sort $(PLUGINS) $(PLATFORM_PLUGINS)); do \
+		case " $(PLATFORM_PLUGINS) " in *" $$plugin "*) scope=platform;; *) scope=tenant;; esac; \
+		$(MAKE) --no-print-directory run-with-env CMD="docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -v plugin=$$plugin -v scope=$$scope -U \$${POSTGRES_USER} -d \$${POSTGRES_DB} -f /scripts/ensure-plugin-role.dev.sql" || exit 1; \
+	done
 
 run-with-env: .env
 	@test -n "$(strip $(CMD))" || { echo 'usage: make run-with-env CMD="command"'; exit 1; }

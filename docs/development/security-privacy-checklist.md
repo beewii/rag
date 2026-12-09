@@ -80,6 +80,18 @@ the input blank. Secrets are sealed with
 for its loss, since rotation is not supported and a new key makes every
 stored secret unreadable.
 
+## Plugin data
+
+A plugin reads the core only through the views of `plugin_api_v1`, which
+carry identifiers, names, slugs, roles and statuses. Never add an email,
+display name, locale or contact to a view, nor a view of a source, document,
+collection, grant or index table; a column change is a new `plugin_api_v2`.
+A plugin's own schema sits outside the core RLS, the provisioning export and
+the data subject request tooling: the plugin scopes its rows by tenant, keeps
+source credentials and tokens in its Host secrets, never in its schema, and
+deletes a tenant's rows in `OnTenantPurge` and its schema in `OnUninstall`.
+Review a plugin that stores personal data in its schema as its own processing.
+
 ## Provisioning export data
 
 `provision export --output <new-file>` is an explicit operator export of account

@@ -48,9 +48,17 @@ func TestNewMigratorRefusesInconsistentMigrations(t *testing.T) {
 }
 
 func TestNewMigratorRefusesASchemaThatIsNotAnIdentifier(t *testing.T) {
-	for _, schema := range []string{"", "Plugin", "plugin-billing", `plugin"x`, "1plugin", "plugin billing", strings.Repeat("a", 64)} {
+	for _, schema := range []string{"", "Plugin", "-plugin", `plugin"x`, "1plugin", "plugin billing", "plugin.x", strings.Repeat("a", 64)} {
 		if _, err := NewMigrator(nil, schema, fstest.MapFS{}); err == nil {
 			t.Errorf("schema %q accepted", schema)
+		}
+	}
+}
+
+func TestNewMigratorAcceptsThePluginSchemaNames(t *testing.T) {
+	for _, schema := range []string{"plugin_billing", "plugin_my-plugin", "_private", "plugin_" + strings.Repeat("a", 56)} {
+		if _, err := NewMigrator(nil, schema, fstest.MapFS{}); err != nil {
+			t.Errorf("schema %q refused: %v", schema, err)
 		}
 	}
 }

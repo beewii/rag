@@ -211,7 +211,6 @@ func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 		{"slots", len(descriptor.GetSlots()) > 0},
 		{"event_types", len(descriptor.GetEventTypes()) > 0},
 		{"commands", len(descriptor.GetCommands()) > 0},
-		{"data_schema_version", descriptor.GetDataSchemaVersion() != 0},
 		{"extension_services", len(descriptor.GetExtensionServices()) > 0},
 	} {
 		if section.declared {

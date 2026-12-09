@@ -102,8 +102,8 @@ shell, or set `FullDocument` and answer a whole document; an anonymous route
 always sets it. The host refuses any other declaration until it serves it: a
 route on the other host of its scope, a principal route of a tenant plugin, a
 member route of a platform plugin, a navigation entry that leads to an
-anonymous route, and any slot, event type, command, data schema version or
-extension service. No plugin runs with part of its manifest ignored.
+anonymous route, and any slot, event type, command or extension service. No
+plugin runs with part of its manifest ignored.
 
 | Field | Meaning and rule |
 | --- | --- |
@@ -115,7 +115,7 @@ extension service. No plugin runs with part of its manifest ignored.
 | `EventTypes` | Change events of RAG, `<resource>.<action>.v<n>` with `n` from 1, such as `member.updated.v1`. |
 | `RedirectOrigins` | Bare https origins on a lower-case DNS name, such as `https://pay.example.com` or `https://pay.example.com:8443`: a port without leading zeros, no IP address, user, path, trailing slash, query or fragment. |
 | `Commands` | Host command names, such as `CreateTenant`. Only a platform plugin declares any. |
-| `DataSchemaVersion` | The version of the plugin's own database schema; 0 means none. |
+| `DataSchemaVersion` | The version of the plugin's own database schema, for information; 0 means none. The plugin migrates its schema itself (see [Data](#data)). |
 | `ExtensionServices` | Full names of the product gRPC services the plugin serves next to `Plugin`, such as `acme.billing.v1.Invoices`. |
 
 The host checks the manifest right after `Describe`, before it serves the Host
@@ -187,6 +187,10 @@ so the key names its plugin whatever the directory holds. The plural
   the directory, and they hold every variable already.
 - The values are read when the host starts; a restarted plugin gets the same
   ones.
+- `DATABASE_URL` is checked: a `postgres://` URL that logs in as the
+  plugin's own role `rag_plugin_<name>`, with no `user` parameter and, in
+  production, `sslmode=verify-full`, or every command refuses to start, so a
+  plugin never receives a role of the host (see [Data](#data)).
 
 `pluginsdk.Serve` points `slog.Default` at stderr in the format go-plugin
 forwards, so plugin log records reach the host log at their level.
@@ -229,6 +233,62 @@ instance. The calls of `TenancyCommands`, such as `CreateTenant`, answer
   without details. The tenant purge removes the settings.
 - Settings are not part of the provisioning export, so they must never hold
   personal data.
+
+## Data
+
+A plugin that keeps data owns one PostgreSQL role, `rag_plugin_<name>`, and
+one schema, `plugin_<name>`, both named after the plugin with its hyphens, so
+quote them: `"plugin_my-plugin"`. The operator creates them
+([Deployment](../operations/deployment.md#plugin-roles)); in development,
+`make roles` does it for every bundled plugin, the plugins of
+`PLATFORM_PLUGINS` in the platform group. The role must fit 63 bytes, so a
+plugin with a database has a name of at most 52 characters, and none is named
+`platform`. The plugin receives its URL as `DATABASE_URL` and connects
+directly as its role: identity comes from `session_user`, so a pooler that
+logs in as another role breaks the views.
+
+The plugin migrates its schema with `pluginsdk.Migrator`: `NewMigrator` with
+the embedded `NNN_name.up.sql` and `.down.sql` files, `Up` before `Serve`,
+`DropSchema` in `OnUninstall`. On an uninstall start (`PLUGIN_LIFECYCLE=uninstall`)
+`Up` does nothing, so a plugin whose migration fails can still be uninstalled.
+The schema sits outside the core RLS: the plugin scopes its own rows by tenant
+and deletes them in `OnTenantPurge`. A credential for an external system,
+such as a token of a provider, stays in the plugin's Host secrets, never in
+its schema.
+
+The plugin reads the core through the views of schema `plugin_api_v1` only,
+which carry identifiers, names, slugs, roles and statuses, never an email,
+display name, locale or contact, nor any source, document, collection, grant
+or index. Its role holds no right on a core table, on a tenant index schema,
+even one created later, or on another plugin's schema. The columns below are
+frozen; an incompatible change comes as `plugin_api_v2`, next to v1.
+
+| View | Columns | Readers |
+| --- | --- | --- |
+| `tenants` | `id`, `slug`, `name`, `status` | tenant plugins |
+| `domains` | `tenant_id`, `hostname`, `status` | tenant plugins |
+| `organizations` | `tenant_id`, `id`, `slug`, `name`, `status` | tenant plugins |
+| `members` | `tenant_id`, `id`, `role` (`owner` or `member`), `status` | tenant plugins |
+| `memberships` | `tenant_id`, `organization_id`, `member_id`, `role`, `status` | tenant plugins |
+| `teams` | `tenant_id`, `organization_id`, `id`, `slug`, `name`, `status` | tenant plugins |
+| `team_memberships` | `tenant_id`, `organization_id`, `team_id`, `member_id`, `status` | tenant plugins |
+| `platform_tenants` | `id`, `slug`, `name`, `status` | platform plugins |
+| `platform_domains` | `tenant_id`, `hostname`, `status` | platform plugins |
+
+`status` is `active`, `suspended`, or `deleted` for a tenant, organization or
+member pending deletion. The tenant views show the rows of every tenant where
+the plugin is [active](#activation-and-lifecycle-hooks), offered and enabled,
+in one query; filter by `tenant_id`. During `OnEnable` the plugin is not
+active yet, so the views do not show that tenant. A plugin must not set
+`app.tenant_id`: the views then show nothing. The platform views show every
+tenant. A platform plugin reads no member, and a tenant plugin no platform
+view.
+
+```sql
+SELECT o.id, o.name
+FROM plugin_api_v1.organizations o
+WHERE o.tenant_id = $1 AND o.status = 'active';
+```
 
 ## Pages
 
@@ -537,10 +597,15 @@ A plugin runs under the account of the application, unsandboxed, and is
 trusted with the data of every tenant: it can read what that account can read,
 including the environment of the application process, and through the Host
 service it may read and write its settings for any tenant ID. Install only
-plugins you
-would trust as code running as that account. The host authenticates the gRPC
-connection (mutual TLS) and binds each Host service call to the plugin that
-makes it; the processes are not isolated from one another. Only the operator
+plugins you would trust as code running as that account. The database
+boundary of [Data](#data) binds the role a plugin is given, not the process:
+it keeps a well-behaved plugin, and its bugs, inside its schema and the
+views. Like every PostgreSQL role, a plugin role reads the system catalogs,
+which name schemas and roles: a tenant index schema carries its tenant ID,
+so a plugin can list the IDs of the tenants that have an index, though no
+name or row of theirs. The host authenticates the gRPC connection (mutual
+TLS) and binds each Host service call to the plugin that makes it; the
+processes are not isolated from one another. Only the operator
 may write to the plugins directory.
 
 ## Build, name and install

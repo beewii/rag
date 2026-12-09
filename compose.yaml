@@ -13,6 +13,8 @@ services:
       - postgres_data:/var/lib/postgresql
       - ./scripts/postgres/extensions.sql:/docker-entrypoint-initdb.d/001-extensions.sql:ro
       - ./scripts/postgres/ensure-roles.dev.sql:/docker-entrypoint-initdb.d/010-ensure-roles.dev.sql:ro
+      # make roles runs it for each plugin, outside the init scripts.
+      - ./scripts/postgres/ensure-plugin-role.dev.sql:/scripts/ensure-plugin-role.dev.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 2s
