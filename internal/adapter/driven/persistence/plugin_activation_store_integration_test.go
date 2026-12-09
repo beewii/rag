@@ -275,9 +275,27 @@ func TestPluginActivationStoreOffersAndActivations(t *testing.T) {
 	if err := owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM plugin_activations WHERE tenant_id=$1) + (SELECT count(*) FROM plugin_activation_events WHERE tenant_id=$1)`, tenantB).Scan(&before); err != nil || before == 0 {
 		t.Fatalf("tenant B holds %d plugin rows before its purge: %v", before, err)
 	}
+	// Tenant C is due too, after B: another worker purges it while B is
+	// notified, so C is neither notified nor purged twice.
+	deletionC, err := life.ScheduleDeletion(ctx, journalActor, "tenant", tenantC, tenantC, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := life.ConfirmExport(ctx, journalActor, "tenant", tenantC, tenantC, &domain.WriteCondition{UpdatedAtMicros: []int64{deletionC.DeletedAt.UnixMicro()}}, strings.Repeat("d", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE resource_deletions SET deleted_at=clock_timestamp()-interval '2 hours',purge_after=clock_timestamp()-interval '30 minutes' WHERE tenant_id=$1`, tenantC); err != nil {
+		t.Fatal(err)
+	}
 	purge := NewLifecycleStore(worker)
 	var noticed []string
 	purge.BeforeTenantPurge(func(ctx context.Context, tenant string) {
+		if tenant == tenantB {
+			var removed bool
+			if err := worker.QueryRow(ctx, `SELECT purge_resource('tenant', $1, $1)`, tenantC).Scan(&removed); err != nil || !removed {
+				t.Errorf("concurrent purge of C: %v, %v", removed, err)
+			}
+		}
 		recorded := []string{}
 		for plugin, activation := range state(tenant) {
 			if activation.Recorded {

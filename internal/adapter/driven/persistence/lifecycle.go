@@ -136,6 +136,17 @@ func (s *LifecycleStore) PurgeDue(ctx context.Context) (int, error) {
 	var failures []error
 	for _, k := range keys {
 		if k.kind == "tenant" && s.beforeTenantPurge != nil {
+			// Another worker may have purged the tenant since the batch was
+			// read, and the control plane recreated it: notify only a
+			// deletion still due.
+			var due bool
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pending_resource_purges() WHERE resource_type = 'tenant' AND tenant_id = $1)`, k.tenant).Scan(&due); err != nil {
+				failures = append(failures, fmt.Errorf("check tenant purge: %w", err))
+				continue
+			}
+			if !due {
+				continue
+			}
 			s.beforeTenantPurge(ctx, k.tenant)
 		}
 		var removed bool

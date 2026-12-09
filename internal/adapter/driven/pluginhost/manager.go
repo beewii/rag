@@ -59,7 +59,7 @@ type Activations interface {
 }
 
 // hookTimeout bounds one lifecycle hook call.
-const hookTimeout = 30 * time.Second
+const hookTimeout = 20 * time.Second
 
 // Grants records the default roles of the permissions a plugin declares,
 // keyed by permission, and never removes a grant.

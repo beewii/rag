@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/beewii/rag/internal/core/plugins/domain"
@@ -20,6 +21,7 @@ const (
 )
 
 type fakeStore struct {
+	mu          sync.Mutex
 	activations []domain.Activation
 	offers      []domain.Offer
 	withdrawn   []string
@@ -37,6 +39,8 @@ func (f *fakeStore) ReplaceOffer(_ context.Context, _ domain.PlatformActor, offe
 }
 
 func (f *fakeStore) Activations(context.Context, string) ([]domain.Activation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.activations, f.err
 }
 
@@ -255,4 +259,40 @@ type blockingHooks struct {
 func (b *blockingHooks) OnDisable(ctx context.Context, plugin, tenantID string) error {
 	<-b.release
 	return b.fakeHooks.OnDisable(ctx, plugin, tenantID)
+}
+
+// A withdrawal hook queued behind slower ones is skipped once a later offer
+// and enable turned the plugin on again for that tenant.
+func TestWithdrawalSkipsATenantActiveAgain(t *testing.T) {
+	store := &fakeStore{withdrawn: []string{tenant, other}}
+	release := make(chan struct{})
+	hooks := &blockingHooks{release: release}
+	service, err := New(store, hooks, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetOffer(context.Background(), domain.PlatformActor{PrincipalID: principal}, domain.Offer{Plugin: "reports"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	// Re-offered and enabled again before the hooks run: the fake store
+	// answers the same activation for every tenant.
+	store.mu.Lock()
+	store.activations = []domain.Activation{{Plugin: "reports", Offered: true, Enabled: true, Recorded: true}}
+	store.mu.Unlock()
+	close(release)
+	service.withdrawals.Wait()
+	if len(hooks.calls) != 0 {
+		t.Fatalf("stale disable hooks reached an active plugin: %v", hooks.calls)
+	}
+	// A failed read skips the hook rather than risk a stale one.
+	store.mu.Lock()
+	store.activations, store.err = nil, errors.New("down")
+	store.mu.Unlock()
+	if err := service.SetOffer(context.Background(), domain.PlatformActor{PrincipalID: principal}, domain.Offer{Plugin: "reports"}, 2); err != nil {
+		t.Fatal(err)
+	}
+	service.withdrawals.Wait()
+	if len(hooks.calls) != 0 {
+		t.Fatalf("hooks after a failed read: %v", hooks.calls)
+	}
 }

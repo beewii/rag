@@ -61,7 +61,17 @@ func (s *Service) SetOffer(ctx context.Context, actor domain.PlatformActor, offe
 		ctx = context.WithoutCancel(ctx)
 		s.withdrawals.Go(func() {
 			for _, tenant := range withdrawn {
-				s.disabled(ctx, offer.Plugin, tenant)
+				// A later offer and enable may have turned the plugin on
+				// again while earlier hooks ran: a stale disable would then
+				// reach an active plugin.
+				active, err := s.Active(ctx, tenant, offer.Plugin)
+				if err != nil {
+					s.logger.WarnContext(ctx, "plugin disable hook skipped", "plugin", offer.Plugin, "tenant_id", tenant, "error", err)
+					continue
+				}
+				if !active {
+					s.disabled(ctx, offer.Plugin, tenant)
+				}
 			}
 		})
 	}

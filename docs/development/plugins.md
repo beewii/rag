@@ -311,7 +311,8 @@ never offered and serves every tenant.
 
 The host calls the hooks of `pluginsdk` a plugin implements (`Enabler`,
 `Disabler`, `TenantPurger`, `Uninstaller`); a hook a plugin does not
-implement succeeds. Each call is bounded to 30 seconds and is never retried;
+implement succeeds. Each call is bounded to 20 seconds, within the write
+deadline of the request that waits on `OnEnable` or `OnDisable`, and is never retried;
 a hook on a process that has exited fails without restarting it.
 
 - `OnEnable(tenant)` runs when the owner enables the plugin, before the
@@ -323,14 +324,16 @@ a hook on a process that has exited fails without restarting it.
 - `OnDisable(tenant)` runs after the owner disables the plugin, once the
   change is committed, and after a withdrawn offer disables it for a tenant,
   then outside the platform administrator's request, one tenant after
-  another; a shutdown of the host can cut that series. Its error is logged;
+  another, skipping a tenant where a later offer and enable turned the
+  plugin on again meanwhile; a shutdown of the host can cut that series. Its error is logged;
   the plugin stays off. The hooks of one tenant are not serialized: when two
   changes race, as two owners disabling and enabling at once, an
   `OnDisable` may arrive after the `OnEnable` of the later activation.
 - `OnTenantPurge(tenant)` runs in the worker just before each attempt to
   purge a tenant, for every platform plugin and for every tenant plugin the
-  tenant enabled once, active or not. Its error is logged and never holds the
-  purge back; a failed purge calls it again on the next attempt.
+  tenant enabled once, active or not, once the worker has checked that the
+  deletion is still due. Its error is logged and never holds the purge back;
+  a failed purge calls it again on the next attempt.
 - `OnUninstall()` runs from `rag plugins uninstall <name>`, which starts the
   plugin alone with `PLUGIN_LIFECYCLE=uninstall`, calls the hook and stops
   it. Run it with the servers and the worker stopped, then remove the

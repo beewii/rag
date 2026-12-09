@@ -71,7 +71,8 @@
 // Options.Activations reports it active for, read on every call:
 // FailedPrecondition otherwise, Unavailable when the read fails. OnEnable,
 // OnDisable and OnTenantPurge call the lifecycle hooks of a running plugin,
-// each bounded to 30 seconds, an unimplemented hook counting as success and
+// each bounded to 20 seconds, within the write deadline of a request that
+// waits on one, an unimplemented hook counting as success and
 // an exited process as ErrUnavailable, without a restart; OnTenantPurge logs
 // each failure and returns nothing. Uninstall starts one plugin alone with
 // PLUGIN_LIFECYCLE=uninstall, calls OnUninstall and stops it, without Start.
