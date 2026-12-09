@@ -1183,25 +1183,30 @@ func TestPluginVariablesAreLoaded(t *testing.T) {
 func TestPluginDatabaseURLLogsInAsThePluginRole(t *testing.T) {
 	const secret = "sentinel-password"
 	long := strings.Repeat("a", 52)
+	verified := "@db:5432/rag?sslmode=verify-full"
 	for name, tc := range map[string]struct {
+		environment         Environment
 		plugin, value, want string
 	}{
-		"own role":            {"my-plugin", "postgres://rag_plugin_my-plugin:" + secret + "@db:5432/rag?sslmode=require", ""},
-		"postgresql scheme":   {"example", "postgresql://rag_plugin_example:" + secret + "@db/rag", ""},
-		"52 characters":       {long, "postgres://rag_plugin_" + long + ":" + secret + "@db/rag", ""},
-		"application role":    {"example", "postgres://rag_app:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
-		"migration owner":     {"example", "postgres://rag:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
-		"another plugin":      {"example", "postgres://rag_plugin_other:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
-		"no user":             {"example", "postgres://db/rag?password=" + secret, "must be a postgres:// URL with a user"},
-		"user parameter":      {"example", "postgres://rag_plugin_example:" + secret + "@db/rag?user=rag_app", "not in a user parameter"},
-		"keyword string":      {"example", "host=db user=rag_plugin_example password=" + secret, "must be a postgres:// URL with a user"},
-		"malformed":           {"example", "postgres://rag_plugin_example:" + secret + "@db:port/rag", "must be a postgres:// URL with a user"},
-		"other scheme":        {"example", "mysql://rag_plugin_example:" + secret + "@db/rag", "must be a postgres:// URL with a user"},
-		"53 characters":       {long + "b", "postgres://rag_plugin_" + long + "b:" + secret + "@db/rag", "cannot have a database role"},
-		"platform group name": {"platform", "postgres://rag_plugin_platform:" + secret + "@db/rag", "cannot have a database role"},
+		"own role":            {Development, "my-plugin", "postgres://rag_plugin_my-plugin:" + secret + "@db:5432/rag?sslmode=require", ""},
+		"postgresql scheme":   {Development, "example", "postgresql://rag_plugin_example:" + secret + "@db/rag", ""},
+		"52 characters":       {Development, long, "postgres://rag_plugin_" + long + ":" + secret + "@db/rag", ""},
+		"production verified": {Production, "example", "postgres://rag_plugin_example:" + secret + verified, ""},
+		"production disabled": {Production, "example", "postgres://rag_plugin_example:" + secret + "@db/rag?sslmode=disable", "must set sslmode=verify-full"},
+		"production default":  {Production, "example", "postgres://rag_plugin_example:" + secret + "@db/rag", "must set sslmode=verify-full"},
+		"application role":    {Production, "example", "postgres://rag_app:" + secret + verified, "must log in as role rag_plugin_example"},
+		"migration owner":     {Development, "example", "postgres://rag:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
+		"another plugin":      {Development, "example", "postgres://rag_plugin_other:" + secret + "@db/rag", "must log in as role rag_plugin_example"},
+		"no user":             {Development, "example", "postgres://db/rag?password=" + secret, "must be a postgres:// URL with a user"},
+		"user parameter":      {Development, "example", "postgres://rag_plugin_example:" + secret + "@db/rag?user=rag_app", "not in a user parameter"},
+		"keyword string":      {Development, "example", "host=db user=rag_plugin_example password=" + secret, "must be an absolute PostgreSQL URL"},
+		"malformed":           {Development, "example", "postgres://rag_plugin_example:" + secret + "@db:port/rag", "must be an absolute PostgreSQL URL"},
+		"other scheme":        {Development, "example", "mysql://rag_plugin_example:" + secret + "@db/rag", "scheme must be postgres or postgresql"},
+		"53 characters":       {Development, long + "b", "postgres://rag_plugin_" + long + "b:" + secret + "@db/rag", "cannot have a database role"},
+		"platform group name": {Development, "platform", "postgres://rag_plugin_platform:" + secret + "@db/rag", "cannot have a database role"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cfg := Config{PluginEnv: PluginVariables{tc.plugin: {"DATABASE_URL": tc.value}}}
+			cfg := Config{Environment: tc.environment, PluginEnv: PluginVariables{tc.plugin: {"DATABASE_URL": tc.value}}}
 			err := cfg.Validate()
 			if tc.want == "" {
 				if err != nil && strings.Contains(err.Error(), "DATABASE_URL") {

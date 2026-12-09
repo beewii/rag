@@ -332,14 +332,19 @@ func testPluginAPIViews(t *testing.T, databaseURL string, restricted bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = engine.Close(); _ = engineDB.Close() })
-	if err := engine.Steps(-1); err != nil {
-		t.Fatalf("roll back 000041: %v", err)
+	latest, _, err := engine.Version()
+	if err != nil || latest < 41 {
+		t.Fatalf("migration version = %d, %v", latest, err)
+	}
+	after := int(latest) - 40
+	if err := engine.Steps(-after); err != nil {
+		t.Fatalf("roll back to 000040: %v", err)
 	}
 	if got := queryStrings(t, f.owner, `SELECT nspname FROM pg_namespace WHERE nspname = 'plugin_api_v1'`); len(got) != 0 {
 		t.Fatalf("plugin_api_v1 survives its rollback")
 	}
-	if err := engine.Steps(1); err != nil {
-		t.Fatalf("apply 000041 again: %v", err)
+	if err := engine.Steps(after); err != nil {
+		t.Fatalf("apply 000041 and later again: %v", err)
 	}
 	if got := queryStrings(t, reports, `SELECT body FROM "plugin_team-reports".notes`); !slices.Equal(got, []string{"kept"}) {
 		t.Fatalf("plugin data after a rollback = %v", got)

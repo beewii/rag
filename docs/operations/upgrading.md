@@ -42,7 +42,12 @@ Migration `000041` needs the groups `rag_plugin` and `rag_plugin_platform`,
 plugin is installed: create them before upgrading, as
 [Deployment](deployment.md#plugin-roles) shows, with the role and schema of
 each plugin that keeps data. Its rollback drops the `plugin_api_v1` views and
-keeps every plugin role, schema and its data.
+keeps every plugin role, schema and its data. A plugin object that depends on
+a view, such as a plugin's own view over `plugin_api_v1.members`, makes the
+rollback stop with a dependency error that names it, before anything is
+dropped. The version stays marked dirty: drop that object, or uninstall the
+plugin, run `UPDATE schema_migrations SET dirty = false` as the owner, then
+roll back again.
 
 ## Rollback
 

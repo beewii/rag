@@ -372,13 +372,14 @@
 // deletion; the audit stays out of tenancy_events. plugin_enabled_tenants(),
 // owner-run and granted to the application role outside any tenant context,
 // lists the tenants that enabled a plugin; plugin_activated_tenants() lists
-// those it serves, for the plugin its session role rag_plugin_<name> names. PluginActivationStore locks the offer row:
-// ReplaceOffer holds it for update and turns the plugin off, in the same
-// transaction, for every live tenant the new offer leaves out, while Enable
-// holds it in share mode, so the two serialize. OfferToAllTenants records an
-// offer to every tenant without an actor and widens a narrower one; an offer
-// to every tenant already recorded keeps its revision. LifecycleStore.PurgeDue calls
-// the notice set by BeforeTenantPurge before each tenant purge it attempts,
+// those it serves, for the plugin its session role rag_plugin_<name> names.
+// PluginActivationStore locks the offer row: ReplaceOffer holds it for update
+// and turns the plugin off, in the same transaction, for every live tenant
+// the new offer leaves out, while Enable holds it in share mode, so the two
+// serialize. OfferToAllTenants records an offer to every tenant without an
+// actor and widens a narrower one; an offer to every tenant already recorded
+// keeps its revision. LifecycleStore.PurgeDue calls the notice set by
+// BeforeTenantPurge before each tenant purge it attempts,
 // once pending_resource_purges confirms the deletion is still due.
 // The rollback refuses while offers, activations or audit rows remain.
 //

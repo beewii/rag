@@ -96,7 +96,8 @@ shell, or set `FullDocument` and answer a whole document; an anonymous route
 always sets it. The host refuses any other declaration until it serves it: a
 route on the other host of its scope, a principal route of a tenant plugin, a
 member route of a platform plugin, a navigation entry that leads to an
-anonymous route, and any slot, event type, command or extension service. No plugin runs with part of its manifest ignored.
+anonymous route, and any slot, event type, command or extension service. No
+plugin runs with part of its manifest ignored.
 
 | Field | Meaning and rule |
 | --- | --- |
@@ -181,8 +182,8 @@ so the key names its plugin whatever the directory holds. The plural
 - The values are read when the host starts; a restarted plugin gets the same
   ones.
 - `DATABASE_URL` is checked: a `postgres://` URL that logs in as the
-  plugin's own role `rag_plugin_<name>`, with no `user` parameter, or every
-  command refuses to start, so a plugin never receives a role of the host
+  plugin's own role `rag_plugin_<name>`, with no `user` parameter and, in
+  production, `sslmode=verify-full`, or every command refuses to start, so a plugin never receives a role of the host
   (see [Data](#data)).
 
 `pluginsdk.Serve` points `slog.Default` at stderr in the format go-plugin
@@ -593,8 +594,12 @@ service it may read and write its settings for any tenant ID. Install only
 plugins you would trust as code running as that account. The database
 boundary of [Data](#data) binds the role a plugin is given, not the process:
 it keeps a well-behaved plugin, and its bugs, inside its schema and the
-views. The host authenticates the gRPC connection (mutual TLS) and binds each Host service call to the plugin that
-makes it; the processes are not isolated from one another. Only the operator
+views. Like every PostgreSQL role, a plugin role reads the system catalogs,
+which name schemas and roles: a tenant index schema carries its tenant ID,
+so a plugin can list the IDs of the tenants that have an index, though no
+name or row of theirs. The host authenticates the gRPC connection (mutual
+TLS) and binds each Host service call to the plugin that makes it; the
+processes are not isolated from one another. Only the operator
 may write to the plugins directory.
 
 ## Build, name and install
