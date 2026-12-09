@@ -63,6 +63,19 @@
 // mounts before it is resolved (503 when the activations cannot be read), and
 // its navigation entries and console link are hidden.
 //
+// With Options.PluginSlots, the organization home renders the tenant.home
+// slot for every member, and GET /admin the tenant.console.overview slot,
+// of every loaded tenant plugin that declares it and is active for the
+// tenant, read on the request, when the viewer is granted its permission,
+// if any, with the roles of a member page or of the tenant console. The
+// plugins answer concurrently under Options.PluginSlotTimeout; a failure, a
+// timeout or an empty answer leaves that plugin out and the page at 200. The
+// HTML is inserted as is, in plugin name order, under the host Content
+// Security Policy. With Options.PluginEvents, /platform/plugins shows the
+// delivery of each plugin with event types: the last delivery, the event it
+// retries, its failed events and any history lost; a failed read says so
+// and keeps the page.
+//
 // When Options.Plugins is set, four signed-in mounts forward any method to a
 // plugin UI, inside every global middleware: /plugins/{plugin}/
 // (administration routes of a tenant plugin, behind manage_plugins, with the

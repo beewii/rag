@@ -11,6 +11,7 @@ import (
 	searchdomain "github.com/beewii/rag/internal/core/search/domain"
 	sourcedomain "github.com/beewii/rag/internal/core/sources/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
 func (h *handler) home(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +125,7 @@ func (h *handler) homeOverview(r *http.Request, access tenantdomain.Organization
 			state.Collections, state.CollectionsRead = len(collections), true
 		}
 	}
+	state.Slots = h.pluginSlots(r, pluginsdk.SlotTenantHome, organizationPluginRoles(r, access), organization.Slug)
 	// Only the home of a reader lists the readable collections.
 	if h.searchConsole != nil && !state.Administrative() {
 		if scope, err := searchdomain.NewScope(organization.TenantID, organization.ID); err != nil {

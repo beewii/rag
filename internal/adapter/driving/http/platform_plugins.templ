@@ -97,6 +97,13 @@ templ platformPluginsMain(state platformPluginsState) {
 							<div class="text-sm">
 								<h2 class="font-medium">{ t(ctx, "platform.plugins.events") }</h2>
 								<p class="mt-1 font-mono text-xs text-muted-foreground">{ strings.Join(plugin.Manifest.EventTypes, ", ") }</p>
+								if state.EventsFailed {
+									<p class="mt-1 text-xs text-destructive">{ t(ctx, "platform.plugins.events.unreadable") }</p>
+								} else if delivery, ok := state.Events[plugin.Name]; ok {
+									@pluginEventStatus(delivery)
+								} else if state.Events != nil {
+									<p class="mt-1 text-xs text-muted-foreground">{ t(ctx, "platform.plugins.events.not_started") }</p>
+								}
 							</div>
 						}
 					</li>
@@ -132,4 +139,26 @@ templ pluginOfferForm(plugin string, offer plugindomain.Offer, tenants []platfor
 			}
 		</div>
 	</form>
+}
+
+// pluginEventStatus shows where the delivery of one plugin's events stands:
+// its last delivery, the event it retries, the events it failed and any
+// history the retention pruned before it received it.
+templ pluginEventStatus(delivery plugindomain.EventStatus) {
+	<ul class="mt-1 grid gap-1 text-xs text-muted-foreground" data-event-status={ delivery.Plugin }>
+		if delivery.LastDeliveredAt != nil {
+			<li>{ t(ctx, "platform.plugins.events.delivered", eventTime(*delivery.LastDeliveredAt)) }</li>
+		} else {
+			<li>{ t(ctx, "platform.plugins.events.none_delivered") }</li>
+		}
+		if delivery.Attempts > 0 && delivery.PendingSequence != 0 {
+			<li class="text-warning-strong">{ t(ctx, "platform.plugins.events.retrying", strconv.FormatInt(delivery.PendingSequence, 10), delivery.Attempts, t(ctx, eventFailureKey(delivery.LastError)), eventTime(delivery.NextAttemptAt)) }</li>
+		}
+		if delivery.Failures > 0 && delivery.LastFailureAt != nil {
+			<li class="text-destructive">{ t(ctx, "platform.plugins.events.failed", delivery.Failures, eventTime(*delivery.LastFailureAt)) }</li>
+		}
+		if delivery.HistoryLostAt != nil {
+			<li class="text-destructive">{ t(ctx, "platform.plugins.events.history_lost", eventTime(*delivery.HistoryLostAt)) }</li>
+		}
+	</ul>
 }

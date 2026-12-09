@@ -95,6 +95,61 @@ func TestPluginsConfigurationDefaults(t *testing.T) {
 	if cfg.PluginsDir != "" || cfg.PluginsStartTimeout != 10*time.Second || cfg.PluginsRestartCooldown != 30*time.Second || cfg.PluginsMemLimit != "" {
 		t.Fatalf("plugins defaults = %q %s %s %q", cfg.PluginsDir, cfg.PluginsStartTimeout, cfg.PluginsRestartCooldown, cfg.PluginsMemLimit)
 	}
+	if cfg.PluginsEventTimeout != 10*time.Second || cfg.PluginsEventMaxAttempts != 8 || cfg.PluginsSlotTimeout != 500*time.Millisecond {
+		t.Fatalf("plugin event and slot defaults = %s %d %s", cfg.PluginsEventTimeout, cfg.PluginsEventMaxAttempts, cfg.PluginsSlotTimeout)
+	}
+}
+
+func TestPluginsEventAndSlotBounds(t *testing.T) {
+	clearAuthEnvironment(t)
+	base, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name  string
+		set   func(*Config)
+		valid bool
+	}{
+		{"event timeout at minimum", func(c *Config) { c.PluginsEventTimeout = time.Second }, true},
+		{"event timeout at maximum", func(c *Config) { c.PluginsEventTimeout = 2 * time.Minute }, true},
+		{"event timeout zero", func(c *Config) { c.PluginsEventTimeout = 0 }, false},
+		{"event timeout too long", func(c *Config) { c.PluginsEventTimeout = 2*time.Minute + time.Second }, false},
+		{"one attempt", func(c *Config) { c.PluginsEventMaxAttempts = 1 }, true},
+		{"hundred attempts", func(c *Config) { c.PluginsEventMaxAttempts = 100 }, true},
+		{"zero attempts", func(c *Config) { c.PluginsEventMaxAttempts = 0 }, false},
+		{"too many attempts", func(c *Config) { c.PluginsEventMaxAttempts = 101 }, false},
+		{"slot timeout at minimum", func(c *Config) { c.PluginsSlotTimeout = 50 * time.Millisecond }, true},
+		{"slot timeout at maximum", func(c *Config) { c.PluginsSlotTimeout = 5 * time.Second }, true},
+		{"slot timeout too short", func(c *Config) { c.PluginsSlotTimeout = 49 * time.Millisecond }, false},
+		{"slot timeout too long", func(c *Config) { c.PluginsSlotTimeout = 5*time.Second + 1 }, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := base
+			test.set(&cfg)
+			if err := cfg.Validate(); (err == nil) != test.valid {
+				t.Fatalf("Validate() error = %v, want valid %t", err, test.valid)
+			}
+		})
+	}
+}
+
+func TestPluginsEventSettingsReadTheEnvironment(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv("RAG_PLUGINS_EVENT_TIMEOUT", "30s")
+	t.Setenv("RAG_PLUGINS_EVENT_MAX_ATTEMPTS", "3")
+	t.Setenv("RAG_PLUGINS_SLOT_TIMEOUT", "1s")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PluginsEventTimeout != 30*time.Second || cfg.PluginsEventMaxAttempts != 3 || cfg.PluginsSlotTimeout != time.Second {
+		t.Fatalf("settings = %s %d %s", cfg.PluginsEventTimeout, cfg.PluginsEventMaxAttempts, cfg.PluginsSlotTimeout)
+	}
+	t.Setenv("RAG_PLUGINS_EVENT_MAX_ATTEMPTS", "many")
+	if _, err := Load(); err == nil {
+		t.Fatal("a malformed attempt count was accepted")
+	}
 }
 
 // The environment cannot carry NUL, but Validate also guards a Config built

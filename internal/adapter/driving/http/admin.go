@@ -8,6 +8,7 @@ import (
 	"github.com/beewii/rag/internal/adapter/driving/http/components/appshell"
 	authdomain "github.com/beewii/rag/internal/core/auth/domain"
 	tenantdomain "github.com/beewii/rag/internal/core/tenancy/domain"
+	"github.com/beewii/rag/pkg/pluginsdk"
 )
 
 // auditPageSize is one screen of the audit trail. The service clamps anything
@@ -104,6 +105,7 @@ func (h *handler) adminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := adminOrganizationsState{Organizations: organizations, Writable: h.localResource("organization"), ConsoleURL: h.consoleURL}
+	state.Slots = h.pluginSlots(r, pluginsdk.SlotTenantConsoleOverview, tenantPluginRoles(r), "")
 	state.Shell = h.tenantShell(r, sectionOrganizations, appshell.Crumb{Label: t(r.Context(), "nav.organizations")})
 	h.renderPageOrFragment(w, r, http.StatusOK, adminOrganizationsPage(state), adminOrganizationsMain(state))
 }

@@ -17,5 +17,16 @@
 // enabled once is told through OnTenantPurge, which never blocks the purge.
 // Activation changes are audited apart from the tenancy audit trail.
 //
+// The Dispatcher delivers the change feed to the plugins that subscribe to
+// it, one loop per plugin in serve: at least once and in order, one event at
+// a time, the same event again after a failure with a delay doubling from
+// five seconds to fifteen minutes, until the attempt limit records it as
+// failed and moves past it. A new subscriber starts at the feed horizon. A
+// tenant plugin receives the events of the tenants it is active for, read
+// before every attempt; an inactive tenant's event is skipped, and an
+// activation that cannot be read keeps the event waiting without counting an
+// attempt. The store leases each delivery, so replicas deliver an event once
+// unless a lease expires during a call.
+//
 // The context depends on the standard library only.
 package plugins

@@ -25,9 +25,11 @@
 // serve: a route off the plugin's host (tenant host for a tenant plugin, base
 // host for a platform plugin), a principal route of a tenant plugin, a member
 // route of a platform plugin, an anonymous route that is not a whole
-// document, a navigation entry that leads to no signed-in route, slots,
-// event types, extension services, and any command other than the five
-// tenancy commands. A data schema version is
+// document, a navigation entry that leads to no signed-in route, a slot of
+// a platform plugin or one the host does not render (tenant.home and
+// tenant.console.overview only), and any command other than the five
+// tenancy commands. Extension services are full gRPC service names, unique,
+// outside the packages the connection reserves. A data schema version is
 // accepted for information: the plugin migrates its own schema. After
 // Initialize, a plugin that declares routes must report a UI port. A process
 // whose manifest is accepted records the default roles of its permissions
@@ -87,6 +89,17 @@
 // (FailedPrecondition), the whole bootstrap set for CreateTenant. The actor
 // is urn:rag:actor:plugin:<verified name> with a fresh request ID. Without
 // Options.Tenancy a call that passes these checks answers Unimplemented.
+//
+// HandleEvent hands a plugin one change, identifiers only, if the process
+// declares its type (ErrUndeclared otherwise); Subscription reads the event
+// types of the live process. RenderSlot asks a running tenant plugin for a
+// slot it declares under the caller's deadline and never restarts an exited
+// one (ErrUnavailable): a page cannot wait for a start. Extension returns
+// the connection on which the live process serves an extension service its
+// manifest declares (ErrUndeclared otherwise); the connection dies with the
+// process, so a caller asks again for every call, and the adapter of a
+// tenant plugin's extension point checks the activation first. HandleEvent
+// and Extension restart an exited process as UITarget does.
 //
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin

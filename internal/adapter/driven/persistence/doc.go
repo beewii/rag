@@ -411,4 +411,19 @@
 // tenant.limits_changed fact takes no feed sequence and is never published.
 // Account activations in the console and provisioning stores check it after
 // lockTenantOwners, which PlatformStore.SetTenantLimits takes too.
+//
+// Migration 000044 adds plugin_event_cursors, the position of each plugin
+// in the change feed with the event it retries, its failed attempts, the time
+// of the next one and a lease, and plugin_event_failures, the events a plugin
+// failed every attempt of, identifiers only, the last 100 per plugin: both
+// instance data without tenant or RLS, read and written by the application
+// role. It reads no publication row: next_plugin_event, owner-run, returns
+// the horizon, the retention floor and the first event of the given types
+// after a sequence in one snapshot, and the role may refresh the horizon.
+// PluginEventStore places a new plugin at the horizon it settles just
+// before, claims under FOR UPDATE SKIP LOCKED with a lease committed before
+// any call, moves the cursor to the horizon when no event of its types is
+// left, marks history_lost_at when retention passed the cursor, and applies
+// an outcome only under the lease of the claim (ErrLeaseLost otherwise).
+// The rollback drops the cursors, so every plugin starts at the horizon again.
 package persistence

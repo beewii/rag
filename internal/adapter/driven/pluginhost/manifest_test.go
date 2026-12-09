@@ -113,6 +113,28 @@ func TestValidateManifestRedirectOrigins(t *testing.T) {
 	}
 }
 
+func TestValidateManifestExtensionServices(t *testing.T) {
+	for _, names := range [][]string{{"acme.billing.v1.Invoices"}, {"acme.v1.A", "acme.v1.B"}, {"a_b.C"}} {
+		assertValidation(t, validateManifest(&pluginv1.Descriptor{ExtensionServices: names}), "")
+	}
+	for name, test := range map[string]struct {
+		names []string
+		want  string
+	}{
+		"no package":     {[]string{"Invoices"}, "extension_services[0]: \"Invoices\" is not the full name"},
+		"empty":          {[]string{""}, "extension_services[0]"},
+		"malformed":      {[]string{"acme..Invoices"}, "extension_services[0]"},
+		"plugin sdk":     {[]string{"pluginsdk.v1.Plugin"}, "extension_services[0]: \"pluginsdk.v1.Plugin\" is in a package the plugin connection reserves"},
+		"broker":         {[]string{"plugin.GRPCBroker"}, "reserves"},
+		"grpc health":    {[]string{"grpc.health.v1.Health"}, "reserves"},
+		"declared twice": {[]string{"acme.v1.A", "acme.v1.A"}, "extension_services[1]: \"acme.v1.A\" is declared twice"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertValidation(t, validateManifest(&pluginv1.Descriptor{ExtensionServices: test.names}), test.want)
+		})
+	}
+}
+
 func TestValidateManifestEventTypes(t *testing.T) {
 	for _, value := range []string{"member.updated.v1", "tenant_domain.status_changed.v1", "member.updated.v12"} {
 		assertValidation(t, validateManifest(&pluginv1.Descriptor{EventTypes: []string{value}}), "")
@@ -186,13 +208,16 @@ func TestRefuseUnserved(t *testing.T) {
 		"navigation":               {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/", tenantHost, adminAccess)}, Navigation: entry("/invoices")}, ""},
 		"navigation to public":     {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/", tenantHost, adminAccess), page("/pricing", tenantHost, anonymous)}, Navigation: entry("/pricing/annual")}, "navigation[0].path"},
 		"redirect origins":         {&pluginv1.Descriptor{RedirectOrigins: []string{"https://pay.example.com"}}, ""},
-		"slots":                    {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home"}}}, "slots:"},
-		"event types":              {&pluginv1.Descriptor{EventTypes: []string{"member.updated.v1"}}, "event_types:"},
+		"slots":                    {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home"}, {Name: "tenant.console.overview"}}}, ""},
+		"unknown slot":             {&pluginv1.Descriptor{Slots: []*pluginv1.Slot{{Name: "tenant.home"}, {Name: "admin.overview"}}}, `slots[1].name: this host renders no slot "admin.overview"`},
+		"platform slot":            {&pluginv1.Descriptor{Scope: platformScope, Slots: []*pluginv1.Slot{{Name: "tenant.home"}}}, "slots[0]: a platform plugin renders no slot"},
+		"event types":              {&pluginv1.Descriptor{EventTypes: []string{"member.updated.v1"}}, ""},
+		"platform event types":     {&pluginv1.Descriptor{Scope: platformScope, EventTypes: []string{"tenant.created.v1"}}, ""},
 		"tenancy commands":         {&pluginv1.Descriptor{Scope: platformScope, Commands: []string{"CreateTenant", "SetTenantStatus", "ScheduleTenantDeletion", "CancelTenantDeletion", "SetTenantLimits"}}, ""},
 		"unknown command":          {&pluginv1.Descriptor{Scope: platformScope, Commands: []string{"CreateTenant", "DeleteEverything"}}, `commands[1]: this host serves no command "DeleteEverything"`},
 		"data schema":              {&pluginv1.Descriptor{DataSchemaVersion: 1}, ""},
 		"platform data schema":     {&pluginv1.Descriptor{Scope: platformScope, DataSchemaVersion: 3}, ""},
-		"extension services":       {&pluginv1.Descriptor{ExtensionServices: []string{"acme.v1.Billing"}}, "extension_services:"},
+		"extension services":       {&pluginv1.Descriptor{ExtensionServices: []string{"acme.v1.Billing"}}, ""},
 		"platform navigation host": {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{framed("/", baseHost, adminAccess)}, Navigation: entry("/x")}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

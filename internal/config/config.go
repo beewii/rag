@@ -115,6 +115,13 @@ type Config struct {
 	PluginsRestartCooldown time.Duration `env:"PLUGINS_RESTART_COOLDOWN" envDefault:"30s"`
 	PluginsMemLimit        string        `env:"PLUGINS_MEM_LIMIT" envDefault:""`
 	PluginsSecretKey       string        `env:"PLUGINS_SECRET_KEY" envDefault:""`
+	// PluginsEventTimeout bounds one event delivery; PluginsEventMaxAttempts
+	// is how many failed deliveries of one event a plugin gets before serve
+	// records the failure and moves on. PluginsSlotTimeout bounds the
+	// rendering of the plugin slots of one page.
+	PluginsEventTimeout     time.Duration `env:"PLUGINS_EVENT_TIMEOUT" envDefault:"10s"`
+	PluginsEventMaxAttempts int           `env:"PLUGINS_EVENT_MAX_ATTEMPTS" envDefault:"8"`
+	PluginsSlotTimeout      time.Duration `env:"PLUGINS_SLOT_TIMEOUT" envDefault:"500ms"`
 	// PluginEnv holds every RAG_PLUGIN_<NAME>__<VAR> variable by plugin
 	// name, then by VAR, with its value verbatim: RAG_PLUGIN_MY_PLUGIN__TOKEN
 	// is PluginEnv["my-plugin"]["TOKEN"]. The plugin host passes them to that
@@ -462,6 +469,17 @@ func (c Config) Validate() error {
 	}
 	if c.PluginsRestartCooldown < time.Second || c.PluginsRestartCooldown > time.Hour {
 		errs = append(errs, errors.New("plugins restart cooldown must be between one second and one hour"))
+	}
+	if c.PluginsEventTimeout < time.Second || c.PluginsEventTimeout > 2*time.Minute {
+		errs = append(errs, errors.New("plugins event timeout must be between one second and two minutes"))
+	}
+	if c.PluginsEventMaxAttempts < 1 || c.PluginsEventMaxAttempts > 100 {
+		errs = append(errs, errors.New("plugins event max attempts must be between 1 and 100"))
+	}
+	// A page waits for its slots: the bound stays well under the write
+	// timeout of the public server.
+	if c.PluginsSlotTimeout < 50*time.Millisecond || c.PluginsSlotTimeout > 5*time.Second {
+		errs = append(errs, errors.New("plugins slot timeout must be between 50 milliseconds and five seconds"))
 	}
 	if c.PluginsSecretKey != "" {
 		if key, err := base64.StdEncoding.DecodeString(c.PluginsSecretKey); err != nil || len(key) != 32 {

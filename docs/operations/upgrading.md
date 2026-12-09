@@ -73,7 +73,10 @@ feature say which. In particular:
   activation or activation audit row exists;
 - the plugin tenancy commands (`000042`) refuse to roll back while a platform
   fact names a plugin, and the member limit (`000043`) while a tenant has a
-  limit.
+  limit;
+- rolling back plugin events (`000044`) discards the position of every
+  plugin in the change feed and its failed events: after migrating up again,
+  each plugin starts at the feed horizon and misses the events in between.
 
 ## Source URL requirement
 

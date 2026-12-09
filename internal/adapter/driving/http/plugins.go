@@ -520,6 +520,18 @@ func (h *handler) renderPlatformPlugins(w http.ResponseWriter, r *http.Request, 
 		}
 		state.Offers = offers
 	}
+	// A failed read of the delivery state never hides the plugins.
+	if h.pluginEvents != nil && slices.ContainsFunc(state.Plugins, func(plugin PluginInfo) bool { return len(plugin.Manifest.EventTypes) > 0 }) {
+		statuses, err := h.pluginEvents.Statuses(r.Context())
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "read plugin event statuses", "error", err)
+			state.EventsFailed = true
+		}
+		state.Events = map[string]plugindomain.EventStatus{}
+		for _, status := range statuses {
+			state.Events[status.Plugin] = status
+		}
+	}
 	h.renderPageOrFragment(w, r, status, platformPluginsPage(state), platformPluginsMain(state))
 }
 

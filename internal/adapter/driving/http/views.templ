@@ -120,6 +120,21 @@ templ organizationMain(state organizationState) {
 		} else {
 			@homeReader(state)
 		}
+		@pluginSlotBlocks(state.Slots)
+	}
+}
+
+// pluginSlotBlocks inserts the HTML tenant plugins answered for a slot as
+// it is, like a framed plugin page, under the host Content Security Policy.
+templ pluginSlotBlocks(slots []pluginSlot) {
+	if len(slots) > 0 {
+		<div class="mt-8 grid gap-4">
+			for _, slot := range slots {
+				<section data-plugin-slot={ slot.Plugin }>
+					@templ.Raw(slot.HTML)
+				</section>
+			}
+		</div>
 	}
 }
 
@@ -288,6 +303,11 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 		@pageHeader(t(ctx, "nav.organizations"), t(ctx, "admin.organizations.intro"))
 		if !state.Writable {
 			@managedNotice(t(ctx, "managed.organizations"), state.ConsoleURL)
+		}
+		if len(state.Slots) > 0 {
+			<div class="mb-6">
+				@pluginSlotBlocks(state.Slots)
+			</div>
 		}
 		<ul class="bw-panel divide-y divide-border overflow-hidden">
 			for _, organization := range state.Organizations {
