@@ -305,6 +305,26 @@ func TestPrincipalAndPlatformPluginPages(t *testing.T) {
 		t.Fatal("a refused request reached the plugin")
 	}
 
+	// The pages of the base host list the granted entries of platform
+	// plugins: /platform the administration ones, /tenants the principal
+	// ones, so a plugin without a console is reached too.
+	for _, test := range []struct{ path, want, absent string }{
+		{"/platform", `href="/platform/plugins/portal/"`, `href="/me/plugins/portal/account"`},
+		{"/tenants", `href="/me/plugins/portal/account"`, `href="/platform/plugins/portal/"`},
+	} {
+		for _, fragment := range []bool{false, true} {
+			request := platformRequest(http.MethodGet, test.path, nil, false)
+			if fragment {
+				boosted(request)
+			}
+			response := serve(handler, request)
+			assertDocumentShape(t, response, fragment)
+			if body := response.Body.String(); response.Code != http.StatusOK || !strings.Contains(body, test.want) || strings.Contains(body, test.absent) {
+				t.Fatalf("%s fragment=%v: %d %s", test.path, fragment, response.Code, body)
+			}
+		}
+	}
+
 	// A principal without the platform role reaches a principal route that
 	// names no permission, with no permission stated.
 	auth.identity = authdomain.Identity{PrincipalID: "00000000-0000-0000-0000-000000000399"}
@@ -315,6 +335,9 @@ func TestPrincipalAndPlatformPluginPages(t *testing.T) {
 	}
 	if strings.Contains(response.Body.String(), "Operations") {
 		t.Fatal("the console entry is listed for a principal without the grant")
+	}
+	if body := serve(handler, platformRequest(http.MethodGet, "/tenants", nil, false)).Body.String(); !strings.Contains(body, `href="/me/plugins/portal/account"`) || strings.Contains(body, "Operations") {
+		t.Fatalf("tenant picker of a principal without the grant: %s", body)
 	}
 	// Signed out, the principal mount follows sign-in.
 	anonymous := httptest.NewRequest(http.MethodGet, "http://app.localhost:8080/me/plugins/portal/account", nil)
@@ -460,7 +483,7 @@ func TestPluginRedirectOrigins(t *testing.T) {
 	get := func() *httptest.ResponseRecorder {
 		return serve(handler, pluginRequest(http.MethodPost, "/o/main/plugins/reports/view", nil, false))
 	}
-	for _, target := range []string{"https://pay.example.com/session/42?code=x", "https://pay.example.com:443/", "https://checkout.example.com:8443/c"} {
+	for _, target := range []string{"https://pay.example.com/session/42?code=x", "https://pay.example.com:443/", "https://pay.example.com:0443/", "https://checkout.example.com:8443/c"} {
 		respond = redirect("Location", target)
 		if response := get(); response.Code != http.StatusSeeOther || response.Header().Get("Location") != target {
 			t.Errorf("declared %s: %d %q", target, response.Code, response.Header().Get("Location"))

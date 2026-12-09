@@ -115,20 +115,16 @@ func declaredRedirect(target string, origins []string) bool {
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Opaque != "" || parsed.Host == "" {
 		return false
 	}
-	host, port := parsed.Hostname(), parsed.Port()
-	if port == "" && !strings.HasSuffix(parsed.Host, ":") {
-		port = "443"
+	port, ok := effectivePort(parsed)
+	if !ok {
+		return false
 	}
 	for _, origin := range origins {
 		declared, err := url.Parse(origin)
 		if err != nil {
 			continue
 		}
-		declaredPort := declared.Port()
-		if declaredPort == "" {
-			declaredPort = "443"
-		}
-		if strings.EqualFold(declared.Hostname(), host) && declaredPort == port {
+		if declaredPort, ok := effectivePort(declared); ok && strings.EqualFold(declared.Hostname(), parsed.Hostname()) && declaredPort == port {
 			return true
 		}
 	}
@@ -192,6 +188,17 @@ func (h *handler) framePluginResponse(w http.ResponseWriter, r *http.Request, re
 		w.Header().Set("Content-Security-Policy", contentSecurityPolicy(append(slices.Clone(h.formActionOrigins), origins...)))
 	}
 	return nil
+}
+
+// effectivePort returns the port of an https URL as a number, 443 when it
+// names none. An empty port after a colon is refused.
+func effectivePort(target *url.URL) (int, bool) {
+	raw := target.Port()
+	if raw == "" {
+		return 443, !strings.HasSuffix(target.Host, ":")
+	}
+	port, err := strconv.Atoi(raw)
+	return port, err == nil
 }
 
 // frameableStatus reports a status whose answer is a page: a success with

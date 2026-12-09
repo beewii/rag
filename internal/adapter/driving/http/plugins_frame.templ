@@ -38,20 +38,26 @@ templ pluginFrameMain(frame pluginFrame) {
 					</div>
 				</div>
 			</div>
-			if len(frame.Navigation) > 0 {
-				<nav aria-label={ t(ctx, "nav.group.plugins") } class="mt-4 flex flex-wrap gap-4 text-sm">
-					for _, item := range frame.Navigation {
-						if item.Current {
-							<a href={ templ.SafeURL(item.Href) } aria-current="page" class="font-medium" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
-						} else {
-							<a href={ templ.SafeURL(item.Href) } class="text-muted-foreground hover:text-foreground" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
-						}
-					}
-				</nav>
-			}
+			@platformPluginNavigation(frame.Navigation, "mt-4")
 			<div class="mt-6 min-w-0">
 				@templ.Raw(frame.Content)
 			</div>
 		</main>
+	}
+}
+
+// platformPluginNavigation lists the navigation entries of platform plugins on
+// the pages of the base host, which have no application shell.
+templ platformPluginNavigation(items []appshell.Item, class string) {
+	if len(items) > 0 {
+		<nav aria-label={ t(ctx, "nav.group.plugins") } class={ "flex flex-wrap gap-4 text-sm", class }>
+			for _, item := range items {
+				if item.Current {
+					<a href={ templ.SafeURL(item.Href) } aria-current="page" class="font-medium" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
+				} else {
+					<a href={ templ.SafeURL(item.Href) } class="text-muted-foreground hover:text-foreground" { boostAttribute(item.NoBoost)... }>{ item.Label }</a>
+				}
+			}
+		</nav>
 	}
 }

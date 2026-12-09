@@ -17,6 +17,8 @@ import (
 type tenantsState struct {
 	Tenants       []authdomain.TenantAccess
 	PlatformAdmin bool
+	// PluginNavigation lists the granted principal pages of platform plugins.
+	PluginNavigation []appshell.Item
 }
 
 // View state is passed as one value per page so a template never has to decide

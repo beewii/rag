@@ -95,7 +95,9 @@
 // document that carries its policy loads. The shells list the navigation
 // entries of the manifests whose route and own permission the viewer is
 // granted, in the page language with an English fallback, a link to a
-// FullDocument route unboosted; a link opens nothing by itself.
+// FullDocument route unboosted; a link opens nothing by itself. The base host
+// has no shell: the frames, /platform for administration routes and /tenants
+// for principal routes list the entries of platform plugins.
 //
 // When Options.Standalone and Options.PlatformPlugins are both set (the
 // composition root sets PlatformPlugins in standalone mode only), the base

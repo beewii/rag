@@ -299,8 +299,10 @@ The manifest `Navigation` entries appear in the shells: an entry whose route
 is a member route in the navigation of the organization, an administration
 route of a tenant plugin in the tenant group, after the plugin list, and
 those of a platform plugin in the header of its framed pages on the same
-mount. An entry shows when the viewer is granted the permission of its route
-and its own, with the label of the page language, then of its base language,
+mount, and on `/platform` for an administration route or `/tenants` for a
+principal route, so a page outside the console is reached from the host.
+An entry shows when the viewer is granted the permission of its route and
+its own, with the label of the page language, then of its base language,
 then the English one. A link to a `FullDocument` route is not boosted, so
 the page loads with its own head. A link opens nothing by itself: the mount
 checks the route again.

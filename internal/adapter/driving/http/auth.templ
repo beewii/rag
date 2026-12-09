@@ -57,6 +57,7 @@ templ tenantsMain(state tenantsState) {
 	<title>{ t(ctx, "tenants.title") }</title>
 	@centeredScreen() {
 		<h1 class="text-lg leading-[26px] font-semibold">{ t(ctx, "tenants.title") }</h1>
+		@platformPluginNavigation(state.PluginNavigation, "")
 		if len(state.Tenants) == 0 {
 			<p class="text-sm text-muted-foreground">{ t(ctx, "tenants.empty") }</p>
 		} else {
