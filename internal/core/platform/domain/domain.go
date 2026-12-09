@@ -15,6 +15,9 @@ var (
 	ErrForbidden = errors.New("platform permission required")
 	ErrNotFound  = errors.New("platform record not found")
 	ErrConflict  = errors.New("platform record conflicts with existing data")
+	// ErrPurgeDue refuses to cancel a deletion whose purge may have begun:
+	// its export is confirmed and its retention is over.
+	ErrPurgeDue = errors.New("tenant purge is due")
 )
 
 type ValidationError struct{ Field, Message string }

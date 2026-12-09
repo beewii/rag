@@ -403,7 +403,9 @@
 // schedule_tenant_deletion over schedule_resource_deletion, and
 // cancel_tenant_deletion over cancel_resource_deletion, which under the
 // exclusive lifecycle lock clears deleted_at, keeps disabled_at, drops the
-// deletion record with its export confirmation and records status_changed.
+// deletion record with its export confirmation and records status_changed,
+// and refuses once the purge is due, when the worker may be calling the purge
+// hooks. Every function rag_app calls for a plugin takes plugin URIs only.
 // Migration 000043 adds tenants.max_active_members, 0 for none; its
 // tenant.limits_changed fact takes no feed sequence and is never published.
 // Account activations in the console and provisioning stores check it after

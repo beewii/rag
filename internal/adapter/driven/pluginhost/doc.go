@@ -86,7 +86,7 @@
 // resource the command writes owned locally in Options.Ownership
 // (FailedPrecondition), the whole bootstrap set for CreateTenant. The actor
 // is urn:rag:actor:plugin:<verified name> with a fresh request ID. Without
-// Options.Tenancy the commands answer Unimplemented.
+// Options.Tenancy a call that passes these checks answers Unimplemented.
 //
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin

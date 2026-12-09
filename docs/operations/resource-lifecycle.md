@@ -26,8 +26,8 @@ an email/webhook already sent.
 Locally owned types reject lifecycle mutations with `409 resource_owned_locally`.
 All routes retain mTLS, URI rate limiting, request IDs and no-store responses.
 The provisioning API has no cancellation or resurrection route. A platform
-plugin can take back a tenant deletion until the purge with the
-`CancelTenantDeletion` Host command
+plugin can take back a tenant deletion until its purge is due, export
+confirmed and retention over, with the `CancelTenantDeletion` Host command
 ([Tenancy commands](../development/plugins.md#tenancy-commands)): the tenant
 stays suspended, its deletion metadata and export confirmation go, and one
 `tenant.status_changed.v1` fact is published. PUT on a deleted resource or inside

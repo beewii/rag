@@ -17,6 +17,6 @@
 // the plugin's scope, its declared commands and local ownership. A tenant it
 // creates links no principal, and its facts name the plugin. The plugin alone
 // schedules and cancels a tenant deletion, cancellation leaving the tenant
-// suspended until it is reactivated, and sets the tenant's active member
+// suspended until it is reactivated and refused once the purge is due, and sets the tenant's active member
 // limit, 0 for none, which the tenancy stores enforce on every activation.
 package platform

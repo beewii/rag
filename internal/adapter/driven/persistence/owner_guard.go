@@ -61,10 +61,11 @@ func requireAnotherTenantOwner(ctx context.Context, tx pgx.Tx, tenantID, userID 
 // still lets active accounts change.
 func requireMemberCapacity(ctx context.Context, tx pgx.Tx, tenantID, userID string) error {
 	var full bool
+	// An unknown tenant is not full: the write then fails on its foreign key.
 	if err := tx.QueryRow(ctx, `
-		SELECT t.max_active_members > 0 AND t.max_active_members <= (
+		SELECT COALESCE((SELECT t.max_active_members > 0 AND t.max_active_members <= (
 			SELECT count(*) FROM users u WHERE u.tenant_id = t.id AND u.id::text <> $2 AND u.disabled_at IS NULL)
-		FROM tenants t WHERE t.id = $1`, tenantID, userID).Scan(&full); err != nil {
+		FROM tenants t WHERE t.id = $1), false)`, tenantID, userID).Scan(&full); err != nil {
 		return err
 	}
 	if full {

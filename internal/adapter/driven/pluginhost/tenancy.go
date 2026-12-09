@@ -96,11 +96,10 @@ func (s *hostServer) SetTenantLimits(ctx context.Context, request *pluginv1.SetT
 // authorizeCommand lets a command through only for a platform plugin that
 // declared it, while the deployment owns every resource it writes, and
 // returns the plugin actor with a fresh request ID. Nothing in the request
-// decides it.
+// decides it. A process without the tenancy service, the worker or an
+// uninstall, answers an authorized call Unimplemented.
 func (s *hostServer) authorizeCommand(command string, resources ...string) (platformdomain.Actor, error) {
 	switch {
-	case s.tenancy == nil:
-		return platformdomain.Actor{}, status.Error(codes.Unimplemented, "this host serves no tenancy command")
 	case s.scope != pluginsdk.ScopePlatform:
 		return platformdomain.Actor{}, status.Error(codes.PermissionDenied, "a tenant plugin calls no Host command")
 	case !s.commands[command]:
@@ -110,6 +109,9 @@ func (s *hostServer) authorizeCommand(command string, resources ...string) (plat
 		if s.ownership[resource] != "local" {
 			return platformdomain.Actor{}, status.Errorf(codes.FailedPrecondition, "the control plane owns the %s resources", resource)
 		}
+	}
+	if s.tenancy == nil {
+		return platformdomain.Actor{}, status.Error(codes.Unimplemented, "this host serves no tenancy command")
 	}
 	var id [16]byte
 	_, _ = rand.Read(id[:])
@@ -125,6 +127,8 @@ func (s *hostServer) commandFailure(ctx context.Context, command string, err err
 		return status.Error(codes.InvalidArgument, invalid.Error())
 	case errors.Is(err, platformdomain.ErrNotFound):
 		return status.Error(codes.NotFound, "tenant not found")
+	case errors.Is(err, platformdomain.ErrPurgeDue):
+		return status.Error(codes.FailedPrecondition, "the purge of the tenant is due")
 	case errors.Is(err, platformdomain.ErrConflict) && command == pluginsdk.CommandCreateTenant:
 		return status.Error(codes.AlreadyExists, "the slug or domain is taken")
 	case errors.Is(err, platformdomain.ErrConflict):

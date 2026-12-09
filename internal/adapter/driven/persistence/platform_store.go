@@ -293,6 +293,8 @@ func platformLifecycleError(err error) error {
 		return platformdomain.ErrNotFound
 	case pgCode(err, "P7501"):
 		return platformdomain.ErrConflict
+	case pgCode(err, "P7510"):
+		return platformdomain.ErrPurgeDue
 	}
 	return fmt.Errorf("change tenant lifecycle: %w", err)
 }

@@ -235,6 +235,7 @@ func TestHostServerMapsTenancyFailures(t *testing.T) {
 		"taken":            {pluginsdk.CommandCreateTenant, platformdomain.ErrConflict, codes.AlreadyExists},
 		"pending deletion": {pluginsdk.CommandSetTenantLimits, platformdomain.ErrConflict, codes.FailedPrecondition},
 		"unknown tenant":   {pluginsdk.CommandCancelTenantDeletion, platformdomain.ErrNotFound, codes.NotFound},
+		"purge due":        {pluginsdk.CommandCancelTenantDeletion, platformdomain.ErrPurgeDue, codes.FailedPrecondition},
 		"store failure":    {pluginsdk.CommandScheduleTenantDeletion, errors.New("connection reset"), codes.Internal},
 	} {
 		t.Run(name, func(t *testing.T) {

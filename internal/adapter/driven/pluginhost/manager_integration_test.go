@@ -556,7 +556,7 @@ func TestManagerCallsTheLifecycleHooks(t *testing.T) {
 
 // A platform plugin reaches through a real handshake the tenancy commands it
 // declares and no other, as itself; a manager without the tenancy service,
-// as in the purge worker, serves none of them.
+// as in the purge worker, serves none of them after the same refusals.
 func TestManagerServesTheDeclaredTenancyCommands(t *testing.T) {
 	const tenant = "00000000-0000-0000-0000-0000000000c1"
 	dir := t.TempDir()
@@ -597,7 +597,9 @@ func TestManagerServesTheDeclaredTenancyCommands(t *testing.T) {
 			t.Fatalf("actor = %+v", actor)
 		}
 	}
-	want = "CreateTenant Unimplemented\nSetTenantStatus Unimplemented\nScheduleTenantDeletion Unimplemented\nCancelTenantDeletion Unimplemented\nSetTenantLimits Unimplemented\n"
+	// Without the tenancy service, a call is refused as before, and one that
+	// passes the checks is Unimplemented.
+	want = "CreateTenant PermissionDenied\nSetTenantStatus PermissionDenied\nScheduleTenantDeletion PermissionDenied\nCancelTenantDeletion Unimplemented\nSetTenantLimits Unimplemented\n"
 	if got := run(nil); got != want {
 		t.Fatalf("commands without tenancy:\n%s\nwant:\n%s", got, want)
 	}

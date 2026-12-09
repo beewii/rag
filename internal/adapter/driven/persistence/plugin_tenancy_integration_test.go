@@ -237,18 +237,42 @@ func TestPlatformStorePluginTenantLifecycle(t *testing.T) {
 				t.Fatalf("reactivate a cancelled deletion: %v", err)
 			}
 
-			// A purge that wins first leaves nothing to cancel.
+			// The application role names a plugin or nobody.
+			for _, statement := range []string{
+				`SELECT schedule_tenant_deletion($1, 'spiffe://control-plane.test/rag', '` + pluginRequestID + `', 3600)`,
+				`SELECT cancel_tenant_deletion($1, 'spiffe://control-plane.test/rag', '` + pluginRequestID + `')`,
+			} {
+				if _, err := store.pool.Exec(ctx, statement, tenant); err == nil {
+					t.Fatalf("%s accepted a provisioner actor", statement)
+				}
+			}
+			if deleted, _, _, _ := tenantState(t, owner, tenant); deleted {
+				t.Fatal("a provisioner actor scheduled the deletion")
+			}
+
+			// Once the purge is due, the worker may be erasing plugin data:
+			// cancelling is refused and changes nothing. A purge that wins
+			// then leaves nothing to cancel.
 			if err := store.ScheduleTenantDeletion(ctx, pluginActor, tenant, time.Hour); err != nil {
 				t.Fatal(err)
 			}
 			for _, statement := range []string{
 				`SELECT confirm_resource_export('tenant', $1, $1, '` + strings.Repeat("b", 64) + `', 'urn:test:operator', '` + pluginRequestID + `')`,
 				`UPDATE resource_deletions SET purge_after = deleted_at WHERE tenant_id = $1`,
-				`SELECT purge_resource('tenant', $1, $1)`,
 			} {
 				if _, err := owner.Exec(statement, tenant); err != nil {
 					t.Fatalf("%s: %v", statement, err)
 				}
+			}
+			due := published(t, owner, tenant)
+			if err := store.CancelTenantDeletion(ctx, pluginActor, tenant); !errors.Is(err, platformdomain.ErrPurgeDue) {
+				t.Fatalf("cancel of a due purge error=%v", err)
+			}
+			if deleted, _, _, _ := tenantState(t, owner, tenant); !deleted || len(published(t, owner, tenant)) != len(due) {
+				t.Fatal("a refused cancel changed the tenant")
+			}
+			if _, err := owner.Exec(`SELECT purge_resource('tenant', $1, $1)`, tenant); err != nil {
+				t.Fatal(err)
 			}
 			for name, err := range map[string]error{
 				"cancel":   store.CancelTenantDeletion(ctx, pluginActor, tenant),
@@ -342,6 +366,15 @@ func (f memberLimitFixture) counts(t *testing.T) (users, outbox, events int) {
 	withTenantQueryRow(t, f.owner, f.tenant, `SELECT (SELECT count(*) FROM users WHERE tenant_id = $1), (SELECT count(*) FROM access_email_outbox WHERE tenant_id = $1), (SELECT count(*) FROM tenancy_events WHERE tenant_id = $1)`,
 		[]any{f.tenant}, &users, &outbox, &events)
 	return users, outbox, events
+}
+
+// An active member under an unknown tenant is still a missing parent.
+func TestMemberLimitLeavesAnUnknownTenantToItsForeignKey(t *testing.T) {
+	fixture := newMemberLimitFixture(t)
+	fixture.tenant = "95000000-0000-4000-8000-0000000000ee"
+	if err := fixture.provision(t, "95000000-0000-4000-8000-0000000000e1", authdomain.AccountActive); !errors.Is(err, authdomain.ErrNotFound) {
+		t.Fatalf("active member of an unknown tenant error=%v", err)
+	}
 }
 
 // The console and the provisioning API refuse to activate an account beyond

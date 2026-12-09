@@ -246,7 +246,7 @@ implements. It declares each command it calls in `Manifest.Commands`.
 | `CreateTenant` | Opens a tenant as the platform console does: the tenant, its optional domain, the Home organization, an owner account for the email, which receives the access email, and its owner membership. Returns the tenant ID. |
 | `SetTenantStatus` | Suspends (`TenantSuspended`) or reactivates (`TenantActive`) the tenant. |
 | `ScheduleTenantDeletion` | Suspends and freezes the tenant, as the provisioning `DELETE` does; the worker purges it once `RAG_DELETION_RETENTION` has passed and its export is confirmed ([Resource deletion](../operations/resource-lifecycle.md)). A repeated call keeps the first schedule. |
-| `CancelTenantDeletion` | Takes back the deletion until the purge: the tenant stays suspended, its export confirmation goes, and `SetTenantStatus` reactivates it. A tenant with nothing pending is unchanged. |
+| `CancelTenantDeletion` | Takes back the deletion until its purge is due: the tenant stays suspended, its export confirmation goes, and `SetTenantStatus` reactivates it. Once the export is confirmed and the retention over, the worker may already be calling the purge hooks, which erase plugin data, so the call is `FailedPrecondition`. A tenant with nothing pending is unchanged. |
 | `SetTenantLimits` | Sets how many active members the tenant may have, 0 for no limit. |
 
 - Each call is checked in this order, and refused before anything is written:
@@ -257,10 +257,12 @@ implements. It declares each command it calls in `Manifest.Commands`.
   organization, member and organization membership as well. A managed
   deployment, where the control plane owns them, refuses every call. Only
   `serve` serves the commands: the worker and `rag plugins uninstall` answer
-  them `Unimplemented`.
+  a call that passes these checks `Unimplemented`.
 - Every fact names the actor `urn:rag:actor:plugin:<name>`, the name of the
   plugin connection, never one the request carries, and shares a request ID
   the host draws for the call, in the platform audit and the tenant audit.
+  The database functions the application role calls for them take plugin
+  URIs only, so it can name no other actor, such as the provisioner.
 - Invalid input is `InvalidArgument`, a slug or domain already taken
   `AlreadyExists`, an unknown or purged tenant `NotFound`, and a status or
   limit for a tenant pending deletion `FailedPrecondition`. Any other failure

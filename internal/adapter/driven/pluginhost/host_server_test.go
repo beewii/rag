@@ -300,6 +300,22 @@ func TestHostServerWithoutTenancyAnswersCommandsUnimplemented(t *testing.T) {
 	if _, err := client.CreateTenant(t.Context(), &pluginv1.CreateTenantRequest{}); status.Code(err) != codes.Unimplemented {
 		t.Fatalf("error = %v, want Unimplemented", err)
 	}
+	// A managed serve has no tenancy service either: its refusals still
+	// come first, in the documented order.
+	for name, server := range map[string]*hostServer{
+		"tenant plugin":      {plugin: "example", scope: pluginsdk.ScopeTenant, commands: map[string]bool{"CreateTenant": true}, ownership: localOwnership()},
+		"undeclared":         {plugin: "example", scope: pluginsdk.ScopePlatform, commands: map[string]bool{}, ownership: localOwnership()},
+		"control-plane owns": {plugin: "example", scope: pluginsdk.ScopePlatform, commands: map[string]bool{"CreateTenant": true}, ownership: map[string]string{"tenant": "control_plane"}},
+	} {
+		server.logger = slog.New(slog.DiscardHandler)
+		want := codes.PermissionDenied
+		if name == "control-plane owns" {
+			want = codes.FailedPrecondition
+		}
+		if _, err := dialHost(t, server).CreateTenant(t.Context(), &pluginv1.CreateTenantRequest{}); status.Code(err) != want {
+			t.Errorf("%s error = %v, want %v", name, err, want)
+		}
+	}
 }
 
 // A tenant plugin reaches the settings of the tenants it serves only, read
