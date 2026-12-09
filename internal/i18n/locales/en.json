@@ -220,7 +220,7 @@
   "platform.plugins.events.none_delivered": "No event delivered yet.",
   "platform.plugins.events.retrying": "Retrying event %s after %d failed attempts (%s), next attempt at %s",
   "platform.plugins.events.failed": "%d events failed every attempt, the last at %s",
-  "platform.plugins.events.history_lost": "Events were pruned before delivery on %s",
+  "platform.plugins.events.history_lost": "Events may have been deleted before delivery on %s: reconcile through the views",
   "platform.plugins.events.failure.failed": "the plugin answered an error",
   "platform.plugins.events.failure.timeout": "no answer in time",
   "platform.plugins.events.failure.unavailable": "the plugin was not running",

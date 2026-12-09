@@ -507,7 +507,11 @@ lists one and leaves them out of delivery.
   at most once per restart cooldown. A handler is idempotent on `Event.ID`.
 - Replicas share each plugin's position and lease each delivery, so an event
   reaches one process; an expired lease or a crash after the call delivers
-  it again.
+  it again. Every replica runs the same plugin version: the position is
+  shared, but each replica reads the feed with the event types of its own
+  process, so during a rolling upgrade that adds a type, an older replica
+  may move past events of that type. A new type is delivered reliably once
+  every replica runs the version that declares it.
 - The activation is read when an event is delivered, not when it occurred:
   an event of a tenant where the plugin is not active at that moment is
   skipped for good, and one that occurred while the plugin was disabled is
@@ -516,8 +520,9 @@ lists one and leaves them out of delivery.
   process restarted with another scope is not called until the next attempt
   reads it; a loop starts only for a plugin that declared events when
   `serve` started.
-- When retention or a resource purge deletes events before the plugin
-  received them, the platform page says so: reconcile through the views.
+- When retention or a resource purge deletes events while the plugin is
+  behind them, the platform page says events may have been lost, possibly
+  of types it does not receive: reconcile through the views.
 
 `/platform/plugins` shows, per plugin, its last delivery, the event it
 retries, its failed attempts and next attempt, its failed events and any

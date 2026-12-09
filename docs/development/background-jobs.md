@@ -287,7 +287,10 @@ and the plugin manager are its adapters.
   move the cursor. An expired lease redelivers the event; so does a crash
   after the plugin answered and before the acknowledgement. A plugin is
   idempotent on `Event.ID`.
-- Order and retries: one event at a time per plugin. A failed call (an error,
+- Order and retries: one event at a time per plugin. One deadline,
+  `RAG_PLUGINS_EVENT_TIMEOUT`, covers the activation read and the call, well
+  inside the lease, so nothing is sent once another replica may own the
+  event. A failed call (an error,
   no answer within `RAG_PLUGINS_EVENT_TIMEOUT`, or a process that is not
   running and cannot restart yet) retries the same event after 5 seconds,
   doubled after each failure up to 15 minutes; after
@@ -304,12 +307,15 @@ and the plugin manager are its adapters.
 - Deleted history: the managed worker prunes the publication, and a resource
   purge deletes the events of that resource. A statement trigger on
   `change_publication` marks `history_lost_at` once, on every cursor behind a
-  deleted row; the cursor resumes at the next remaining event and the plugin
-  reconciles through the `plugin_api_v1` views.
+  deleted row other than a collection grant. The cursor keeps no types, so
+  the mark means events may have been lost, possibly of types the plugin
+  does not receive; the cursor resumes at the next remaining event and the
+  plugin reconciles through the `plugin_api_v1` views.
 - Observability: `/platform/plugins` shows, per plugin, the last delivery,
   the event it retries with its failed attempts and next attempt, the count
   of failed events and any history lost. Logs name the plugin, the event ID,
-  type and sequence, the attempt and the reason, never the resource key.
+  type and sequence, the attempt and the reason; the host adds no resource
+  key, and the error text of a failed call is the plugin's own.
 
 An event carries identifiers only: its ID, sequence, type, tenant, resource
 type and key, ETag and time, never a title, a passage or a source location.

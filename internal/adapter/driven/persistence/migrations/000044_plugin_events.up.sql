@@ -64,13 +64,14 @@ GRANT EXECUTE ON FUNCTION next_plugin_event(bigint, text[]) TO rag_app;
 GRANT EXECUTE ON FUNCTION refresh_change_horizon() TO rag_app;
 
 -- Retention and a resource purge delete publication rows. A plugin whose
--- position is behind a deleted row lost history it had not received; the
--- mark is set once, by the deletion, as purge_resource marks webhooks.
+-- position is behind a deleted row may have lost history it had not
+-- received: the cursor does not keep its types, so the mark says possibly.
+-- It is set once, by the deletion, as purge_resource marks webhooks.
 CREATE FUNCTION mark_plugin_event_loss() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
     UPDATE public.plugin_event_cursors SET history_lost_at = clock_timestamp(), updated_at = clock_timestamp()
-    WHERE sequence < (SELECT max(r.sequence) FROM removed r);
+    WHERE sequence < (SELECT max(r.sequence) FROM removed r WHERE r.resource_type <> 'collection_grant');
     RETURN NULL;
 END
 $$;

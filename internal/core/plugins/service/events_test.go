@@ -119,9 +119,17 @@ type activeTenants struct {
 	mu     sync.Mutex
 	active map[string]bool
 	err    error
+	block  bool
 }
 
-func (a *activeTenants) Active(_ context.Context, tenantID, _ string) (bool, error) {
+func (a *activeTenants) Active(ctx context.Context, tenantID, _ string) (bool, error) {
+	a.mu.Lock()
+	block := a.block
+	a.mu.Unlock()
+	if block {
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.active[tenantID], a.err
@@ -239,6 +247,56 @@ func TestDispatcherKeepsTheEventWhenTheActivationCannotBeRead(t *testing.T) {
 	if len(plugin.seen) != 0 || store.position != 0 || store.attempts != 0 || !slices.Equal(store.released, []time.Duration{5 * time.Second}) {
 		t.Fatalf("seen %v, position %d, attempts %d, released %v", plugin.seen, store.position, store.attempts, store.released)
 	}
+}
+
+// A stalled activation read ends with the delivery deadline, inside the
+// lease: the plugin is never called once another replica may own the event.
+func TestDispatcherBoundsTheActivationReadByTheDeliveryDeadline(t *testing.T) {
+	store := &memoryEvents{events: feed(tenantA, "a")}
+	plugin := &scriptedPlugin{subscription: domain.Subscription{EventTypes: []string{"member.updated.v1"}}}
+	dispatcher, err := NewDispatcher(store, plugin, &activeTenants{block: true}, slog.New(slog.NewTextHandler(io.Discard, nil)), DispatcherOptions{Timeout: 20 * time.Millisecond, MaxAttempts: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if worked, err := dispatcher.Step(t.Context(), "sample"); !worked || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Step = %t, %v", worked, err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the activation read outlived the delivery deadline")
+	}
+	if len(plugin.seen) != 0 || store.attempts != 0 || !slices.Equal(store.released, []time.Duration{5 * time.Second}) {
+		t.Fatalf("seen %v, attempts %d, released %v", plugin.seen, store.attempts, store.released)
+	}
+}
+
+// At shutdown, the cancelled activation read is not reported, but a release
+// that failed is.
+func TestDispatcherReportsAFailedReleaseAtShutdown(t *testing.T) {
+	store := &failingRelease{memoryEvents: memoryEvents{events: feed(tenantA, "a")}}
+	plugin := &scriptedPlugin{subscription: domain.Subscription{EventTypes: []string{"member.updated.v1"}}}
+	dispatcher, err := NewDispatcher(store, plugin, &activeTenants{block: true}, slog.New(slog.NewTextHandler(io.Discard, nil)), DispatcherOptions{Timeout: time.Minute, MaxAttempts: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(10*time.Millisecond, cancel)
+	if _, err := dispatcher.Step(ctx, "sample"); !errors.Is(err, errReleaseFailed) || errors.Is(err, context.Canceled) {
+		t.Fatalf("Step = %v", err)
+	}
+}
+
+var errReleaseFailed = errors.New("release failed")
+
+type failingRelease struct{ memoryEvents }
+
+func (*failingRelease) Release(context.Context, domain.EventClaim, time.Duration) error {
+	return errReleaseFailed
 }
 
 func TestDispatcherDeliversEveryTenantToAPlatformPlugin(t *testing.T) {

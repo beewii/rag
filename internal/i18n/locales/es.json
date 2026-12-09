@@ -220,7 +220,7 @@
   "platform.plugins.events.none_delivered": "Ningún evento entregado todavía.",
   "platform.plugins.events.retrying": "Reintentando el evento %s tras %d intentos fallidos (%s), próximo intento el %s",
   "platform.plugins.events.failed": "%d eventos fallaron en cada intento, el último el %s",
-  "platform.plugins.events.history_lost": "Se purgaron eventos antes de su entrega el %s",
+  "platform.plugins.events.history_lost": "Es posible que se eliminaran eventos antes de su entrega el %s: reconciliar mediante las vistas",
   "platform.plugins.events.failure.failed": "el plugin respondió con un error",
   "platform.plugins.events.failure.timeout": "sin respuesta a tiempo",
   "platform.plugins.events.failure.unavailable": "el plugin no estaba en ejecución",

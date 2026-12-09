@@ -242,7 +242,7 @@ func TestPlatformPluginsShowTheEventDelivery(t *testing.T) {
 		assertContains(t, "platform plugins", response.Body.String(),
 			`data-event-status="billing"`, "Last event delivered at 2026-12-09T10:00:00Z",
 			"Retrying event 41 after 3 failed attempts (no answer in time), next attempt at 2026-12-09T11:00:00Z",
-			"2 events failed every attempt, the last at 2026-12-09T10:00:00Z", "Events were pruned before delivery on 2026-12-09T10:00:00Z",
+			"2 events failed every attempt, the last at 2026-12-09T10:00:00Z", "Events may have been deleted before delivery on 2026-12-09T10:00:00Z",
 			"No event delivered yet: delivery starts with the server.")
 	}
 	events.err, events.statuses = errors.New("database down"), nil

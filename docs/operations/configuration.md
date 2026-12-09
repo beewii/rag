@@ -29,7 +29,7 @@ The exhaustive list, with provider variables, is `.env.dist`. The main variables
 | `RAG_PLUGINS_RESTART_COOLDOWN` | `30s`; one second through one hour |
 | `RAG_PLUGINS_MEM_LIMIT` | empty, or a `GOMEMLIMIT` size such as `512MiB` |
 | `RAG_PLUGINS_SECRET_KEY` | empty (plugin secrets refused), or standard base64 of 32 bytes |
-| `RAG_PLUGINS_EVENT_TIMEOUT` | `10s`; one second through two minutes; bounds one event delivery to a plugin |
+| `RAG_PLUGINS_EVENT_TIMEOUT` | `10s`; one second through two minutes; bounds one event delivery to a plugin, its activation read included |
 | `RAG_PLUGINS_EVENT_MAX_ATTEMPTS` | `8`; 1 through 100; failed deliveries of one event before it is recorded as failed and skipped |
 | `RAG_PLUGINS_SLOT_TIMEOUT` | `500ms`; 50 milliseconds through five seconds; bounds the plugin slots of one page |
 | `RAG_PLUGIN_<NAME>__<VAR>` | none; passed to plugin `<name>` only, as `<VAR>` (see [Plugins](../development/plugins.md)) |

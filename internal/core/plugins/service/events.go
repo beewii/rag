@@ -126,22 +126,27 @@ func (d *Dispatcher) Step(ctx context.Context, plugin string) (bool, error) {
 		return false, nil
 	}
 	event := claim.Event
+	// One deadline, inside the lease, bounds the activation read and the
+	// call: once the lease may have passed to another replica, nothing is
+	// sent.
+	call, cancel := context.WithTimeout(ctx, d.options.Timeout)
+	defer cancel()
 	if !subscription.Platform {
-		active, err := d.activity.Active(ctx, event.TenantID, plugin)
+		active, err := d.activity.Active(call, event.TenantID, plugin)
 		if err != nil {
 			// Unknown is not inactive: the event waits, without an attempt.
-			return true, errors.Join(fmt.Errorf("read plugin activation: %w", err), d.outcome(ctx, func(ctx context.Context) error {
-				return d.store.Release(ctx, claim, firstRetryDelay)
-			}))
+			released := d.outcome(ctx, func(ctx context.Context) error { return d.store.Release(ctx, claim, firstRetryDelay) })
+			if ctx.Err() != nil {
+				return true, released
+			}
+			return true, errors.Join(fmt.Errorf("read plugin activation: %w", err), released)
 		}
 		if !active {
 			return true, d.outcome(ctx, func(ctx context.Context) error { return d.store.Complete(ctx, claim, false) })
 		}
 	}
-	call, cancel := context.WithTimeout(ctx, d.options.Timeout)
 	err = d.deliverer.DeliverEvent(call, plugin, subscription.Platform, event)
 	timedOut := errors.Is(call.Err(), context.DeadlineExceeded)
-	cancel()
 	switch {
 	case ctx.Err() != nil:
 		// A shutdown cut the call short: the event is due again at once.
