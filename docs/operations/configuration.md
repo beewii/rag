@@ -55,6 +55,7 @@ The exhaustive list, with provider variables, is `.env.dist`. The main variables
 | `RAG_SOURCE_CREDENTIAL_KEY` | empty (credentials can be neither saved nor used); `id:base64` of 32 bytes |
 | `RAG_SOURCE_CREDENTIAL_RETIRED_KEYS` | empty; comma-separated `id:base64` keys that only open credentials during a rotation |
 | `RAG_SYNC_INTERVAL` | `1h`; 5 minutes to 24 hours between two runs of a source |
+| `RAG_SYNC_FULL_INTERVAL` | `168h`; `RAG_SYNC_INTERVAL` to 90 days, the longest a source whose connector reports its changes goes without a complete discovery |
 | `RAG_SYNC_CONCURRENCY` | `4`; 1 to 64 sources one worker runs at once |
 | `RAG_SYNC_TENANT_CONCURRENCY` | `2`; 1 to `RAG_SYNC_CONCURRENCY` sources of one tenant all workers run at once |
 | `RAG_SYNC_LEASE` | `5m`; 1 to 30 minutes, longer than `RAG_SOURCE_DIAL_TIMEOUT` |

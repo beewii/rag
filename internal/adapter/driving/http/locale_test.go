@@ -235,7 +235,7 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	// and email. keys to the SMTP adapter.
 	for key := range catalog {
 		dynamic := false
-		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "theme.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.extraction.state.", "sync.extraction.reason.", "indexing.reason.", "indexing.retry.", "indexing.reindex."} {
+		for _, prefix := range []string{"status.", "role.", "email_status.", "locale.", "theme.", "email.", "sources.provider.", "sources.provider_hint.", "sources.state.", "sources.outcome.", "sync.content.", "sync.reason.", "sync.state.", "sync.trigger.", "sync.mode.", "sync.extraction.state.", "sync.extraction.reason.", "indexing.reason.", "indexing.retry.", "indexing.reindex."} {
 			dynamic = dynamic || strings.HasPrefix(key, prefix)
 		}
 		if !dynamic && !used[key] {
@@ -297,6 +297,11 @@ func TestMessageKeysExistInTheSourceCatalog(t *testing.T) {
 	for _, trigger := range []synchronization.Trigger{synchronization.TriggerScheduled, synchronization.TriggerManual} {
 		if _, ok := catalog["sync.trigger."+string(trigger)]; !ok {
 			t.Errorf("missing run trigger %q", trigger)
+		}
+	}
+	for _, mode := range synchronization.Modes() {
+		if _, ok := catalog["sync.mode."+string(mode)]; !ok {
+			t.Errorf("missing run mode %q", mode)
 		}
 	}
 	for _, status := range []string{"pending", "processing", "sent", "failed", "not_queued"} {

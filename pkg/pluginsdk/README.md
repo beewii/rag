@@ -90,7 +90,9 @@ func main() { pluginsdk.Serve(example{}) }
   lets the host read documents from an external system: it lists the
   locations an organization can read, tests one, pages through its items
   and streams their content. The contract, `connectorv1`, names no product;
-  the plugin keeps the account and the credential of each location.
+  the plugin keeps the account and the credential of each location. It may
+  also implement `ConnectorChanges` to list what changed since the
+  `ChangeToken` of a discovery.
 - A plugin that lists `Manifest.EventTypes` and implements `EventHandler`
   receives those application events: a tenant plugin those of the tenants
   that enabled it, a platform plugin those of every tenant. Delivery is at

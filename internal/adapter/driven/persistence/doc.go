@@ -433,4 +433,16 @@
 // no event of its types is left, and applies an outcome only under the
 // lease of the claim (ErrLeaseLost otherwise).
 // The rollback drops the cursors, so every plugin starts at the horizon again.
+// Migration 000046 adds the mode of a run, discovery or changes, its
+// change_token and discovered_at. The last page of a discovery records the
+// token its connector reported and the time; a failure, a cancellation or a
+// restart of a discovery clears both. Begin starts a run of changes when the
+// latest ended run of the source keeps a token read with the same version
+// of the source and a discovered_at within the full interval, and copies
+// both to the new run; CommitChanges writes a page of changes, the removals
+// Vanished marked, the token after it and the counters in one transaction,
+// the last page ending the run and scheduling the next. The token lives on
+// the runs, under their row-level security, and leaves with them. Rollback
+// cancels the runs of changes in progress and drops the columns: the next
+// run of each source walks a discovery.
 package persistence

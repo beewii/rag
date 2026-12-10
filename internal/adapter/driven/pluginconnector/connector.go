@@ -52,7 +52,11 @@ func New(host Host, activations Activations, logger *slog.Logger) (*Connector, e
 	return &Connector{host: host, activations: activations, logger: logger, listing: locationsTimeout}, nil
 }
 
-func (c *Connector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
+// Capabilities declares the changes the contract lets a plugin report. A
+// plugin that reports none gives no change token, and is walked in full.
+func (c *Connector) Capabilities() domain.Capabilities {
+	return domain.Capabilities{IncrementalChanges: true}
+}
 
 // served reports whether the plugin name is loaded with the connector
 // service and serves the tenant.
@@ -174,14 +178,72 @@ func (c *Connector) Discover(ctx context.Context, scope domain.Scope, source dom
 		return domain.Page{}, &failureError{operation: "discover", class: domain.TestFailed}
 	}
 	page := domain.Page{Items: make([]domain.Item, len(response.GetItems())), Next: response.GetNextCursor()}
+	if page.Next == "" {
+		// A token on another page would name a listing that is not over.
+		page.ChangeToken = response.GetChangeToken()
+	}
 	for index, item := range response.GetItems() {
 		// An item without what the contract requires would be skipped by
 		// the catalog, and the run would succeed with documents missing.
-		if item.GetId() == "" || item.GetName() == "" || item.GetPath() == "" || item.GetModifiedAt() == nil || item.GetModifiedAt().AsTime().IsZero() {
+		if !complete(item) {
 			return domain.Page{}, &failureError{operation: "discover", class: domain.TestFailed}
 		}
-		page.Items[index] = domain.Item{ID: item.GetId(), Name: item.GetName(), Path: item.GetPath(), Size: item.GetSize(), ContentType: item.GetContentType(),
-			ModifiedAt: item.GetModifiedAt().AsTime(), Version: item.GetVersion()}
+		page.Items[index] = itemOf(item)
+	}
+	return page, nil
+}
+
+// complete reports whether an item carries what the contract requires.
+func complete(item *connectorv1.Item) bool {
+	return item.GetId() != "" && item.GetName() != "" && item.GetPath() != "" && item.GetModifiedAt() != nil && !item.GetModifiedAt().AsTime().IsZero()
+}
+
+func itemOf(item *connectorv1.Item) domain.Item {
+	return domain.Item{ID: item.GetId(), Name: item.GetName(), Path: item.GetPath(), Size: item.GetSize(), ContentType: item.GetContentType(),
+		ModifiedAt: item.GetModifiedAt().AsTime(), Version: item.GetVersion()}
+}
+
+var _ driven.ChangeLister = (*Connector)(nil)
+
+// Changes asks the plugin what changed since token. A plugin that does not
+// serve the call, or refuses the token, is domain.ErrChangesRefused, and so
+// is a page that ends nowhere: the caller walks the source again.
+func (c *Connector) Changes(ctx context.Context, scope domain.Scope, source domain.Source, _ domain.Credential, token string, limit int) (domain.ChangePage, error) {
+	target, ok := location(scope, source)
+	if !ok || limit < 1 || limit > domain.MaxPageLength {
+		return domain.ChangePage{}, &failureError{operation: "list changes", class: domain.TestFailed}
+	}
+	if token == "" {
+		return domain.ChangePage{}, domain.ErrChangesRefused
+	}
+	client, err := c.client(ctx, scope.TenantID(), source.Plugin.Plugin)
+	if err != nil {
+		return domain.ChangePage{}, failure("list changes", err)
+	}
+	response, err := client.Changes(ctx, &connectorv1.ChangesRequest{Location: target, Token: token, Limit: uint32(limit)})
+	if code := status.Code(err); code == codes.OutOfRange || code == codes.Unimplemented {
+		return domain.ChangePage{}, domain.ErrChangesRefused
+	}
+	if err != nil {
+		return domain.ChangePage{}, failure("list changes", err)
+	}
+	if len(response.GetChanges()) > limit {
+		return domain.ChangePage{}, &failureError{operation: "list changes", class: domain.TestFailed}
+	}
+	if response.GetNextToken() == "" {
+		return domain.ChangePage{}, domain.ErrChangesRefused
+	}
+	page := domain.ChangePage{Changes: make([]domain.Change, 0, len(response.GetChanges())), Next: response.GetNextToken(), More: response.GetMore()}
+	for _, change := range response.GetChanges() {
+		switch {
+		case change.GetItem() != nil:
+			if !complete(change.GetItem()) {
+				return domain.ChangePage{}, &failureError{operation: "list changes", class: domain.TestFailed}
+			}
+			page.Changes = append(page.Changes, domain.Change{Item: itemOf(change.GetItem())})
+		case change.GetRemovedId() != "":
+			page.Changes = append(page.Changes, domain.Change{Item: domain.Item{ID: change.GetRemovedId()}, Removed: true})
+		}
 	}
 	return page, nil
 }

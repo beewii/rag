@@ -160,7 +160,7 @@ func (h *syncHarness) worker(t *testing.T, connector driven.Connector, index syn
 	store := NewSynchronizationStore(pool)
 	worker, err := synchronization.NewWorker(store, NewCatalogStore(pool), NewSourceStore(pool), h.keyring,
 		map[sources.Provider]driven.Connector{sources.ProviderS3: connector}, index, slog.New(slog.DiscardHandler), synchronization.Options{
-			Interval: time.Hour, Concurrency: 4, TenantConcurrency: 2, Lease: syncLease, MaxBackoff: 6 * time.Hour,
+			Interval: time.Hour, FullInterval: 7 * 24 * time.Hour, Concurrency: 4, TenantConcurrency: 2, Lease: syncLease, MaxBackoff: 6 * time.Hour,
 			RunRetention: 24 * time.Hour, Poll: 10 * time.Millisecond,
 		})
 	if err != nil {
@@ -521,7 +521,7 @@ func TestARefusedCursorRestartsTheSameRun(t *testing.T) {
 		connector.fail["k:doc-099"] = errors.New("unused")
 		worker, store := h.worker(t, connector, &recordingIndex{})
 		claim := h.claim(t, store)
-		start, err := store.Begin(t.Context(), claim, time.Hour)
+		start, err := store.Begin(t.Context(), claim, time.Hour, 7*24*time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -548,7 +548,7 @@ func TestACommitIsAllOrNothing(t *testing.T) {
 		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
 		_, store := h.worker(t, newPagedConnector(0), &recordingIndex{})
 		claim := h.claim(t, store)
-		start, err := store.Begin(t.Context(), claim, time.Hour)
+		start, err := store.Begin(t.Context(), claim, time.Hour, 7*24*time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -575,7 +575,7 @@ func TestTheLastPageRecordsACompleteDiscovery(t *testing.T) {
 		source := h.withCredential(t, h.a1, h.actorA, "Archives", h.keyring)
 		_, store := h.worker(t, newPagedConnector(0), &recordingIndex{})
 		claim := h.claim(t, store)
-		start, err := store.Begin(t.Context(), claim, time.Hour)
+		start, err := store.Begin(t.Context(), claim, time.Hour, 7*24*time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -593,7 +593,7 @@ func TestTheLastPageRecordsACompleteDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		claim = h.claim(t, store)
-		resumed, err := store.Begin(t.Context(), claim, time.Hour)
+		resumed, err := store.Begin(t.Context(), claim, time.Hour, 7*24*time.Hour)
 		if err != nil || resumed.Run.ID != start.Run.ID || !resumed.Run.Discovered || resumed.Run.Cursor != "" || resumed.Run.Counters.Seen != 1 {
 			t.Fatalf("resumed = %+v, %v", resumed.Run, err)
 		}
@@ -954,7 +954,7 @@ func TestPruneDeletesOnlyEndedRunsPastTheRetention(t *testing.T) {
 			})
 		}
 		claim := h.claim(t, store)
-		if _, err := store.Begin(t.Context(), claim, time.Hour); err != nil {
+		if _, err := store.Begin(t.Context(), claim, time.Hour, 7*24*time.Hour); err != nil {
 			t.Fatal(err)
 		}
 		count, err := store.Prune(t.Context(), time.Now().Add(-24*time.Hour))

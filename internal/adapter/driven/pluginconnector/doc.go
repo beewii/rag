@@ -12,8 +12,8 @@
 // process that answers may be a restarted one of another scope than the one
 // the activation was checked for: it is checked again before the call.
 //
-// The plugin receives the tenant, the organization, the reference, a cursor
-// or an item identifier, and nothing else: no source, no credential, no
+// The plugin receives the tenant, the organization, the reference, a cursor,
+// a change token or an item identifier, and nothing else: no source, no credential, no
 // document. The plugin keeps the account and the credential of each
 // location and dials the external system itself, outside the network policy
 // of the host connectors: the operator who installs a plugin trusts it with
@@ -40,6 +40,10 @@
 // logged and left out of it. PluginLocations asks one plugin, under the same
 // bound, for the declaration or the move of a source.
 //
-// No optional capability is declared: the contract carries no fingerprint,
-// no listing of changes and no change event.
+// The connector declares the listing of changes, which the contract carries
+// and a plugin may serve: the change token of a discovery is kept from its
+// last page only, and a plugin that does not serve the call, refuses the
+// token or answers a page without a next token is domain.ErrChangesRefused,
+// which makes the run a complete discovery. The contract carries no
+// fingerprint and no change event.
 package pluginconnector

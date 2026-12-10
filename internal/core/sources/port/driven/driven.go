@@ -103,6 +103,17 @@ type Connector interface {
 	Open(ctx context.Context, scope domain.Scope, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error)
 }
 
+// ChangeLister is implemented by the connector of a provider that declares
+// IncrementalChanges.
+type ChangeLister interface {
+	// Changes returns one page of at most limit changes of the source after
+	// token, a value from the last page of a discovery or from a previous
+	// page of changes. A token the provider refuses, or a change it cannot
+	// report as items and removals, is domain.ErrChangesRefused; any other
+	// failure follows Discover.
+	Changes(ctx context.Context, scope domain.Scope, source domain.Source, secret domain.Credential, token string, limit int) (domain.ChangePage, error)
+}
+
 // PluginConnectors lists the connector plugins that serve the tenant of a
 // scope, each with the locations it offers the organization. A plugin that
 // cannot answer is listed without a location.

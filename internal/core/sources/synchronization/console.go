@@ -34,6 +34,7 @@ type RunRecord struct {
 	ID          string
 	SourceID    string
 	Trigger     Trigger
+	Mode        Mode
 	State       RunState
 	Reason      Reason
 	Counters    Counters

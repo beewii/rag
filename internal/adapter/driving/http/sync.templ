@@ -355,6 +355,8 @@ templ runMain(state runState) {
 		<dl class="bw-panel grid gap-x-6 gap-y-3 p-5 text-sm sm:grid-cols-[max-content_1fr]">
 			<dt class="text-muted-foreground">{ t(ctx, "sync.run.trigger") }</dt>
 			<dd>{ t(ctx, "sync.trigger."+string(state.Run.Trigger)) }</dd>
+			<dt class="text-muted-foreground">{ t(ctx, "sync.run.mode") }</dt>
+			<dd>{ t(ctx, "sync.mode."+string(state.Run.Mode)) }</dd>
 			<dt class="text-muted-foreground">{ t(ctx, "sync.run.started") }</dt>
 			<dd><time datetime={ isoTime(state.Run.StartedAt) }>{ sourceTime(state.Run.StartedAt) }</time></dd>
 			<dt class="text-muted-foreground">{ t(ctx, "sync.run.ended") }</dt>

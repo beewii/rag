@@ -196,7 +196,7 @@ func TestARemovalNeverReachesAnEntrySeenSince(t *testing.T) {
 		delete(connector.gone, "doc-001")
 		h.due(t, source.ID)
 		claim := h.claim(t, store)
-		start, err := store.Begin(t.Context(), claim, 0)
+		start, err := store.Begin(t.Context(), claim, 0, 7*24*time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +233,7 @@ func TestASourceEditedAfterItsDiscoveryKeepsItsIndexContent(t *testing.T) {
 		// before its sweep.
 		h.due(t, source.ID)
 		claim := h.claim(t, store)
-		start, err := store.Begin(t.Context(), claim, time.Hour)
+		start, err := store.Begin(t.Context(), claim, time.Hour, 7*24*time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}

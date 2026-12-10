@@ -50,9 +50,9 @@ func newFakeSync() *fakeSync {
 		entries: []catalog.Entry{{ID: httpEntryID, SourceID: httpSourceID, ProviderID: "2026/q4/contract-ada.pdf", Name: "contract-ada.pdf", Path: "q4/contract-ada.pdf",
 			Size: 2_621_440, ContentType: "application/pdf", ModifiedAt: syncStarted.Add(-time.Hour), State: catalog.ContentChanged, Missed: true}},
 		runs: []synchronization.RunRecord{
-			{ID: httpRunID, SourceID: httpSourceID, Trigger: synchronization.TriggerManual, State: synchronization.RunSucceeded, StartedAt: syncStarted, HeartbeatAt: syncStarted.Add(time.Minute),
+			{ID: httpRunID, SourceID: httpSourceID, Trigger: synchronization.TriggerManual, Mode: synchronization.ModeChanges, State: synchronization.RunSucceeded, StartedAt: syncStarted, HeartbeatAt: syncStarted.Add(time.Minute),
 				EndedAt: syncStarted.Add(95 * time.Second), Counters: synchronization.Counters{Seen: 1204, New: 3, Changed: 2, Unchanged: 1199, NewlyMissed: 1, Removed: 4}},
-			{ID: httpFailedRun, SourceID: httpSourceID, Trigger: synchronization.TriggerScheduled, State: synchronization.RunFailed, Reason: synchronization.ReasonPermissionMissing,
+			{ID: httpFailedRun, SourceID: httpSourceID, Trigger: synchronization.TriggerScheduled, Mode: synchronization.ModeDiscovery, State: synchronization.RunFailed, Reason: synchronization.ReasonPermissionMissing,
 				StartedAt: syncStarted.Add(-time.Hour), HeartbeatAt: syncStarted.Add(-time.Hour), EndedAt: syncStarted.Add(-time.Hour + 4*time.Second)},
 		},
 	}
@@ -109,8 +109,8 @@ func TestSyncScreensRenderDocumentAndFragment(t *testing.T) {
 			`name="state"`, `name="missed"`, `datetime="2026-11-13T07:00:00Z"`, "Documents of Contracts", `href="` + item + `"`},
 		item + "/runs": {"Sync runs", `href="` + item + `/runs/` + httpRunID + `"`, "Manual", "Scheduled", "Succeeded", "Failed", "1 min 35 s", "4 s", "1,204",
 			"Permission missing", "None", `action="` + item + `/sync"`, "Synchronize now"},
-		item + "/runs/" + httpRunID:     {"Sync run", "Manual", "2026-11-13 08:00 UTC", "2026-11-13 08:01 UTC", "1 min 35 s", "Seen", "1,204", "1,199", "Newly missed", "Removed", `href="` + item + `/runs"`},
-		item + "/runs/" + httpFailedRun: {"This run failed: Permission missing.", "Scheduled"},
+		item + "/runs/" + httpRunID:     {"Sync run", "Manual", "Reading", "Reported changes", "2026-11-13 08:00 UTC", "2026-11-13 08:01 UTC", "1 min 35 s", "Seen", "1,204", "1,199", "Newly missed", "Removed", `href="` + item + `/runs"`},
+		item + "/runs/" + httpFailedRun: {"This run failed: Permission missing.", "Scheduled", "Complete discovery"},
 		item:                            {"Synchronization", `href="` + item + `/catalog"`, `href="` + item + `/runs"`, `action="` + item + `/sync"`},
 	} {
 		document := getSource(t, handler, path, false)

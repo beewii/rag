@@ -50,7 +50,7 @@ func synchronizationWorker(ctx context.Context, cfg config.Config, logger *slog.
 	defer index.Close()
 	worker, err := synchronization.NewWorker(persistence.NewSynchronizationStore(pool), persistence.NewCatalogStore(pool),
 		persistence.NewSourceStore(pool), keyring, connectors, indexCleaner{index: index, profiles: profiles}, logger, synchronization.Options{
-			Interval: cfg.SyncInterval, Concurrency: cfg.SyncConcurrency, TenantConcurrency: cfg.SyncTenantConcurrency,
+			Interval: cfg.SyncInterval, FullInterval: cfg.SyncFullInterval, Concurrency: cfg.SyncConcurrency, TenantConcurrency: cfg.SyncTenantConcurrency,
 			Lease: cfg.SyncLease, MaxBackoff: cfg.SyncMaxBackoff, RunRetention: cfg.SyncRunRetention, Poll: cfg.WorkerPollInterval,
 		})
 	if err != nil {
