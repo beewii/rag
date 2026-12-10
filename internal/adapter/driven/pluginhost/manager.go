@@ -722,20 +722,30 @@ func (m *Manager) Extension(ctx context.Context, name, service string) (Plugin, 
 }
 
 // RunningExtension is Extension for a caller that cannot wait for a restart,
-// as a page listing what plugins offer: it neither restarts an exited
-// process nor waits for a restart in progress, which are ErrUnavailable.
+// as a page listing what plugins offer: an exited process, or a restart in
+// progress, is ErrUnavailable at once. The exited process is restarted behind
+// the call, under the restart cooldown, for a later one to find it running.
 func (m *Manager) RunningExtension(name, service string) (Plugin, grpc.ClientConnInterface, error) {
 	m.mu.Lock()
-	loaded := m.entries[name]
+	loaded, root := m.entries[name], m.root
 	m.mu.Unlock()
 	if loaded == nil {
 		return Plugin{}, nil, ErrNotFound
 	}
 	current := loaded.process()
-	if current.client.Exited() {
-		return Plugin{}, nil, ErrUnavailable
+	if !current.client.Exited() {
+		return current.extension(service)
 	}
-	return current.extension(service)
+	// A restart in progress holds the lock: this call starts no other.
+	if loaded.restart.TryLock() {
+		go func() {
+			defer loaded.restart.Unlock()
+			if loaded.process().client.Exited() {
+				_ = m.revive(context.Background(), name, root, loaded)
+			}
+		}()
+	}
+	return Plugin{}, nil, ErrUnavailable
 }
 
 func (p process) extension(service string) (Plugin, grpc.ClientConnInterface, error) {

@@ -390,7 +390,7 @@ func (c *Connector) PluginLocations(ctx context.Context, scope domain.Scope, nam
 // locations asks a plugin that serves the tenant of the scope, as plugin
 // describes it, for the locations it offers the organization. It waits for
 // no restart: a page waits for it, and an exited plugin offers nothing until
-// a call that can wait restarts it.
+// the host has restarted it behind the call.
 func (c *Connector) locations(ctx context.Context, scope domain.Scope, plugin pluginhost.Plugin) ([]domain.PluginLocation, error) {
 	name := plugin.Name
 	client, err := c.connect(ctx, scope.TenantID(), plugin, false)
