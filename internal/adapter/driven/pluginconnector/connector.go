@@ -317,7 +317,8 @@ func (c *Connector) PluginLocations(ctx context.Context, scope domain.Scope, nam
 
 // awaited is locations that stops waiting when ctx ends: the plugin host
 // restarts an exited plugin without regard for the caller, for as long as a
-// plugin may take to start.
+// plugin may take to start. ctx bounds the wait, not the work: the call left
+// behind ends with the restart, and its answer is dropped.
 func (c *Connector) awaited(ctx context.Context, scope domain.Scope, plugin pluginhost.Plugin) ([]domain.PluginLocation, error) {
 	type answer struct {
 		locations []domain.PluginLocation
