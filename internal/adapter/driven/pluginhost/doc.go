@@ -103,8 +103,9 @@
 // process, so a caller asks again for every call, and the adapter of a
 // tenant plugin's extension point checks the activation first. HandleEvent
 // and Extension restart an exited process as UITarget does;
-// RunningExtension is Extension for a page, which neither restarts a process
-// nor waits for a restart in progress (ErrUnavailable).
+// RunningExtension is Extension for a page: an exited process or a restart
+// in progress is ErrUnavailable at once, and the exited process is restarted
+// behind the call, one restart at a time, for a later call.
 //
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin

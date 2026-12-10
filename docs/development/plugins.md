@@ -582,9 +582,9 @@ touching it:
 `Manager.Extension` answers `ErrUndeclared` for a service the live manifest
 does not list, `ErrNotFound` for an unknown plugin and `ErrUnavailable` for a
 process that cannot restart yet. `Manager.RunningExtension` is the same
-lookup for a page, which cannot wait for a start: it neither restarts an
-exited process nor waits for a restart in progress, and answers
-`ErrUnavailable` instead. An extension service carries what its
+lookup for a page, which cannot wait for a start: an exited process or a
+restart in progress is `ErrUnavailable` at once, and the exited process is
+restarted behind the call for a later one. An extension service carries what its
 contract carries and nothing else: the host never sends a plugin a document,
 a passage, extracted text, index content, a collection grant, a source
 credential or an access token. `internal/adapter/driven/pluginhost/testdata/extension`

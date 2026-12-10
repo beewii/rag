@@ -35,9 +35,9 @@
 // never recorded. A run still needs a reason, and such a failure is classed
 // unreachable, never failed: failed is an answer of the external system.
 // The listing of the connector plugins, which a page waits for, asks them
-// together and lasts 5 seconds at most. It neither restarts a plugin nor
-// waits for a restart: an exited plugin offers no location until a call that
-// can wait, a test or a run, restarts it. A plugin whose activation cannot
+// together and lasts 5 seconds at most. It waits for no restart: an exited
+// plugin offers no location now, and the host restarts it behind the
+// listing for the next one. A plugin whose activation cannot
 // be read is logged and left out of it. PluginLocations asks one plugin, under the same
 // bound, for the declaration or the move of a source.
 //
