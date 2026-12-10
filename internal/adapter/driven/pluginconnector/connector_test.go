@@ -38,9 +38,15 @@ type drive struct {
 	cursor    string
 	limit     int
 	closed    chan struct{}
+	// stall keeps Locations waiting until its call is canceled.
+	stall bool
 }
 
-func (d *drive) Locations(_ context.Context, tenantID, organizationID string) ([]pluginsdk.ConnectorChoice, error) {
+func (d *drive) Locations(ctx context.Context, tenantID, organizationID string) ([]pluginsdk.ConnectorChoice, error) {
+	if d.stall {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	d.locations = append(d.locations, pluginsdk.ConnectorLocation{TenantID: tenantID, OrganizationID: organizationID})
 	return d.choices, d.err
 }
@@ -214,12 +220,12 @@ func TestAPluginThatDoesNotServeTheTenantIsNeverCalled(t *testing.T) {
 	} {
 		f := newFixture(t)
 		target, item := change(&f)
-		if got := f.connector.Test(t.Context(), target, item, domain.Credential{}); got != domain.TestFailed {
+		if got := f.connector.Test(t.Context(), target, item, domain.Credential{}); got != domain.TestUnreachable {
 			t.Errorf("%s: test = %s", name, got)
 		}
 		_, err := f.connector.Discover(t.Context(), target, item, domain.Credential{}, "", 10)
 		var classified domain.Classified
-		if !errors.Is(err, domain.ErrProviderUnavailable) || !errors.As(err, &classified) || classified.Outcome() != domain.TestFailed {
+		if !errors.Is(err, domain.ErrProviderUnavailable) || !errors.As(err, &classified) || classified.Outcome() != domain.TestUnreachable {
 			t.Errorf("%s: discover = %v", name, err)
 		}
 		if _, err := f.connector.Open(t.Context(), target, item, domain.Credential{}, "doc"); !errors.Is(err, domain.ErrProviderUnavailable) {
@@ -423,7 +429,25 @@ func TestPluginConnectorsFailsWhenActivationsCannotBeRead(t *testing.T) {
 	if _, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant)); err == nil {
 		t.Fatal("an unreadable activation listed plugins")
 	}
-	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestFailed {
+	// The plugin was never asked: nothing says the external system failed.
+	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestUnreachable {
 		t.Fatalf("outcome = %s", got)
+	}
+	if len(f.drive.locations) != 0 {
+		t.Fatal("the plugin was called")
+	}
+}
+
+func TestAStalledPluginListsNoLocation(t *testing.T) {
+	f := newFixture(t)
+	f.drive.stall = true
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	connectors, err := f.connector.PluginConnectors(ctx, scope(t, tenant))
+	if err != nil || len(connectors) != 1 || len(connectors[0].Locations) != 0 {
+		t.Fatalf("connectors = %+v, %v", connectors, err)
+	}
+	if locationsTimeout <= 0 || locationsTimeout > 10*time.Second {
+		t.Fatalf("locations timeout = %s", locationsTimeout)
 	}
 }

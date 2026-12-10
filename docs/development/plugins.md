@@ -605,7 +605,7 @@ and the plugin implements `pluginsdk.Connector`:
 
 | Method | Contract |
 | --- | --- |
-| `Locations` | The locations an organization can declare a source for: a `Reference`, 1 to 256 printable characters the plugin issued, stable and never a secret, and a `Label` of 1 to 200 for people. The host shows at most 200 per plugin and leaves out one that breaks these rules. |
+| `Locations` | Within 5 seconds, since a page waits for it, the locations an organization can declare a source for: a `Reference`, 1 to 256 printable characters the plugin issued, stable and never a secret, and a `Label` of 1 to 200 for people. The host shows at most 200 per plugin and leaves out one that breaks these rules. |
 | `Test` | Whether the location is reachable and readable, as a `ConnectorOutcome`. |
 | `Discover` | One page of at most `limit` items after `cursor`, never a partial page. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
 | `Open` | The content of one item, as a stream the plugin never writes to a file. |
@@ -631,9 +631,12 @@ A connector plugin dials the external system itself, outside
 reaches. Both `serve` and the worker call it, each through its own process,
 so a credential the system rotates, such as a refresh token, must be written
 back to the Host secrets and read again from them when it is refused. The
-contract declares no optional capability: synchronization detects changes by
-comparing the `Version`, the size and the modification time of each item
-between two full discoveries.
+contract declares no optional capability: synchronization detects a change
+when the `Version` or the size of an item differs between two full
+discoveries. `Version` is the change indicator the host relies on, so set it
+to a value that moves with the content, such as a revision identifier; the
+modification time is metadata only, and an edit that keeps the size and the
+`Version` is never seen.
 
 ## Framed pages
 

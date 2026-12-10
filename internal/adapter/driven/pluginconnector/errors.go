@@ -43,9 +43,11 @@ func failure(operation string, err error) error {
 }
 
 // classify maps the failure of a call to a test outcome: the status code of
-// the contract, or a plugin that does not answer.
+// the contract, or a plugin that does not answer. A plugin that was never
+// asked, because it is away, inactive for the tenant or cannot be resolved,
+// is unreachable: failed is an answer of the external system.
 func classify(err error) domain.TestOutcome {
-	if errors.Is(err, errUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, errUnavailable) || errors.Is(err, domain.ErrProviderUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return domain.TestUnreachable
 	}
 	switch status.Code(err) {

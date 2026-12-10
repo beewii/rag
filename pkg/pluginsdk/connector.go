@@ -72,7 +72,8 @@ type ConnectorChoice struct {
 }
 
 // ConnectorItem is one document of a location. Version says that the item
-// changed, never what it holds.
+// changed, never what it holds: the host sees a change when Version or Size
+// differs from the previous discovery, and ModifiedAt alone never tells one.
 type ConnectorItem struct {
 	ID          string
 	Name        string

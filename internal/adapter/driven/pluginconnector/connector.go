@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -74,7 +75,9 @@ func (c *Connector) client(ctx context.Context, tenantID, name string) (connecto
 		}
 		ok, err := c.served(ctx, plugin, tenantID)
 		if err != nil {
-			return nil, fmt.Errorf("read plugin activation: %w", err)
+			// The plugin was not asked: the failure says nothing of the
+			// external system.
+			return nil, errUnavailable
 		}
 		if !ok {
 			break
@@ -92,8 +95,9 @@ func (c *Connector) client(ctx context.Context, tenantID, name string) (connecto
 	return nil, domain.ErrProviderUnavailable
 }
 
-// errUnavailable is a plugin process that cannot start yet.
-var errUnavailable = errors.New("plugin process unavailable")
+// errUnavailable is a plugin that cannot be asked now: a process that cannot
+// start yet, or an activation that cannot be read.
+var errUnavailable = errors.New("plugin unavailable")
 
 func location(scope domain.Scope, source domain.Source) (*connectorv1.Location, bool) {
 	if source.Provider != domain.ProviderPlugin || source.Plugin == nil {
@@ -236,7 +240,12 @@ func (c *Connector) PluginConnectors(ctx context.Context, scope domain.Scope) ([
 // maxLocations bounds the locations one plugin offers an organization.
 const maxLocations = 200
 
+// locationsTimeout bounds the listing of one plugin, which a page waits for.
+const locationsTimeout = 5 * time.Second
+
 func (c *Connector) locations(ctx context.Context, scope domain.Scope, name string) []domain.PluginLocation {
+	ctx, cancel := context.WithTimeout(ctx, locationsTimeout)
+	defer cancel()
 	client, err := c.client(ctx, scope.TenantID(), name)
 	if err != nil {
 		c.logger.WarnContext(ctx, "connector plugin locations not listed", "plugin", name, "reason", failure("list locations", err).Error())

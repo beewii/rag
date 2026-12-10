@@ -23,8 +23,11 @@
 // breaks the rules of the domain is left out of the listing. Errors name
 // the operation and a classified reason only, never a plugin message, and
 // unwrap to a context error alone. A plugin that is unknown, inactive for
-// the tenant or without the service is domain.ErrProviderUnavailable; a
-// process that cannot start is unreachable.
+// the tenant or without the service is domain.ErrProviderUnavailable. A
+// plugin that was never asked, for that reason, because its process cannot
+// start or because its activation cannot be read, is unreachable, never
+// failed: failed is an answer of the external system. The listing of the
+// locations of one plugin, which a page waits for, lasts 5 seconds at most.
 //
 // No optional capability is declared: the contract carries no fingerprint,
 // no listing of changes and no change event.
