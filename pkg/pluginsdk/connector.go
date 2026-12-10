@@ -75,7 +75,8 @@ type ConnectorChoice struct {
 // changed, never what it holds: the host sees a change when Version or Size
 // differs from the previous discovery, and ModifiedAt alone never tells one.
 // ID, Name, Path and ModifiedAt are required: the host refuses a page that
-// holds an item without one of them.
+// holds an item without one of them, or with a ModifiedAt that is not after
+// the Unix epoch.
 type ConnectorItem struct {
 	ID          string
 	Name        string
