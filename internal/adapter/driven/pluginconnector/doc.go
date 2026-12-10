@@ -1,0 +1,31 @@
+// Package pluginconnector is the connector of plugin sources: it implements
+// the connector port of the sources context, and the listing of connector
+// plugins, over the plugins that serve the connector.v1.Connector extension
+// service of the plugin SDK.
+//
+// A plugin source names its plugin and the reference the plugin issued for
+// one of its locations. Every call resolves the plugin among the loaded
+// ones that declare the service, checks that a tenant plugin is active for
+// the tenant of the scope (a platform plugin serves every tenant), asks the
+// plugin host for the connection of the live process, and calls it: the
+// connection belongs to one process, so none is kept between calls.
+//
+// The plugin receives the tenant, the organization, the reference, a cursor
+// or an item identifier, and nothing else: no source, no credential, no
+// document. The plugin keeps the account and the credential of each
+// location and dials the external system itself, outside the network policy
+// of the host connectors: the operator who installs a plugin trusts it with
+// the systems it reaches. Content flows one way, from the plugin to the
+// host, as a stream that is never written to a file.
+//
+// What a plugin answers is untrusted: a page longer than asked fails, an
+// unknown outcome is a failure, and a location whose reference or label
+// breaks the rules of the domain is left out of the listing. Errors name
+// the operation and a classified reason only, never a plugin message, and
+// unwrap to a context error alone. A plugin that is unknown, inactive for
+// the tenant or without the service is domain.ErrProviderUnavailable; a
+// process that cannot start is unreachable.
+//
+// No optional capability is declared: the contract carries no fingerprint,
+// no listing of changes and no change event.
+package pluginconnector

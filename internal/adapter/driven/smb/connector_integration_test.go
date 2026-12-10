@@ -102,7 +102,7 @@ func discoverAll(t *testing.T, connector *Connector, source domain.Source, limit
 		if pages > 20 {
 			t.Fatal("discovery does not end")
 		}
-		page, err := connector.Discover(context.Background(), source, account(serverUser, serverPassword), cursor, limit)
+		page, err := connector.Discover(context.Background(), domain.Scope{}, source, account(serverUser, serverPassword), cursor, limit)
 		if err != nil {
 			t.Fatalf("discover: %v", err)
 		}
@@ -139,7 +139,7 @@ func TestServerConnectionTest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		got := newConnector(t, tc.policy).Test(ctx, tc.source, tc.secret)
+		got := newConnector(t, tc.policy).Test(ctx, domain.Scope{}, tc.source, tc.secret)
 		cancel()
 		if got != tc.want {
 			t.Errorf("%s: outcome = %s, want %s", tc.name, got, tc.want)
@@ -171,7 +171,7 @@ func TestServerDiscoveryAndRead(t *testing.T) {
 			item.Fingerprint != "" || item.ContentType != "" || item.ModifiedAt.IsZero() {
 			t.Errorf("item = %+v", item)
 		}
-		reader, err := connector.Open(context.Background(), source, account(serverUser, serverPassword), item.ID)
+		reader, err := connector.Open(context.Background(), domain.Scope{}, source, account(serverUser, serverPassword), item.ID)
 		if err != nil {
 			t.Fatalf("open %s: %v", item.ID, err)
 		}
@@ -212,18 +212,18 @@ func TestServerLinksNeverLeaveTheSource(t *testing.T) {
 	connector := newConnector(t, loopback)
 	// The server reports links/escape as a link to ../beyond, which the
 	// library follows by opening the target.
-	page, err := connector.Discover(context.Background(), s.source("docs", "links"), account(serverUser, serverPassword), "", 10)
+	page, err := connector.Discover(context.Background(), domain.Scope{}, s.source("docs", "links"), account(serverUser, serverPassword), "", 10)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != "links/inside.txt" {
 		t.Fatalf("page = %+v, %v", page, err)
 	}
 	// The library opens the target under another name, which the connector
 	// refuses: a failure of the library would read "smb open: failed".
 	for _, id := range []string{"links/escape/visible.txt", "links/escape"} {
-		if _, err := connector.Open(context.Background(), s.source("docs", "links"), account(serverUser, serverPassword), id); !errors.Is(err, errItem) {
+		if _, err := connector.Open(context.Background(), domain.Scope{}, s.source("docs", "links"), account(serverUser, serverPassword), id); !errors.Is(err, errItem) {
 			t.Fatalf("open %s = %v, want errItem", id, err)
 		}
 	}
-	if got := connector.Test(context.Background(), s.source("docs", "links/escape"), account(serverUser, serverPassword)); got != domain.TestFailed {
+	if got := connector.Test(context.Background(), domain.Scope{}, s.source("docs", "links/escape"), account(serverUser, serverPassword)); got != domain.TestFailed {
 		t.Fatalf("source directory reached through the link: outcome = %s", got)
 	}
 }
@@ -233,7 +233,7 @@ func TestServerReadEndsWithItsContext(t *testing.T) {
 	s.put(t, "big.bin", string(make([]byte, 4<<20)))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	reader, err := newConnector(t, loopback).Open(ctx, s.source("encrypted", s.dir), account(serverUser, serverPassword), s.dir+"/big.bin")
+	reader, err := newConnector(t, loopback).Open(ctx, domain.Scope{}, s.source("encrypted", s.dir), account(serverUser, serverPassword), s.dir+"/big.bin")
 	if err != nil {
 		t.Fatal(err)
 	}

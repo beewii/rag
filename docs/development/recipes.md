@@ -94,6 +94,13 @@ manifest; the console lists it under `/admin/plugins` with that display name
 and description, and `make plugins` builds it. Plugin settings go through the
 `HostClient`, never through the database.
 
+A connector for another document system is a
+[connector plugin](plugins.md#connector-plugins) when the system needs its own
+account setup, such as an interactive sign-in, or ships outside RAG's release
+cycle; it is a driven adapter beside `s3` and `smb`, with a new provider
+value, when RAG should hold its credential and dial it through the network
+policy of `netguard`.
+
 ## Observability
 
 RAG provides `slog` logs, request IDs, and two health checks.

@@ -59,7 +59,7 @@ func New(policy netguard.Policy, dialTimeout time.Duration) (*Connector, error) 
 func (c *Connector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
 
 // Test lists one key below the prefix and reads its metadata.
-func (c *Connector) Test(ctx context.Context, source domain.Source, secret domain.Credential) domain.TestOutcome {
+func (c *Connector) Test(ctx context.Context, _ domain.Scope, source domain.Source, secret domain.Credential) domain.TestOutcome {
 	api, err := c.api(source, secret)
 	if err != nil {
 		return domain.TestFailed
@@ -83,7 +83,7 @@ func (c *Connector) Test(ctx context.Context, source domain.Source, secret domai
 }
 
 // Discover returns one page of the objects below the prefix.
-func (c *Connector) Discover(ctx context.Context, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error) {
+func (c *Connector) Discover(ctx context.Context, _ domain.Scope, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error) {
 	if limit < 1 || limit > domain.MaxPageLength {
 		return domain.Page{}, errPageLength
 	}
@@ -119,7 +119,7 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 }
 
 // Open streams the current object at itemID.
-func (c *Connector) Open(ctx context.Context, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
+func (c *Connector) Open(ctx context.Context, _ domain.Scope, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
 	api, err := c.api(source, secret)
 	if err != nil {
 		return nil, fmt.Errorf("s3 open: %w", err)

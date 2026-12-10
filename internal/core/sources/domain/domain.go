@@ -42,6 +42,8 @@ var (
 	regionName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	// A DNS host name of letters, digits and hyphens per label.
 	hostName = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	// The name of a plugin, as the plugin host accepts it.
+	pluginName = regexp.MustCompile(`^[a-z](-?[a-z0-9])*$`)
 )
 
 const (
@@ -50,6 +52,10 @@ const (
 	maxShareLength  = 80
 	maxHostLength   = 253
 	defaultSMBPort  = 445
+
+	maxPluginNameLength      = 63
+	maxPluginReferenceLength = 256
+	maxPluginLabelLength     = 200
 )
 
 // Scope names the tenant and the organization a source operation runs for.
@@ -107,16 +113,19 @@ func ValidateID(id string) error {
 }
 
 // Provider is the external system a source points at. The set is closed: a
-// new provider is a new value and a new connector adapter.
+// new provider is a new value and a new connector adapter. ProviderPlugin
+// covers every system a connector plugin reaches: the location of the source
+// names the plugin.
 type Provider string
 
 const (
-	ProviderS3  Provider = "s3"
-	ProviderSMB Provider = "smb"
+	ProviderS3     Provider = "s3"
+	ProviderSMB    Provider = "smb"
+	ProviderPlugin Provider = "plugin"
 )
 
 // Providers lists every provider, in a stable order.
-func Providers() []Provider { return []Provider{ProviderS3, ProviderSMB} }
+func Providers() []Provider { return []Provider{ProviderS3, ProviderSMB, ProviderPlugin} }
 
 func ParseProvider(value string) (Provider, error) {
 	for _, provider := range Providers() {
@@ -162,6 +171,25 @@ type SMBLocation struct {
 	Path  string
 }
 
+// PluginLocation is where a source served by a connector plugin reads: the
+// plugin, and the reference the plugin issued for one of the locations it
+// offers the organization. The plugin keeps the account, the credential and
+// the place the reference stands for; RAG keeps none of them. Label is the
+// name the plugin gave the location when the source last chose it.
+type PluginLocation struct {
+	Plugin    string
+	Reference string
+	Label     string
+}
+
+// PluginConnector is a connector plugin an organization can declare sources
+// for, and the locations it offers that organization.
+type PluginConnector struct {
+	Plugin      string
+	DisplayName string
+	Locations   []PluginLocation
+}
+
 // Source is a connection to an external document system, owned by one
 // organization. Exactly one location is set, the one of its provider.
 type Source struct {
@@ -170,6 +198,7 @@ type Source struct {
 	Name     string
 	S3       *S3Location
 	SMB      *SMBLocation
+	Plugin   *PluginLocation
 	State    State
 	// LastTest is the result of the last connection test, absent until the
 	// source is first tested.
@@ -196,7 +225,7 @@ func Normalize(item Source) (Source, error) {
 	item.Name = name
 	switch item.Provider {
 	case ProviderS3:
-		if item.S3 == nil || item.SMB != nil {
+		if item.S3 == nil || item.SMB != nil || item.Plugin != nil {
 			return Source{}, fmt.Errorf("%w: an S3 source takes an S3 location only", ErrInvalidSource)
 		}
 		location, err := normalizeS3(*item.S3)
@@ -205,7 +234,7 @@ func Normalize(item Source) (Source, error) {
 		}
 		item.S3 = &location
 	case ProviderSMB:
-		if item.SMB == nil || item.S3 != nil {
+		if item.SMB == nil || item.S3 != nil || item.Plugin != nil {
 			return Source{}, fmt.Errorf("%w: an SMB source takes an SMB location only", ErrInvalidSource)
 		}
 		location, err := normalizeSMB(*item.SMB)
@@ -213,6 +242,15 @@ func Normalize(item Source) (Source, error) {
 			return Source{}, err
 		}
 		item.SMB = &location
+	case ProviderPlugin:
+		if item.Plugin == nil || item.S3 != nil || item.SMB != nil {
+			return Source{}, fmt.Errorf("%w: a plugin source takes a plugin location only", ErrInvalidSource)
+		}
+		location, err := NormalizePluginLocation(*item.Plugin)
+		if err != nil {
+			return Source{}, err
+		}
+		item.Plugin = &location
 	}
 	return item, nil
 }
@@ -276,6 +314,23 @@ func normalizeSMB(location SMBLocation) (SMBLocation, error) {
 		return SMBLocation{}, err
 	}
 	location.Path = path
+	return location, nil
+}
+
+// NormalizePluginLocation validates what a connector plugin said of a
+// location. The reference is kept as issued: it is an identifier of the
+// plugin, not text a person types.
+func NormalizePluginLocation(location PluginLocation) (PluginLocation, error) {
+	if len(location.Plugin) > maxPluginNameLength || !pluginName.MatchString(location.Plugin) {
+		return PluginLocation{}, fmt.Errorf("%w: the plugin name is not valid", ErrInvalidSource)
+	}
+	if location.Reference == "" || len(location.Reference) > maxPluginReferenceLength || !printable(location.Reference) {
+		return PluginLocation{}, fmt.Errorf("%w: the location reference must hold 1 to %d printable bytes", ErrInvalidSource, maxPluginReferenceLength)
+	}
+	location.Label = strings.TrimSpace(location.Label)
+	if location.Label == "" || utf8.RuneCountInString(location.Label) > maxPluginLabelLength || !printable(location.Label) {
+		return PluginLocation{}, fmt.Errorf("%w: the location label must hold 1 to %d printable characters", ErrInvalidSource, maxPluginLabelLength)
+	}
 	return location, nil
 }
 
@@ -447,7 +502,8 @@ const (
 )
 
 // Credential is what a connector needs to authenticate to its provider.
-// Exactly one part is set, the one of its provider. It is write-only: no
+// Exactly one part is set, the one of its provider; a plugin source has
+// none, since its plugin keeps the credential. It is write-only: no
 // read of a source returns it, and it formats, logs and encodes as a fixed
 // marker whatever verb or encoder is used.
 type Credential struct {
@@ -504,6 +560,8 @@ func NormalizeCredential(provider Provider, item Credential) (Credential, error)
 		if item.SMB == nil || item.S3 != nil || !credentialField(item.SMB.Username, true) || !credentialField(item.SMB.Password, true) || !credentialField(item.SMB.Domain, false) {
 			return Credential{}, fmt.Errorf("%w: an SMB credential takes a user name and a password of 1 to %d printable characters, and an optional domain", ErrInvalidCredential, maxCredentialFieldLength)
 		}
+	case ProviderPlugin:
+		return Credential{}, fmt.Errorf("%w: the plugin of a plugin source keeps its credential", ErrInvalidCredential)
 	default:
 		return Credential{}, fmt.Errorf("%w: unknown provider", ErrInvalidCredential)
 	}

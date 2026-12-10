@@ -5,8 +5,10 @@ plugins:
     opt:
       - paths=source_relative
       - Mpluginv1/plugin.proto=github.com/beewii/rag/pkg/pluginsdk/pluginv1
+      - Mconnectorv1/connector.proto=github.com/beewii/rag/pkg/pluginsdk/connectorv1
   - local: protoc-gen-go-grpc
     out: .
     opt:
       - paths=source_relative
       - Mpluginv1/plugin.proto=github.com/beewii/rag/pkg/pluginsdk/pluginv1
+      - Mconnectorv1/connector.proto=github.com/beewii/rag/pkg/pluginsdk/connectorv1

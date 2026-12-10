@@ -42,9 +42,26 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			return err
 		}
 	}
+	// One set of plugin processes serves the tenant purge notice and the
+	// connector calls of synchronization and indexing. Deferred first, so it
+	// stops once every loop has returned.
+	var plugins *pluginRuntime
+	if cfg.PluginsDir != "" {
+		started, closePlugins, err := startWorkerPlugins(ctx, cfg, logger)
+		if err != nil {
+			return err
+		}
+		defer closePlugins()
+		plugins = started
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	loops := []func(context.Context, config.Config, *slog.Logger) error{accessEmailWorker, purgeWorker, synchronizationWorker, indexingWorker}
+	withPlugins := func(loop func(context.Context, config.Config, *slog.Logger, *pluginRuntime) error) func(context.Context, config.Config, *slog.Logger) error {
+		return func(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+			return loop(ctx, cfg, logger, plugins)
+		}
+	}
+	loops := []func(context.Context, config.Config, *slog.Logger) error{accessEmailWorker, withPlugins(purgeWorker), withPlugins(synchronizationWorker), withPlugins(indexingWorker)}
 	if cfg.Ownership()["webhook_subscription"] == "control_plane" {
 		loops = append(loops, managedWorker)
 	}
@@ -62,6 +79,25 @@ func worker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		}
 	}
 	return failure
+}
+
+// startWorkerPlugins starts the worker's own plugin processes over an
+// application pool: activations are read through the application role,
+// under the tenant's row security. No tenancy command is served.
+func startWorkerPlugins(ctx context.Context, cfg config.Config, logger *slog.Logger) (*pluginRuntime, func(), error) {
+	pool, err := persistence.Open(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns)
+	if err != nil {
+		return nil, nil, err
+	}
+	activation, manager, err := newPluginRuntime(ctx, cfg, logger, pool, nil)
+	if err != nil {
+		pool.Close()
+		return nil, nil, err
+	}
+	return &pluginRuntime{activation: activation, manager: manager}, func() {
+		manager.Shutdown()
+		pool.Close()
+	}, nil
 }
 
 func accessEmailWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

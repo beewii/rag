@@ -412,6 +412,11 @@
 // Account activations in the console and provisioning stores check it after
 // lockTenantOwners, which PlatformStore.SetTenantLimits takes too.
 //
+// Migration 000045 admits the plugin provider in sources: the location of a
+// plugin source holds the plugin, the reference it issued and its label, and
+// the source has no row in source_credentials. Its rollback refuses while a
+// plugin source exists.
+//
 // Migration 000044 adds plugin_event_cursors, the position of each plugin
 // in the change feed with the event it retries, its failed attempts, the time
 // of the next one and a lease, and plugin_event_failures, the events a plugin

@@ -80,7 +80,7 @@ func New(policy netguard.Policy, dialTimeout time.Duration) (*Connector, error) 
 func (c *Connector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
 
 // Test lists the source directory and opens the first file below it.
-func (c *Connector) Test(ctx context.Context, source domain.Source, secret domain.Credential) domain.TestOutcome {
+func (c *Connector) Test(ctx context.Context, _ domain.Scope, source domain.Source, secret domain.Credential) domain.TestOutcome {
 	location, account, err := smbSource(source, secret)
 	if err != nil {
 		return domain.TestFailed
@@ -105,7 +105,7 @@ func (c *Connector) Test(ctx context.Context, source domain.Source, secret domai
 }
 
 // Discover returns one page of the files below the source directory.
-func (c *Connector) Discover(ctx context.Context, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error) {
+func (c *Connector) Discover(ctx context.Context, _ domain.Scope, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error) {
 	if limit < 1 || limit > domain.MaxPageLength {
 		return domain.Page{}, errPageLength
 	}
@@ -142,7 +142,7 @@ func (c *Connector) Discover(ctx context.Context, source domain.Source, secret d
 }
 
 // Open streams the file at itemID.
-func (c *Connector) Open(ctx context.Context, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
+func (c *Connector) Open(ctx context.Context, _ domain.Scope, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
 	location, account, err := smbSource(source, secret)
 	if err != nil {
 		return nil, fmt.Errorf("smb open: %w", err)

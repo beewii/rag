@@ -50,6 +50,10 @@ type sourceLocation struct {
 	Port     int    `json:"port,omitempty"`
 	Share    string `json:"share,omitempty"`
 	Path     string `json:"path,omitempty"`
+	// A plugin location: the plugin, the reference it issued and its label.
+	Plugin    string `json:"plugin,omitempty"`
+	Reference string `json:"reference,omitempty"`
+	Label     string `json:"label,omitempty"`
 }
 
 func encodeLocation(item domain.Source) ([]byte, error) {
@@ -59,6 +63,8 @@ func encodeLocation(item domain.Source) ([]byte, error) {
 		location = sourceLocation{Endpoint: item.S3.Endpoint, Region: item.S3.Region, Bucket: item.S3.Bucket, Prefix: item.S3.Prefix}
 	case item.Provider == domain.ProviderSMB && item.SMB != nil:
 		location = sourceLocation{Host: item.SMB.Host, Port: item.SMB.Port, Share: item.SMB.Share, Path: item.SMB.Path}
+	case item.Provider == domain.ProviderPlugin && item.Plugin != nil:
+		location = sourceLocation{Plugin: item.Plugin.Plugin, Reference: item.Plugin.Reference, Label: item.Plugin.Label}
 	default:
 		return nil, fmt.Errorf("%w: the location does not match the provider", domain.ErrInvalidSource)
 	}
@@ -85,6 +91,8 @@ func scanSource(row pgx.Row) (domain.Source, error) {
 		item.S3 = &domain.S3Location{Endpoint: location.Endpoint, Region: location.Region, Bucket: location.Bucket, Prefix: location.Prefix}
 	case domain.ProviderSMB:
 		item.SMB = &domain.SMBLocation{Host: location.Host, Port: location.Port, Share: location.Share, Path: location.Path}
+	case domain.ProviderPlugin:
+		item.Plugin = &domain.PluginLocation{Plugin: location.Plugin, Reference: location.Reference, Label: location.Label}
 	}
 	item.State = domain.StateDisabled
 	if active {

@@ -48,7 +48,9 @@ domain, member, and collection rules on every call.
 - Declare and administer connections to external document sources.
 - Initial connectors are S3-compatible object storage, first, and SMB file
   shares. The architecture admits later connectors for hosted drives and
-  workspace applications that expose an API. A source is always a remote
+  workspace applications that expose an API. A connector plugin adds one
+  without a core change: it offers each organization the locations set up in
+  its own pages, and a source names one of them. A source is always a remote
   reference: RAG never accepts a file upload as a source.
 - Discover documents and synchronize their metadata: the stable identifier in
   the source when one exists, name, location or reference, size, type,
@@ -147,6 +149,10 @@ domain, member, and collection rules on every call.
 - No document, passage, extracted text, index content, collection grant,
   source credential or access token ever reaches a plugin. Events carry
   identifiers; views carry identifiers, names, slugs, roles and statuses.
+- A connector plugin is the one way content crosses the boundary, and only
+  towards RAG: it streams the documents of the locations it reaches, which
+  RAG processes like those of any source. It receives identifiers only, and
+  keeps the account and the credential of each location itself.
 - A plugin never receives RAG's credentials, its environment, or access to a
   core table or a tenant index schema. It owns one database role and one
   schema, and reads the core only through the frozen views of
@@ -156,8 +162,9 @@ domain, member, and collection rules on every call.
 - Plugin permissions and activation never open a collection: retrieval stays
   within the effective access service.
 - Plugin processes are started by the server, which also delivers their
-  events, by the purge worker to notify a tenant purge, and by the uninstall
-  command. No other job starts a plugin.
+  events, by the worker, to notify a tenant purge and to reach connector
+  plugins during synchronization and indexing, and by the uninstall command.
+  No other job starts a plugin.
 
 ## Document handling constraint
 

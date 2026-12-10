@@ -192,14 +192,14 @@ type fakeConnector struct {
 }
 
 func (c *fakeConnector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
-func (c *fakeConnector) Test(context.Context, domain.Source, domain.Credential) domain.TestOutcome {
+func (c *fakeConnector) Test(context.Context, domain.Scope, domain.Source, domain.Credential) domain.TestOutcome {
 	return domain.TestSucceeded
 }
-func (c *fakeConnector) Open(context.Context, domain.Source, domain.Credential, string) (io.ReadCloser, error) {
+func (c *fakeConnector) Open(context.Context, domain.Scope, domain.Source, domain.Credential, string) (io.ReadCloser, error) {
 	return nil, errors.New("not used")
 }
 
-func (c *fakeConnector) Discover(ctx context.Context, _ domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error) {
+func (c *fakeConnector) Discover(ctx context.Context, _ domain.Scope, _ domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error) {
 	c.mu.Lock()
 	c.cursors = append(c.cursors, cursor)
 	block := c.block

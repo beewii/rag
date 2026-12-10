@@ -103,14 +103,14 @@ type fakeConnector struct {
 }
 
 func (c *fakeConnector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
-func (c *fakeConnector) Test(context.Context, domain.Source, domain.Credential) domain.TestOutcome {
+func (c *fakeConnector) Test(context.Context, domain.Scope, domain.Source, domain.Credential) domain.TestOutcome {
 	return domain.TestSucceeded
 }
-func (c *fakeConnector) Discover(context.Context, domain.Source, domain.Credential, string, int) (domain.Page, error) {
+func (c *fakeConnector) Discover(context.Context, domain.Scope, domain.Source, domain.Credential, string, int) (domain.Page, error) {
 	return domain.Page{}, errors.New("not used")
 }
 
-func (c *fakeConnector) Open(ctx context.Context, _ domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
+func (c *fakeConnector) Open(ctx context.Context, _ domain.Scope, _ domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
 	if secret.S3 == nil || secret.S3.SecretAccessKey != secretKey {
 		return nil, errors.New("credential not opened")
 	}

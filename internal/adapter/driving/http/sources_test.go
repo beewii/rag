@@ -39,19 +39,21 @@ var sourceVersionAt = time.Date(2026, 11, 12, 10, 30, 0, 123456000, time.UTC)
 // fakeSources stands in for the sources use cases and records the writes it
 // receives, with the scope and the actor of each call.
 type fakeSources struct {
-	items     []sourcedomain.Source
-	keys      bool
-	calls     []string
-	scopes    []sourcedomain.Scope
-	actors    []sourcedomain.Actor
-	errs      map[string]error
-	declared  sourcedomain.Source
-	edited    sourcedomain.Source
-	secret    sourcedomain.Credential
-	version   time.Time
-	state     sourcedomain.State
-	tested    string
-	testedOut sourcedomain.TestOutcome
+	items []sourcedomain.Source
+	keys  bool
+	// connectors are the connector plugins that serve the organization.
+	connectors []sourcedomain.PluginConnector
+	calls      []string
+	scopes     []sourcedomain.Scope
+	actors     []sourcedomain.Actor
+	errs       map[string]error
+	declared   sourcedomain.Source
+	edited     sourcedomain.Source
+	secret     sourcedomain.Credential
+	version    time.Time
+	state      sourcedomain.State
+	tested     string
+	testedOut  sourcedomain.TestOutcome
 }
 
 func newFakeSources() *fakeSources {
@@ -82,9 +84,12 @@ func (f *fakeSources) find(id string) (sourcedomain.Source, error) {
 }
 
 func (f *fakeSources) Providers() []sourcedomain.Provider {
-	return []sourcedomain.Provider{sourcedomain.ProviderS3, sourcedomain.ProviderSMB}
+	return []sourcedomain.Provider{sourcedomain.ProviderS3, sourcedomain.ProviderSMB, sourcedomain.ProviderPlugin}
 }
 func (f *fakeSources) CredentialsAvailable() bool { return f.keys }
+func (f *fakeSources) PluginConnectors(context.Context, sourcedomain.Scope) ([]sourcedomain.PluginConnector, error) {
+	return f.connectors, f.errs["connectors"]
+}
 func (f *fakeSources) List(_ context.Context, scope sourcedomain.Scope) ([]sourcedomain.Source, error) {
 	f.scopes = append(f.scopes, scope)
 	return f.items, f.errs["list"]

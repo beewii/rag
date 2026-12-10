@@ -175,8 +175,13 @@ type Loader interface {
 // OpenFor opens the credential of a source for one connector call. A nil
 // keyring is domain.ErrCredentialUnavailable, a source without a credential
 // the error of loader, and a credential that does not fit the provider of
-// the source domain.ErrCredentialUnreadable.
+// the source domain.ErrCredentialUnreadable. A plugin source has no
+// credential here: its connector gets an empty one, with or without a
+// keyring.
 func (k *Keyring) OpenFor(ctx context.Context, loader Loader, scope domain.Scope, item domain.Source) (domain.Credential, error) {
+	if item.Provider == domain.ProviderPlugin {
+		return domain.Credential{Provider: domain.ProviderPlugin}, nil
+	}
 	if k == nil {
 		return domain.Credential{}, domain.ErrCredentialUnavailable
 	}

@@ -20,6 +20,7 @@ type Sources struct {
 	store       driven.Store
 	keyring     *credential.Keyring
 	connectors  map[domain.Provider]driven.Connector
+	plugins     driven.PluginConnectors
 	testTimeout time.Duration
 	now         func() time.Time
 }
@@ -27,9 +28,11 @@ type Sources struct {
 // New builds the use cases over a store, the credential keyring, and the
 // connectors of the providers the deployment serves. A nil keyring is a
 // deployment without a credential key: sources still work, and saving or
-// using a credential is ErrCredentialUnavailable. A connection test lasts at
-// most testTimeout.
-func New(store driven.Store, keyring *credential.Keyring, connectors map[domain.Provider]driven.Connector, testTimeout time.Duration) (*Sources, error) {
+// using a credential is ErrCredentialUnavailable. plugins lists what the
+// connector plugins offer; it comes with the connector of plugin sources,
+// and both are absent from a deployment without plugins. A connection test
+// lasts at most testTimeout.
+func New(store driven.Store, keyring *credential.Keyring, connectors map[domain.Provider]driven.Connector, plugins driven.PluginConnectors, testTimeout time.Duration) (*Sources, error) {
 	if store == nil {
 		return nil, errors.New("sources need a store")
 	}
@@ -43,7 +46,53 @@ func New(store driven.Store, keyring *credential.Keyring, connectors map[domain.
 		}
 		served[provider] = connector
 	}
-	return &Sources{store: store, keyring: keyring, connectors: served, testTimeout: testTimeout, now: time.Now}, nil
+	if _, ok := served[domain.ProviderPlugin]; ok != (plugins != nil) {
+		return nil, errors.New("sources: the connector of plugin sources and the listing of connector plugins come together")
+	}
+	return &Sources{store: store, keyring: keyring, connectors: served, plugins: plugins, testTimeout: testTimeout, now: time.Now}, nil
+}
+
+// PluginConnectors lists the connector plugins that serve the organization
+// and the locations each offers it. It is empty in a deployment without
+// plugins.
+func (s *Sources) PluginConnectors(ctx context.Context, scope domain.Scope) ([]domain.PluginConnector, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	if s.plugins == nil {
+		return nil, nil
+	}
+	connectors, err := s.plugins.PluginConnectors(ctx, scope)
+	if err != nil {
+		return nil, fmt.Errorf("list connector plugins: %w", err)
+	}
+	return connectors, nil
+}
+
+// offered replaces the plugin location of item with the one its plugin
+// offers the organization under the same reference, label included. A
+// location no plugin offers is ErrInvalidSource: a source never names a
+// place its plugin did not issue for the organization.
+func (s *Sources) offered(ctx context.Context, scope domain.Scope, item domain.Source) (domain.Source, error) {
+	if item.Provider != domain.ProviderPlugin || item.Plugin == nil {
+		return item, nil
+	}
+	connectors, err := s.PluginConnectors(ctx, scope)
+	if err != nil {
+		return domain.Source{}, err
+	}
+	for _, connector := range connectors {
+		if connector.Plugin != item.Plugin.Plugin {
+			continue
+		}
+		for _, location := range connector.Locations {
+			if location.Reference == item.Plugin.Reference {
+				item.Plugin = &location
+				return item, nil
+			}
+		}
+	}
+	return domain.Source{}, fmt.Errorf("%w: no plugin offers this location", domain.ErrInvalidSource)
 }
 
 // Providers lists the providers a source can be declared for, in a stable
@@ -88,12 +137,18 @@ func (s *Sources) Source(ctx context.Context, scope domain.Scope, id string) (do
 }
 
 // Declare stores a new active source. Its identifier, state, test result and
-// version come from the store, whatever the draft holds.
+// version come from the store, whatever the draft holds. A plugin source
+// names the plugin and the reference of a location the plugin offers the
+// organization, whose label the plugin gives.
 func (s *Sources) Declare(ctx context.Context, scope domain.Scope, actor domain.Actor, draft domain.Source) (domain.Source, error) {
 	if err := validate(scope, actor); err != nil {
 		return domain.Source{}, err
 	}
 	draft.ID, draft.State, draft.LastTest, draft.UpdatedAt = "", domain.StateActive, nil, time.Time{}
+	draft, err := s.offered(ctx, scope, draft)
+	if err != nil {
+		return domain.Source{}, err
+	}
 	item, err := domain.Normalize(draft)
 	if err != nil {
 		return domain.Source{}, err
@@ -109,7 +164,7 @@ func (s *Sources) Declare(ctx context.Context, scope domain.Scope, actor domain.
 }
 
 // Edit replaces the name and the location of a source, keeping its provider
-// and its state. change.UpdatedAt is the version the edit is based on, the one
+// and its state. A plugin source takes a location its plugin offers. change.UpdatedAt is the version the edit is based on, the one
 // the person saw: a source changed since is ErrConflict, so a stale form never
 // overwrites a newer configuration.
 func (s *Sources) Edit(ctx context.Context, scope domain.Scope, actor domain.Actor, change domain.Source) (domain.Source, error) {
@@ -128,6 +183,14 @@ func (s *Sources) Edit(ctx context.Context, scope domain.Scope, actor domain.Act
 	}
 	if change.Provider != current.Provider {
 		return domain.Source{}, fmt.Errorf("%w: the provider of a source never changes", domain.ErrInvalidSource)
+	}
+	if current.Plugin != nil && change.Plugin != nil && change.Plugin.Plugin == current.Plugin.Plugin && change.Plugin.Reference == current.Plugin.Reference {
+		// A kept location needs no answer from its plugin, so a source
+		// whose plugin is away can still be renamed.
+		kept := *current.Plugin
+		change.Plugin = &kept
+	} else if change, err = s.offered(ctx, scope, change); err != nil {
+		return domain.Source{}, err
 	}
 	version := change.UpdatedAt
 	change.State, change.LastTest = current.State, nil
@@ -244,7 +307,7 @@ func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id str
 		return domain.TestResult{}, err
 	}
 	testCtx, cancel := context.WithTimeout(ctx, s.testTimeout)
-	outcome := connector.Test(testCtx, item, secret)
+	outcome := connector.Test(testCtx, scope, item, secret)
 	cancel()
 	if _, err := domain.ParseTestOutcome(string(outcome)); err != nil {
 		outcome = domain.TestFailed

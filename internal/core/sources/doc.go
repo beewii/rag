@@ -19,11 +19,19 @@
 // dials through the guarded dialer of the composition root. A connection test
 // keeps a classified outcome only, never a provider message.
 //
+// The plugin provider covers the systems connector plugins reach. Its
+// location names a plugin and the reference the plugin issued for a place it
+// offers the organization: a source is declared, or moved, only on a
+// location its plugin offers, read through the PluginConnectors port, and
+// keeps the label the plugin gave it. The plugin holds the account and the
+// credential, so a plugin source has no credential here and its connector
+// receives the scope and the reference only.
+//
 // A credential is write-only. The credential package seals it for its source
 // with AES-256-GCM under the operator's key, the store keeps the sealed record
 // only, and the use cases open it for the connector of a live source when it
 // dials. No read of a source returns it, and the credential types format, log
-// and encode as a fixed marker.
+// and encode as a fixed marker. A plugin source has none.
 //
 // The catalog package holds the document catalog of a source: the metadata
 // of each document its discovery reports, never the content, and the content

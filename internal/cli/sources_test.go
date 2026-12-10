@@ -21,7 +21,7 @@ func TestNewSourcesServesBothProvidersWithAndWithoutAKey(t *testing.T) {
 	}{"without a key": {"", false}, "with a key": {"current:" + key, true}} {
 		cfg := base
 		cfg.SourceCredentialKey = tc.key
-		sources, err := newSources(cfg, persistence.NewSourceStore(nil))
+		sources, err := newSources(cfg, persistence.NewSourceStore(nil), nil, nil)
 		if err != nil {
 			t.Fatalf("%s: newSources() error = %v", name, err)
 		}
@@ -45,7 +45,7 @@ func TestNewSourcesRefusesAnUnusableConfiguration(t *testing.T) {
 		"no test timeout":   {config.Config{SourceDialTimeout: time.Second}, "configure sources"},
 		"malformed key":     {config.Config{SourceTestTimeout: time.Second, SourceDialTimeout: time.Second, SourceCredentialKey: "current:short"}, "source credential keys"},
 	} {
-		if _, err := newSources(tc.cfg, store); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := newSources(tc.cfg, store, nil, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: newSources() error = %v, want %q", name, err, tc.want)
 		}
 	}

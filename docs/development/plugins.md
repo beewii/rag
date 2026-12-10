@@ -475,10 +475,14 @@ A tenant pending deletion is frozen: its owner can neither enable nor
 disable a plugin, and a withdrawn offer leaves its activation as it is, the
 offer alone turning the plugin off there.
 
-When `RAG_PLUGINS_DIR` is set, the worker starts its own plugin processes to
-call `OnTenantPurge`; they serve no page and receive no event. A plugins
-directory the host refuses stops the worker, as it stops `serve`; a plugin
-that fails to start is skipped.
+When `RAG_PLUGINS_DIR` is set, the worker starts its own plugin processes, one
+set for its loops, to call `OnTenantPurge` and to reach
+[connector plugins](#connector-plugins) during synchronization and indexing;
+they serve no page and receive no event. A plugin therefore runs in two
+processes at once, one under `serve` and one under the worker, and keeps
+nothing in memory that the other needs. A plugins directory the host refuses
+stops the worker, as it stops `serve`; a plugin that fails to start is
+skipped.
 
 ## Events
 
@@ -557,8 +561,9 @@ The base protocol, `pluginv1`, stays product-neutral and never grows a
 product call. RAG adds an extension point, such as a connector, without
 touching it:
 
-1. Define the contract as a gRPC service of a product package, such as
-   `rag.connector.v1.Connector`, generated with `protoc-gen-go-grpc`.
+1. Define the contract as a gRPC service, generated with
+   `protoc-gen-go-grpc`, in a package a plugin can import: the SDK, when the
+   contract names no product, as `connector.v1.Connector` does.
 2. In the core context that consumes it, define a narrow port named after the
    business outcome, which names a tenant and never a plugin connection.
 3. Implement the port with an adapter over `pluginhost`: on every call, check
@@ -575,10 +580,60 @@ touching it:
 `Manager.Extension` answers `ErrUndeclared` for a service the live manifest
 does not list, `ErrNotFound` for an unknown plugin and `ErrUnavailable` for a
 process that cannot restart yet. An extension service carries what its
-contract carries and nothing else: never a document, a passage, extracted
-text, index content, a collection grant, a source credential or an access
-token. `internal/adapter/driven/pluginhost/testdata/extension` serves a
-sample service end to end; RAG declares no extension point of its own yet.
+contract carries and nothing else: the host never sends a plugin a document,
+a passage, extracted text, index content, a collection grant, a source
+credential or an access token. `internal/adapter/driven/pluginhost/testdata/extension`
+serves a sample service end to end; RAG declares one extension point, the
+connector.
+
+### Connector plugins
+
+A connector plugin lets an organization declare sources on an external system
+RAG has no connector for. It serves `connector.v1.Connector`
+(`pkg/pluginsdk/connectorv1`), which `internal/adapter/driven/pluginconnector`
+consumes as the connector of the `plugin` provider:
+
+```go
+func main() {
+	connector := &drive{}
+	pluginsdk.ServeWithServices(connector, ui, pluginsdk.NewConnectorService(connector))
+}
+```
+
+The manifest lists `pluginsdk.ConnectorServiceName` in `ExtensionServices`,
+and the plugin implements `pluginsdk.Connector`:
+
+| Method | Contract |
+| --- | --- |
+| `Locations` | The locations an organization can declare a source for: a `Reference`, 1 to 256 printable characters the plugin issued, stable and never a secret, and a `Label` of 1 to 200 for people. The host shows at most 200 per plugin and leaves out one that breaks these rules. |
+| `Test` | Whether the location is reachable and readable, as a `ConnectorOutcome`. |
+| `Discover` | One page of at most `limit` items after `cursor`, never a partial page. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
+| `Open` | The content of one item, as a stream the plugin never writes to a file. |
+
+The plugin owns what a location is: the account, the credential and the place
+it reads. It sets them up in its own pages, keeps the credential in its Host
+secrets, never in its schema, and scopes each location to one organization of
+one tenant: every call names both, and the plugin answers for a location of
+that organization only. A source keeps the plugin name, the reference and the
+label, and RAG keeps no credential for it. A person with `manage_sources`
+chooses the location among those `Locations` returns; the sources context
+refuses a reference the plugin does not offer the organization.
+
+What crosses the connection is identifiers towards the plugin, and metadata
+and content towards the host: the tenant, the organization, the reference, a
+cursor or an item identifier one way, items and a byte stream the other. The
+host treats every answer as untrusted and keeps the class of a failure only,
+never its message. A tenant plugin is called for the tenants that enabled it
+only, checked on every call, and a platform plugin for every tenant.
+
+A connector plugin dials the external system itself, outside
+`RAG_SOURCE_ALLOWED_NETWORKS`: installing one trusts it with the systems it
+reaches. Both `serve` and the worker call it, each through its own process,
+so a credential the system rotates, such as a refresh token, must be written
+back to the Host secrets and read again from them when it is refused. The
+contract declares no optional capability: synchronization detects changes by
+comparing the `Version`, the size and the modification time of each item
+between two full discoveries.
 
 ## Framed pages
 

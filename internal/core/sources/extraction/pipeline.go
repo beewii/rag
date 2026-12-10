@@ -167,7 +167,7 @@ func (p *Pipeline) extract(ctx context.Context, attempt Attempt, entry catalog.E
 	}
 	readCtx, cancel := context.WithTimeout(ctx, p.options.Timeout)
 	defer cancel()
-	content, err := connector.Open(readCtx, source, secret, entry.ProviderID)
+	content, err := connector.Open(readCtx, attempt.Scope, source, secret, entry.ProviderID)
 	if err != nil {
 		return Text{}, route.Format, err
 	}
