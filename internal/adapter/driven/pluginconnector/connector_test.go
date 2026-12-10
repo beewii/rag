@@ -423,12 +423,17 @@ func TestPluginConnectorsListsWhatServesTheOrganization(t *testing.T) {
 	}
 }
 
-func TestPluginConnectorsFailsWhenActivationsCannotBeRead(t *testing.T) {
+func TestAnUnreadableActivationLeavesThePluginOut(t *testing.T) {
 	f := newFixture(t)
 	f.connector.activations = fakeActivations{err: errors.New("database down")}
-	if _, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant)); err == nil {
-		t.Fatal("an unreadable activation listed plugins")
+	connectors, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant))
+	if err != nil || len(connectors) != 0 {
+		t.Fatalf("connectors = %+v, %v", connectors, err)
 	}
+	if !strings.Contains(f.logs.String(), "database down") {
+		t.Fatalf("the cause is not logged: %s", f.logs.String())
+	}
+	f.logs.Reset()
 	// The plugin was never asked: nothing says the external system failed.
 	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestUnreachable {
 		t.Fatalf("outcome = %s", got)
@@ -436,18 +441,38 @@ func TestPluginConnectorsFailsWhenActivationsCannotBeRead(t *testing.T) {
 	if len(f.drive.locations) != 0 {
 		t.Fatal("the plugin was called")
 	}
+	if !strings.Contains(f.logs.String(), "database down") {
+		t.Fatalf("the cause is not logged: %s", f.logs.String())
+	}
 }
 
-func TestAStalledPluginListsNoLocation(t *testing.T) {
+// The caller sets no deadline, as a page does: only the deadline of the
+// listing ends the wait, once for every stalled plugin together.
+func TestStalledPluginsListNoLocationWithinOneDeadline(t *testing.T) {
 	f := newFixture(t)
 	f.drive.stall = true
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	connectors, err := f.connector.PluginConnectors(ctx, scope(t, tenant))
-	if err != nil || len(connectors) != 1 || len(connectors[0].Locations) != 0 {
+	f.host.plugins = append(f.host.plugins, connectorPlugin("other", pluginsdk.ScopePlatform), connectorPlugin("third", pluginsdk.ScopePlatform))
+	f.host.conns["other"] = f.host.conns["drive"]
+	f.host.conns["third"] = f.host.conns["drive"]
+	f.connector.listing = 200 * time.Millisecond
+	started := time.Now()
+	connectors, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant))
+	if err != nil || len(connectors) != 3 {
 		t.Fatalf("connectors = %+v, %v", connectors, err)
 	}
-	if locationsTimeout <= 0 || locationsTimeout > 10*time.Second {
-		t.Fatalf("locations timeout = %s", locationsTimeout)
+	for _, connector := range connectors {
+		if len(connector.Locations) != 0 {
+			t.Fatalf("connectors = %+v", connectors)
+		}
+	}
+	if elapsed := time.Since(started); elapsed < f.connector.listing || elapsed >= 2*f.connector.listing {
+		t.Fatalf("the listing lasted %s", elapsed)
+	}
+}
+
+func TestTheListingIsBoundedByDefault(t *testing.T) {
+	f := newFixture(t)
+	if f.connector.listing != locationsTimeout || locationsTimeout <= 0 || locationsTimeout > 10*time.Second {
+		t.Fatalf("listing = %s, locations timeout = %s", f.connector.listing, locationsTimeout)
 	}
 }

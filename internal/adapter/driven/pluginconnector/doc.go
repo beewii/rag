@@ -27,7 +27,9 @@
 // plugin that was never asked, for that reason, because its process cannot
 // start or because its activation cannot be read, is unreachable, never
 // failed: failed is an answer of the external system. The listing of the
-// locations of one plugin, which a page waits for, lasts 5 seconds at most.
+// connector plugins, which a page waits for, asks them together and lasts 5
+// seconds at most; a plugin whose activation cannot be read is logged and
+// left out of it.
 //
 // No optional capability is declared: the contract carries no fingerprint,
 // no listing of changes and no change event.

@@ -3,9 +3,9 @@ package pluginconnector
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -35,6 +35,8 @@ type Connector struct {
 	host        Host
 	activations Activations
 	logger      *slog.Logger
+	// listing bounds the listing of the connector plugins.
+	listing time.Duration
 }
 
 var (
@@ -46,7 +48,7 @@ func New(host Host, activations Activations, logger *slog.Logger) (*Connector, e
 	if host == nil || activations == nil || logger == nil {
 		return nil, errors.New("the plugin connector needs a plugin host, activations and a logger")
 	}
-	return &Connector{host: host, activations: activations, logger: logger}, nil
+	return &Connector{host: host, activations: activations, logger: logger, listing: locationsTimeout}, nil
 }
 
 func (c *Connector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
@@ -76,7 +78,8 @@ func (c *Connector) client(ctx context.Context, tenantID, name string) (connecto
 		ok, err := c.served(ctx, plugin, tenantID)
 		if err != nil {
 			// The plugin was not asked: the failure says nothing of the
-			// external system.
+			// external system, and the class alone would hide its cause.
+			c.logger.WarnContext(ctx, "plugin activation not read", "plugin", name, "error", err)
 			return nil, errUnavailable
 		}
 		if !ok {
@@ -214,25 +217,41 @@ func (c *content) Close() error {
 }
 
 // PluginConnectors lists the connector plugins that serve the tenant, in
-// plugin name order, each with the locations it offers the organization. A
-// plugin that fails to answer is listed without a location, and a location
-// the domain refuses is left out: one plugin never hides the others.
+// plugin name order, each with the locations it offers the organization. The
+// plugins are asked together, under one deadline for the whole listing. A
+// plugin that fails to answer is listed without a location, a plugin whose
+// activation cannot be read is left out, and a location the domain refuses is
+// left out: one plugin never hides the others, nor fails the page.
 func (c *Connector) PluginConnectors(ctx context.Context, scope domain.Scope) ([]domain.PluginConnector, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.listing)
+	defer cancel()
+	plugins := c.host.Plugins()
+	listed := make([]*domain.PluginConnector, len(plugins))
+	var group sync.WaitGroup
+	for i, plugin := range plugins {
+		group.Go(func() {
+			ok, err := c.served(ctx, plugin, scope.TenantID())
+			if err != nil {
+				c.logger.WarnContext(ctx, "connector plugin not listed", "plugin", plugin.Name, "error", err)
+				return
+			}
+			if !ok {
+				return
+			}
+			connector := &domain.PluginConnector{Plugin: plugin.Name, DisplayName: plugin.DisplayName}
+			if connector.DisplayName == "" {
+				connector.DisplayName = plugin.Name
+			}
+			connector.Locations = c.locations(ctx, scope, plugin.Name)
+			listed[i] = connector
+		})
+	}
+	group.Wait()
 	var connectors []domain.PluginConnector
-	for _, plugin := range c.host.Plugins() {
-		ok, err := c.served(ctx, plugin, scope.TenantID())
-		if err != nil {
-			return nil, fmt.Errorf("read plugin activation: %w", err)
+	for _, connector := range listed {
+		if connector != nil {
+			connectors = append(connectors, *connector)
 		}
-		if !ok {
-			continue
-		}
-		connector := domain.PluginConnector{Plugin: plugin.Name, DisplayName: plugin.DisplayName}
-		if connector.DisplayName == "" {
-			connector.DisplayName = plugin.Name
-		}
-		connector.Locations = c.locations(ctx, scope, plugin.Name)
-		connectors = append(connectors, connector)
 	}
 	return connectors, nil
 }
@@ -240,12 +259,11 @@ func (c *Connector) PluginConnectors(ctx context.Context, scope domain.Scope) ([
 // maxLocations bounds the locations one plugin offers an organization.
 const maxLocations = 200
 
-// locationsTimeout bounds the listing of one plugin, which a page waits for.
+// locationsTimeout bounds the listing of the connector plugins, which a page
+// waits for.
 const locationsTimeout = 5 * time.Second
 
 func (c *Connector) locations(ctx context.Context, scope domain.Scope, name string) []domain.PluginLocation {
-	ctx, cancel := context.WithTimeout(ctx, locationsTimeout)
-	defer cancel()
 	client, err := c.client(ctx, scope.TenantID(), name)
 	if err != nil {
 		c.logger.WarnContext(ctx, "connector plugin locations not listed", "plugin", name, "reason", failure("list locations", err).Error())
