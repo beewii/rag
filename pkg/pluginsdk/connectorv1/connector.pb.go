@@ -453,6 +453,8 @@ func (x *DiscoverRequest) GetLimit() uint32 {
 }
 
 // Item is one document of a location.
+// Item is one document of a location. id, name, path and modified_at are
+// required: the host refuses a page that holds an item without one of them.
 type Item struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the stable identifier Open takes.

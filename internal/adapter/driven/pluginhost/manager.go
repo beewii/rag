@@ -709,18 +709,21 @@ func (m *Manager) RenderSlot(ctx context.Context, name string, request SlotReque
 // plugin serves service, an extension service its manifest declares,
 // restarting an exited process as UITarget does. The connection belongs to
 // that process: a caller asks again for every call, so a restarted process
-// and a manifest that stopped declaring the service are seen. It checks no
-// tenant: the adapter of a tenant plugin's extension point checks its
-// activation before each call.
-func (m *Manager) Extension(ctx context.Context, name, service string) (grpc.ClientConnInterface, error) {
+// and a manifest that stopped declaring the service are seen. It returns the
+// plugin as that process describes it, whose scope a restart may have
+// changed. It checks no tenant: the adapter of a tenant plugin's extension
+// point checks the activation of the plugin it returns before each call.
+func (m *Manager) Extension(ctx context.Context, name, service string) (Plugin, grpc.ClientConnInterface, error) {
 	current, err := m.running(ctx, name)
 	if err != nil {
-		return nil, err
+		return Plugin{}, nil, err
 	}
 	if !slices.Contains(current.plugin.Manifest.ExtensionServices, service) {
-		return nil, fmt.Errorf("extension service %s: %w", service, ErrUndeclared)
+		return Plugin{}, nil, fmt.Errorf("extension service %s: %w", service, ErrUndeclared)
 	}
-	return current.conn, nil
+	plugin := current.plugin
+	plugin.Manifest = plugin.Manifest.Clone()
+	return plugin, current.conn, nil
 }
 
 // Uninstall starts the plugin name alone, marked for an uninstall with

@@ -74,6 +74,8 @@ type ConnectorChoice struct {
 // ConnectorItem is one document of a location. Version says that the item
 // changed, never what it holds: the host sees a change when Version or Size
 // differs from the previous discovery, and ModifiedAt alone never tells one.
+// ID, Name, Path and ModifiedAt are required: the host refuses a page that
+// holds an item without one of them.
 type ConnectorItem struct {
 	ID          string
 	Name        string

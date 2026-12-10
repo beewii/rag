@@ -23,6 +23,19 @@ func (f *fakeOffers) PluginConnectors(context.Context, domain.Scope) ([]domain.P
 	return f.connectors, f.err
 }
 
+func (f *fakeOffers) PluginLocations(_ context.Context, _ domain.Scope, plugin string) ([]domain.PluginLocation, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	for _, connector := range f.connectors {
+		if connector.Plugin == plugin {
+			return connector.Locations, nil
+		}
+	}
+	return nil, domain.ErrProviderUnavailable
+}
+
 func offers() *fakeOffers {
 	return &fakeOffers{connectors: []domain.PluginConnector{{Plugin: "drive", DisplayName: "Drive", Locations: []domain.PluginLocation{
 		{Plugin: "drive", Reference: "loc-1", Label: "Team folder"},
@@ -73,14 +86,23 @@ func TestDeclareTakesTheLocationItsPluginOffers(t *testing.T) {
 }
 
 func TestDeclareRefusesALocationNoPluginOffers(t *testing.T) {
-	for name, draft := range map[string]domain.Source{
-		"unknown reference": pluginDraft("loc-9"),
-		"unknown plugin":    {Provider: domain.ProviderPlugin, Name: "Drive", Plugin: &domain.PluginLocation{Plugin: "other", Reference: "loc-1"}},
+	for name, tc := range map[string]struct {
+		draft domain.Source
+		want  error
+	}{
+		"unknown reference": {pluginDraft("loc-9"), domain.ErrInvalidSource},
+		// A plugin that serves nothing here cannot be asked what it offers.
+		"unknown plugin": {domain.Source{Provider: domain.ProviderPlugin, Name: "Drive", Plugin: &domain.PluginLocation{Plugin: "other", Reference: "loc-1"}}, domain.ErrProviderUnavailable},
 	} {
 		store := newFakeStore()
-		_, err := newPluginSources(t, store, &fakeConnector{}, offers()).Declare(context.Background(), scope(t), actor, draft)
-		if !errors.Is(err, domain.ErrInvalidSource) || slices.Contains(store.calls, "create") {
+		listing := offers()
+		_, err := newPluginSources(t, store, &fakeConnector{}, listing).Declare(context.Background(), scope(t), actor, tc.draft)
+		if !errors.Is(err, tc.want) || slices.Contains(store.calls, "create") {
 			t.Errorf("%s: error = %v, calls = %v", name, err, store.calls)
+		}
+		// One plugin is asked, once.
+		if listing.calls != 1 {
+			t.Errorf("%s: the plugins were asked %d times", name, listing.calls)
 		}
 	}
 	failing := &fakeOffers{err: errors.New("activation unreadable")}
@@ -111,6 +133,10 @@ func TestEditKeepsAPluginLocationWithoutItsPlugin(t *testing.T) {
 	// Another location must be offered.
 	change = pluginDraft("loc-2")
 	change.ID, change.UpdatedAt = created.ID, renamed.UpdatedAt
+	if _, err := sources.Edit(ctx, scope(t), actor, change); !errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Fatalf("moving while the plugin is away = %v, want ErrProviderUnavailable", err)
+	}
+	listing.connectors = []domain.PluginConnector{{Plugin: "drive", Locations: []domain.PluginLocation{{Plugin: "drive", Reference: "loc-1", Label: "Team folder"}}}}
 	if _, err := sources.Edit(ctx, scope(t), actor, change); !errors.Is(err, domain.ErrInvalidSource) {
 		t.Fatalf("moving to a withdrawn location = %v, want ErrInvalidSource", err)
 	}
@@ -133,5 +159,31 @@ func TestTestConnectionOfAPluginSourceNeedsNoCredential(t *testing.T) {
 	}
 	if _, err := sources.SetCredential(ctx, scope(t), actor, created.ID, created.UpdatedAt, secret()); !errors.Is(err, domain.ErrCredentialUnavailable) {
 		t.Fatalf("saving a credential = %v", err)
+	}
+}
+
+func TestATestThatCouldNotAskItsPluginRecordsNothing(t *testing.T) {
+	connector := &fakeConnector{outcome: domain.TestSucceeded}
+	store := newFakeStore()
+	sources := newPluginSources(t, store, connector, offers())
+	ctx := context.Background()
+	created, err := sources.Declare(ctx, scope(t), actor, pluginDraft("loc-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sources.TestConnection(ctx, scope(t), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	connector.outcome, store.calls = domain.TestProviderUnavailable, nil
+	if _, err := sources.TestConnection(ctx, scope(t), created.ID); !errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Fatalf("test = %v, want ErrProviderUnavailable", err)
+	}
+	// The last result stands: nothing was learned of the source.
+	item, err := sources.Source(ctx, scope(t), created.ID)
+	if err != nil || item.LastTest == nil || item.LastTest.Outcome != domain.TestSucceeded {
+		t.Fatalf("source = %+v, %v", item.LastTest, err)
+	}
+	if _, err := domain.ParseTestOutcome(string(domain.TestProviderUnavailable)); err == nil {
+		t.Fatal("the outcome of a test that asked nothing can be recorded")
 	}
 }

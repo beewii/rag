@@ -397,6 +397,11 @@ const (
 	TestFailed TestOutcome = "failed"
 )
 
+// TestProviderUnavailable is what a connector answers a test it could not
+// ask its provider for, because what serves the provider is away: it says
+// nothing of the source, is not one of TestOutcomes, and is never recorded.
+const TestProviderUnavailable TestOutcome = "provider_unavailable"
+
 // TestOutcomes lists every outcome, in a stable order.
 func TestOutcomes() []TestOutcome {
 	return []TestOutcome{TestSucceeded, TestUnreachable, TestAddressRefused, TestCredentialRefused, TestPermissionMissing, TestLocationMissing, TestFailed}

@@ -168,6 +168,11 @@ func (p *Pipeline) extract(ctx context.Context, attempt Attempt, entry catalog.E
 	readCtx, cancel := context.WithTimeout(ctx, p.options.Timeout)
 	defer cancel()
 	content, err := connector.Open(readCtx, attempt.Scope, source, secret, entry.ProviderID)
+	if errors.Is(err, domain.ErrProviderUnavailable) {
+		// What serves the provider was never asked, as when no connector
+		// serves it: nothing is known of the document.
+		return Text{}, route.Format, environmentError{err}
+	}
 	if err != nil {
 		return Text{}, route.Format, err
 	}

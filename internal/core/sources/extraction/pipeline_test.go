@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -378,6 +379,26 @@ func TestAFailureOfTheDeploymentIsReturnedNotRecorded(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A connector that could not ask what serves its provider, as a plugin
+// disabled for the tenant, says nothing of the document: the entry keeps
+// its outcome, and the same unchanged document is extracted once the
+// provider is served again.
+func TestAProviderThatWasNotAskedIsNotBlamedOnTheDocument(t *testing.T) {
+	h := newHarness(t, Options{})
+	h.connector.openErr = fmt.Errorf("plugin open: %w", domain.ErrProviderUnavailable)
+	_, outcome, err := h.pipeline.Process(t.Context(), h.attempt)
+	if !errors.Is(err, domain.ErrProviderUnavailable) || outcome != (catalog.Extraction{}) || len(h.entries.recorded) != 0 {
+		t.Fatalf("err = %v, outcome = %+v, recorded = %+v", err, outcome, h.entries.recorded)
+	}
+	h.connector.openErr = nil
+	_, outcome, err = h.pipeline.Process(t.Context(), h.attempt)
+	want := catalog.Extraction{State: catalog.ExtractionExtracted}
+	if err != nil || outcome != want {
+		t.Fatalf("after the provider is back: outcome = %+v, %v", outcome, err)
+	}
+	h.only(t, want)
 }
 
 func TestADocumentPastItsTimeoutFails(t *testing.T) {

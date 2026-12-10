@@ -70,29 +70,28 @@ func (s *Sources) PluginConnectors(ctx context.Context, scope domain.Scope) ([]d
 }
 
 // offered replaces the plugin location of item with the one its plugin
-// offers the organization under the same reference, label included. A
-// location no plugin offers is ErrInvalidSource: a source never names a
-// place its plugin did not issue for the organization.
+// offers the organization under the same reference, label included. Only
+// that plugin is asked. A location it does not offer is ErrInvalidSource: a
+// source never names a place its plugin did not issue for the organization.
+// A plugin that cannot be asked is ErrProviderUnavailable.
 func (s *Sources) offered(ctx context.Context, scope domain.Scope, item domain.Source) (domain.Source, error) {
 	if item.Provider != domain.ProviderPlugin || item.Plugin == nil {
 		return item, nil
 	}
-	connectors, err := s.PluginConnectors(ctx, scope)
+	if s.plugins == nil {
+		return domain.Source{}, domain.ErrProviderUnavailable
+	}
+	locations, err := s.plugins.PluginLocations(ctx, scope, item.Plugin.Plugin)
 	if err != nil {
-		return domain.Source{}, err
+		return domain.Source{}, fmt.Errorf("list plugin locations: %w", err)
 	}
-	for _, connector := range connectors {
-		if connector.Plugin != item.Plugin.Plugin {
-			continue
-		}
-		for _, location := range connector.Locations {
-			if location.Reference == item.Plugin.Reference {
-				item.Plugin = &location
-				return item, nil
-			}
+	for _, location := range locations {
+		if location.Reference == item.Plugin.Reference {
+			item.Plugin = &location
+			return item, nil
 		}
 	}
-	return domain.Source{}, fmt.Errorf("%w: no plugin offers this location", domain.ErrInvalidSource)
+	return domain.Source{}, fmt.Errorf("%w: its plugin does not offer this location", domain.ErrInvalidSource)
 }
 
 // Providers lists the providers a source can be declared for, in a stable
@@ -309,6 +308,10 @@ func (s *Sources) TestConnection(ctx context.Context, scope domain.Scope, id str
 	testCtx, cancel := context.WithTimeout(ctx, s.testTimeout)
 	outcome := connector.Test(testCtx, scope, item, secret)
 	cancel()
+	if outcome == domain.TestProviderUnavailable {
+		// Nothing was learned of the source: its last result stands.
+		return domain.TestResult{}, domain.ErrProviderUnavailable
+	}
 	if _, err := domain.ParseTestOutcome(string(outcome)); err != nil {
 		outcome = domain.TestFailed
 	}

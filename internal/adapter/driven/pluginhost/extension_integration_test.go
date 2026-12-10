@@ -48,7 +48,7 @@ func (a greeterAdapter) Greet(ctx context.Context, plugin, tenantID string) (str
 	if !active {
 		return "", errPluginInactive
 	}
-	conn, err := a.manager.Extension(ctx, plugin, "sample.greeter.v1.Greeter")
+	_, conn, err := a.manager.Extension(ctx, plugin, "sample.greeter.v1.Greeter")
 	if err != nil {
 		return "", err
 	}
@@ -103,8 +103,8 @@ func TestManagerServesADeclaredExtensionService(t *testing.T) {
 	activations.tenants[enabledTenant] = true
 
 	for name, err := range map[string]error{
-		"undeclared service": func() error { _, err := manager.Extension(ctx, "extension", "sample.greeter.v1.Other"); return err }(),
-		"unknown plugin":     func() error { _, err := manager.Extension(ctx, "missing", "sample.greeter.v1.Greeter"); return err }(),
+		"undeclared service": func() error { _, _, err := manager.Extension(ctx, "extension", "sample.greeter.v1.Other"); return err }(),
+		"unknown plugin":     func() error { _, _, err := manager.Extension(ctx, "missing", "sample.greeter.v1.Greeter"); return err }(),
 	} {
 		if name == "undeclared service" && !errors.Is(err, ErrUndeclared) || name == "unknown plugin" && !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s = %v", name, err)
@@ -125,7 +125,7 @@ func TestManagerServesADeclaredExtensionService(t *testing.T) {
 func TestManagerExtensionOfAnExitedPluginInItsCooldownIsUnavailable(t *testing.T) {
 	manager, _, _ := startExtensionFixture(t, time.Hour)
 	killPlugin(t, manager, "extension")
-	if _, err := manager.Extension(t.Context(), "extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := manager.Extension(t.Context(), "extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Extension = %v, want ErrUnavailable", err)
 	}
 }

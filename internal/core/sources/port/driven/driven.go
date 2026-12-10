@@ -108,4 +108,8 @@ type Connector interface {
 // cannot answer is listed without a location.
 type PluginConnectors interface {
 	PluginConnectors(ctx context.Context, scope domain.Scope) ([]domain.PluginConnector, error)
+	// PluginLocations lists the locations one plugin offers the
+	// organization, domain.ErrProviderUnavailable when it does not serve
+	// the tenant or cannot answer.
+	PluginLocations(ctx context.Context, scope domain.Scope, plugin string) ([]domain.PluginLocation, error)
 }

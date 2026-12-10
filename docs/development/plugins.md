@@ -572,7 +572,9 @@ touching it:
    `Manager.Extension(ctx, plugin, service)` returns the connection on which
    the live process serves the service, and the generated client calls it.
    Ask for the connection on every call: it belongs to one process, and a
-   restarted one may no longer declare the service.
+   restarted one may no longer declare the service. It also returns the
+   plugin as that process describes it: when its scope is not the one the
+   activation was checked for, check again before calling.
 4. The plugin lists the service in `ExtensionServices` and serves it with
    `pluginsdk.ServeWithServices`. The SDK refuses a manifest that lists a
    service it does not serve, or the reverse.
@@ -607,7 +609,7 @@ and the plugin implements `pluginsdk.Connector`:
 | --- | --- |
 | `Locations` | Within 5 seconds, since a page waits for it, the locations an organization can declare a source for: a `Reference`, 1 to 256 printable characters the plugin issued, stable and never a secret, and a `Label` of 1 to 200 for people. The host shows at most 200 per plugin and leaves out one that breaks these rules. |
 | `Test` | Whether the location is reachable and readable, as a `ConnectorOutcome`. |
-| `Discover` | One page of at most `limit` items after `cursor`, never a partial page. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
+| `Discover` | One page of at most `limit` items after `cursor`, never a partial page. Every item has an `ID`, a `Name`, a `Path` and a `ModifiedAt`: the host refuses a page that holds one without. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
 | `Open` | The content of one item, as a stream the plugin never writes to a file. |
 
 The plugin owns what a location is: the account, the credential and the place

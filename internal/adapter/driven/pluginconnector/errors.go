@@ -17,7 +17,8 @@ type failureError struct {
 	operation string
 	class     domain.TestOutcome
 	// cause is the context error that ended the call, or
-	// domain.ErrProviderUnavailable when no plugin serves the source.
+	// domain.ErrProviderUnavailable when the plugin was never asked: none
+	// serves the source, or the one that does cannot be asked now.
 	cause error
 }
 

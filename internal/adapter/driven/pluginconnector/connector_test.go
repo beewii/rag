@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,26 +96,47 @@ type fakeHost struct {
 	plugins []pluginhost.Plugin
 	conns   map[string]grpc.ClientConnInterface
 	err     error
+	// restarted are the plugins a restart replaced: Extension answers
+	// with them, while Plugins still describes the exited ones.
+	restarted map[string]pluginhost.Plugin
+	// restarting, when set, holds Extension as a restart in progress
+	// does, whatever the caller's context, until it is closed.
+	restarting chan struct{}
 }
 
 func (h *fakeHost) Plugins() []pluginhost.Plugin { return h.plugins }
 
-func (h *fakeHost) Extension(_ context.Context, name, service string) (grpc.ClientConnInterface, error) {
+func (h *fakeHost) Extension(_ context.Context, name, service string) (pluginhost.Plugin, grpc.ClientConnInterface, error) {
+	if h.restarting != nil {
+		<-h.restarting
+	}
 	if h.err != nil {
-		return nil, h.err
+		return pluginhost.Plugin{}, nil, h.err
 	}
 	if service != pluginsdk.ConnectorServiceName {
-		return nil, pluginhost.ErrUndeclared
+		return pluginhost.Plugin{}, nil, pluginhost.ErrUndeclared
 	}
-	return h.conns[name], nil
+	if live, ok := h.restarted[name]; ok {
+		return live, h.conns[name], nil
+	}
+	for _, plugin := range h.plugins {
+		if plugin.Name == name {
+			return plugin, h.conns[name], nil
+		}
+	}
+	return pluginhost.Plugin{}, nil, pluginhost.ErrNotFound
 }
 
 type fakeActivations struct {
 	active map[string]bool
 	err    error
+	calls  *atomic.Int64
 }
 
 func (a fakeActivations) Active(_ context.Context, tenantID, plugin string) (bool, error) {
+	if a.calls != nil {
+		a.calls.Add(1)
+	}
 	return a.active[tenantID+"/"+plugin], a.err
 }
 
@@ -220,7 +242,7 @@ func TestAPluginThatDoesNotServeTheTenantIsNeverCalled(t *testing.T) {
 	} {
 		f := newFixture(t)
 		target, item := change(&f)
-		if got := f.connector.Test(t.Context(), target, item, domain.Credential{}); got != domain.TestUnreachable {
+		if got := f.connector.Test(t.Context(), target, item, domain.Credential{}); got != domain.TestProviderUnavailable {
 			t.Errorf("%s: test = %s", name, got)
 		}
 		_, err := f.connector.Discover(t.Context(), target, item, domain.Credential{}, "", 10)
@@ -246,16 +268,52 @@ func TestAPlatformPluginServesEveryTenant(t *testing.T) {
 	}
 }
 
-func TestAProcessThatCannotStartIsUnreachable(t *testing.T) {
+// A plugin that was not asked says nothing of the source or of a document:
+// a test records no result, and every failure tells the caller so.
+func TestAProcessThatCannotStartWasNotAsked(t *testing.T) {
 	f := newFixture(t)
 	f.host.err = pluginhost.ErrUnavailable
-	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestUnreachable {
+	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestProviderUnavailable {
 		t.Fatalf("outcome = %s", got)
 	}
-	_, err := f.connector.Discover(t.Context(), scope(t, tenant), source(), domain.Credential{}, "", 10)
-	var classified domain.Classified
-	if !errors.As(err, &classified) || classified.Outcome() != domain.TestUnreachable || errors.Is(err, domain.ErrProviderUnavailable) {
-		t.Fatalf("discover = %v", err)
+	_, discovered := f.connector.Discover(t.Context(), scope(t, tenant), source(), domain.Credential{}, "", 10)
+	_, opened := f.connector.Open(t.Context(), scope(t, tenant), source(), domain.Credential{}, "id-1")
+	for name, err := range map[string]error{"discover": discovered, "open": opened} {
+		var classified domain.Classified
+		if !errors.As(err, &classified) || classified.Outcome() != domain.TestUnreachable || !errors.Is(err, domain.ErrProviderUnavailable) {
+			t.Fatalf("%s = %v", name, err)
+		}
+	}
+	// A plugin that answered a failure was asked.
+	f.host.err, f.drive.err = nil, &pluginsdk.ConnectorError{Outcome: pluginsdk.ConnectorUnreachable}
+	if _, err := f.connector.Open(t.Context(), scope(t, tenant), source(), domain.Credential{}, "id-1"); err == nil || errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Fatalf("open of an unreachable system = %v", err)
+	}
+}
+
+// The process that answers decides the scope: a platform plugin replaced on
+// disk by a tenant one serves only the tenants that enabled it.
+func TestARestartedPluginOfAnotherScopeIsCheckedAgain(t *testing.T) {
+	f := newFixture(t)
+	f.host.plugins = []pluginhost.Plugin{connectorPlugin("drive", pluginsdk.ScopePlatform)}
+	f.host.restarted = map[string]pluginhost.Plugin{"drive": connectorPlugin("drive", pluginsdk.ScopeTenant)}
+	other := "00000000-0000-0000-0000-0000000000a2"
+	if got := f.connector.Test(t.Context(), scope(t, other), source(), domain.Credential{}); got != domain.TestProviderUnavailable {
+		t.Fatalf("outcome for a tenant that did not enable it = %s", got)
+	}
+	if _, err := f.connector.Open(t.Context(), scope(t, other), source(), domain.Credential{}, "id-1"); !errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Fatalf("open = %v", err)
+	}
+	connectors, err := f.connector.PluginConnectors(t.Context(), scope(t, other))
+	if err != nil || len(connectors) != 1 || len(connectors[0].Locations) != 0 {
+		t.Fatalf("connectors = %+v, %v", connectors, err)
+	}
+	if len(f.drive.locations) != 0 {
+		t.Fatal("the plugin was called for a tenant that did not enable it")
+	}
+	// The tenant that enabled it is served.
+	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestSucceeded {
+		t.Fatalf("outcome for the tenant that enabled it = %s", got)
 	}
 }
 
@@ -313,6 +371,24 @@ func TestDiscoverRefusesWhatBreaksTheContract(t *testing.T) {
 	f.drive.page = pluginsdk.ConnectorPage{Items: make([]pluginsdk.ConnectorItem, 3)}
 	if _, err := f.connector.Discover(t.Context(), scope(t, tenant), source(), domain.Credential{}, "", 2); err == nil {
 		t.Error("a page longer than asked was accepted")
+	}
+	// An item without what the contract requires fails the page, rather
+	// than be skipped by a run that succeeds.
+	whole := pluginsdk.ConnectorItem{ID: "id-1", Name: "a.pdf", Path: "a.pdf", ModifiedAt: time.Date(2026, 11, 2, 8, 30, 0, 0, time.UTC)}
+	for name, edit := range map[string]func(*pluginsdk.ConnectorItem){
+		"no identifier":        func(item *pluginsdk.ConnectorItem) { item.ID = "" },
+		"no name":              func(item *pluginsdk.ConnectorItem) { item.Name = "" },
+		"no path":              func(item *pluginsdk.ConnectorItem) { item.Path = "" },
+		"no modification time": func(item *pluginsdk.ConnectorItem) { item.ModifiedAt = time.Time{} },
+	} {
+		broken := whole
+		edit(&broken)
+		f.drive.page = pluginsdk.ConnectorPage{Items: []pluginsdk.ConnectorItem{whole, broken}}
+		_, err := f.connector.Discover(t.Context(), scope(t, tenant), source(), domain.Credential{}, "", 2)
+		var classified domain.Classified
+		if !errors.As(err, &classified) || classified.Outcome() != domain.TestFailed {
+			t.Errorf("an item with %s = %v", name, err)
+		}
 	}
 	calls := len(f.drive.locations)
 	for _, limit := range []int{0, domain.MaxPageLength + 1} {
@@ -435,7 +511,7 @@ func TestAnUnreadableActivationLeavesThePluginOut(t *testing.T) {
 	}
 	f.logs.Reset()
 	// The plugin was never asked: nothing says the external system failed.
-	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestUnreachable {
+	if got := f.connector.Test(t.Context(), scope(t, tenant), source(), domain.Credential{}); got != domain.TestProviderUnavailable {
 		t.Fatalf("outcome = %s", got)
 	}
 	if len(f.drive.locations) != 0 {
@@ -467,6 +543,62 @@ func TestStalledPluginsListNoLocationWithinOneDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed < f.connector.listing || elapsed >= 2*f.connector.listing {
 		t.Fatalf("the listing lasted %s", elapsed)
+	}
+}
+
+// The plugin host restarts an exited plugin without regard for the caller:
+// the listing does not wait for it past its deadline.
+func TestARestartingPluginDoesNotHoldTheListing(t *testing.T) {
+	f := newFixture(t)
+	f.drive.choices = []pluginsdk.ConnectorChoice{{Reference: "loc-1", Label: "Team folder"}}
+	f.host.restarting = make(chan struct{})
+	t.Cleanup(func() { close(f.host.restarting) })
+	f.connector.listing = 200 * time.Millisecond
+	started := time.Now()
+	connectors, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant))
+	if err != nil || len(connectors) != 1 || len(connectors[0].Locations) != 0 {
+		t.Fatalf("connectors = %+v, %v", connectors, err)
+	}
+	if elapsed := time.Since(started); elapsed < f.connector.listing || elapsed >= 2*f.connector.listing {
+		t.Fatalf("the listing lasted %s", elapsed)
+	}
+	started = time.Now()
+	if _, err := f.connector.PluginLocations(t.Context(), scope(t, tenant), "drive"); !errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Fatalf("locations = %v", err)
+	}
+	if elapsed := time.Since(started); elapsed >= 2*f.connector.listing {
+		t.Fatalf("the locations of one plugin lasted %s", elapsed)
+	}
+}
+
+func TestPluginLocationsAsksOnePluginOnce(t *testing.T) {
+	f := newFixture(t)
+	f.drive.choices = []pluginsdk.ConnectorChoice{{Reference: "loc-1", Label: "Team folder"}, {Reference: "loc-3", Label: "Archive"}}
+	other := &drive{}
+	f.host.plugins = append(f.host.plugins, connectorPlugin("other", pluginsdk.ScopePlatform))
+	f.host.conns["other"] = serve(t, other)
+	calls := &atomic.Int64{}
+	f.connector.activations = fakeActivations{active: map[string]bool{tenant + "/drive": true}, calls: calls}
+	locations, err := f.connector.PluginLocations(t.Context(), scope(t, tenant), "drive")
+	if err != nil || len(locations) != 2 || locations[1] != (domain.PluginLocation{Plugin: "drive", Reference: "loc-3", Label: "Archive"}) {
+		t.Fatalf("locations = %+v, %v", locations, err)
+	}
+	// The activation is read once, and the other plugin is not asked.
+	if calls.Load() != 1 || len(f.drive.locations) != 1 || len(other.locations) != 0 {
+		t.Fatalf("activation read %d times, drive asked %d times, other %d", calls.Load(), len(f.drive.locations), len(other.locations))
+	}
+	calls.Store(0)
+	if _, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant)); err != nil || calls.Load() != 1 {
+		t.Fatalf("listing = %v, activation read %d times", err, calls.Load())
+	}
+	for name, plugin := range map[string]string{"an unknown plugin": "missing", "a plugin that failed": "drive"} {
+		f.drive.err = errors.New(canary)
+		if _, err := f.connector.PluginLocations(t.Context(), scope(t, tenant), plugin); !errors.Is(err, domain.ErrProviderUnavailable) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if _, err := f.connector.PluginLocations(t.Context(), scope(t, "00000000-0000-0000-0000-0000000000a2"), "drive"); !errors.Is(err, domain.ErrProviderUnavailable) {
+		t.Errorf("a tenant that did not enable it = %v", err)
 	}
 }
 

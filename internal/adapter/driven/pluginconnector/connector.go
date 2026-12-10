@@ -3,6 +3,7 @@ package pluginconnector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -22,7 +23,7 @@ import (
 // Host is what the connector needs from the plugin host.
 type Host interface {
 	Plugins() []pluginhost.Plugin
-	Extension(ctx context.Context, name, service string) (grpc.ClientConnInterface, error)
+	Extension(ctx context.Context, name, service string) (pluginhost.Plugin, grpc.ClientConnInterface, error)
 }
 
 // Activations reports whether a tenant plugin serves a tenant.
@@ -75,32 +76,56 @@ func (c *Connector) client(ctx context.Context, tenantID, name string) (connecto
 		if plugin.Name != name {
 			continue
 		}
-		ok, err := c.served(ctx, plugin, tenantID)
-		if err != nil {
-			// The plugin was not asked: the failure says nothing of the
-			// external system, and the class alone would hide its cause.
-			c.logger.WarnContext(ctx, "plugin activation not read", "plugin", name, "error", err)
-			return nil, errUnavailable
+		ok, err := c.serves(ctx, plugin, tenantID)
+		if err != nil || !ok {
+			return nil, err
 		}
-		if !ok {
-			break
-		}
-		conn, err := c.host.Extension(ctx, name, pluginsdk.ConnectorServiceName)
-		switch {
-		case errors.Is(err, pluginhost.ErrUnavailable):
-			return nil, errUnavailable
-		case err != nil:
-			// The process restarted without the service, or left.
-			return nil, domain.ErrProviderUnavailable
-		}
-		return connectorv1.NewConnectorClient(conn), nil
+		return c.connect(ctx, tenantID, plugin)
 	}
 	return nil, domain.ErrProviderUnavailable
 }
 
+// serves is served for a call: a plugin that does not serve the tenant is
+// domain.ErrProviderUnavailable, and an activation that cannot be read
+// errUnavailable.
+func (c *Connector) serves(ctx context.Context, plugin pluginhost.Plugin, tenantID string) (bool, error) {
+	ok, err := c.served(ctx, plugin, tenantID)
+	if err != nil {
+		// The plugin was not asked: the failure says nothing of the
+		// external system, and the class alone would hide its cause.
+		c.logger.WarnContext(ctx, "plugin activation not read", "plugin", plugin.Name, "error", err)
+		return false, errUnavailable
+	}
+	if !ok {
+		return false, domain.ErrProviderUnavailable
+	}
+	return true, nil
+}
+
+// connect returns the connector service of a plugin that serves the tenant
+// as checked describes it. The process that answers may be a restarted one
+// of another scope: it serves the tenant too, or the call is refused.
+func (c *Connector) connect(ctx context.Context, tenantID string, checked pluginhost.Plugin) (connectorv1.ConnectorClient, error) {
+	live, conn, err := c.host.Extension(ctx, checked.Name, pluginsdk.ConnectorServiceName)
+	switch {
+	case errors.Is(err, pluginhost.ErrUnavailable):
+		return nil, errUnavailable
+	case err != nil:
+		// The process restarted without the service, or left.
+		return nil, domain.ErrProviderUnavailable
+	}
+	if live.Manifest.Scope != checked.Manifest.Scope {
+		if _, err := c.serves(ctx, live, tenantID); err != nil {
+			return nil, err
+		}
+	}
+	return connectorv1.NewConnectorClient(conn), nil
+}
+
 // errUnavailable is a plugin that cannot be asked now: a process that cannot
-// start yet, or an activation that cannot be read.
-var errUnavailable = errors.New("plugin unavailable")
+// start yet, or an activation that cannot be read. Like every plugin that
+// was not asked, it is domain.ErrProviderUnavailable.
+var errUnavailable = fmt.Errorf("plugin unavailable: %w", domain.ErrProviderUnavailable)
 
 func location(scope domain.Scope, source domain.Source) (*connectorv1.Location, bool) {
 	if source.Provider != domain.ProviderPlugin || source.Plugin == nil {
@@ -116,7 +141,8 @@ func (c *Connector) Test(ctx context.Context, scope domain.Scope, source domain.
 	}
 	client, err := c.client(ctx, scope.TenantID(), source.Plugin.Plugin)
 	if err != nil {
-		return classify(err)
+		// The plugin was not asked: nothing is known of the location.
+		return domain.TestProviderUnavailable
 	}
 	response, err := client.Test(ctx, &connectorv1.TestRequest{Location: target})
 	if err != nil {
@@ -149,10 +175,13 @@ func (c *Connector) Discover(ctx context.Context, scope domain.Scope, source dom
 	}
 	page := domain.Page{Items: make([]domain.Item, len(response.GetItems())), Next: response.GetNextCursor()}
 	for index, item := range response.GetItems() {
-		page.Items[index] = domain.Item{ID: item.GetId(), Name: item.GetName(), Path: item.GetPath(), Size: item.GetSize(), ContentType: item.GetContentType(), Version: item.GetVersion()}
-		if item.GetModifiedAt() != nil {
-			page.Items[index].ModifiedAt = item.GetModifiedAt().AsTime()
+		// An item without what the contract requires would be skipped by
+		// the catalog, and the run would succeed with documents missing.
+		if item.GetId() == "" || item.GetName() == "" || item.GetPath() == "" || item.GetModifiedAt() == nil || item.GetModifiedAt().AsTime().IsZero() {
+			return domain.Page{}, &failureError{operation: "discover", class: domain.TestFailed}
 		}
+		page.Items[index] = domain.Item{ID: item.GetId(), Name: item.GetName(), Path: item.GetPath(), Size: item.GetSize(), ContentType: item.GetContentType(),
+			ModifiedAt: item.GetModifiedAt().AsTime(), Version: item.GetVersion()}
 	}
 	return page, nil
 }
@@ -218,10 +247,11 @@ func (c *content) Close() error {
 
 // PluginConnectors lists the connector plugins that serve the tenant, in
 // plugin name order, each with the locations it offers the organization. The
-// plugins are asked together, under one deadline for the whole listing. A
-// plugin that fails to answer is listed without a location, a plugin whose
-// activation cannot be read is left out, and a location the domain refuses is
-// left out: one plugin never hides the others, nor fails the page.
+// plugins are asked together, under one deadline for the whole listing, which
+// does not wait past it for a plugin that restarts. A plugin that fails to
+// answer is listed without a location, a plugin whose activation cannot be
+// read is left out, and a location the domain refuses is left out: one plugin
+// never hides the others, nor fails the page.
 func (c *Connector) PluginConnectors(ctx context.Context, scope domain.Scope) ([]domain.PluginConnector, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.listing)
 	defer cancel()
@@ -242,7 +272,7 @@ func (c *Connector) PluginConnectors(ctx context.Context, scope domain.Scope) ([
 			if connector.DisplayName == "" {
 				connector.DisplayName = plugin.Name
 			}
-			connector.Locations = c.locations(ctx, scope, plugin.Name)
+			connector.Locations, _ = c.awaited(ctx, scope, plugin)
 			listed[i] = connector
 		})
 	}
@@ -263,16 +293,63 @@ const maxLocations = 200
 // waits for.
 const locationsTimeout = 5 * time.Second
 
-func (c *Connector) locations(ctx context.Context, scope domain.Scope, name string) []domain.PluginLocation {
-	client, err := c.client(ctx, scope.TenantID(), name)
+// PluginLocations lists the locations one plugin offers the organization,
+// within the deadline of a listing. A plugin that does not serve the tenant
+// or cannot answer is domain.ErrProviderUnavailable.
+func (c *Connector) PluginLocations(ctx context.Context, scope domain.Scope, name string) ([]domain.PluginLocation, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.listing)
+	defer cancel()
+	for _, plugin := range c.host.Plugins() {
+		if plugin.Name != name {
+			continue
+		}
+		if ok, err := c.serves(ctx, plugin, scope.TenantID()); err != nil || !ok {
+			return nil, domain.ErrProviderUnavailable
+		}
+		locations, err := c.awaited(ctx, scope, plugin)
+		if err != nil {
+			return nil, domain.ErrProviderUnavailable
+		}
+		return locations, nil
+	}
+	return nil, domain.ErrProviderUnavailable
+}
+
+// awaited is locations that stops waiting when ctx ends: the plugin host
+// restarts an exited plugin without regard for the caller, for as long as a
+// plugin may take to start.
+func (c *Connector) awaited(ctx context.Context, scope domain.Scope, plugin pluginhost.Plugin) ([]domain.PluginLocation, error) {
+	type answer struct {
+		locations []domain.PluginLocation
+		err       error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		locations, err := c.locations(ctx, scope, plugin)
+		answered <- answer{locations, err}
+	}()
+	select {
+	case got := <-answered:
+		return got.locations, got.err
+	case <-ctx.Done():
+		c.logger.WarnContext(ctx, "connector plugin locations not listed", "plugin", plugin.Name, "reason", failure("list locations", ctx.Err()).Error())
+		return nil, ctx.Err()
+	}
+}
+
+// locations asks a plugin that serves the tenant of the scope, as plugin
+// describes it, for the locations it offers the organization.
+func (c *Connector) locations(ctx context.Context, scope domain.Scope, plugin pluginhost.Plugin) ([]domain.PluginLocation, error) {
+	name := plugin.Name
+	client, err := c.connect(ctx, scope.TenantID(), plugin)
 	if err != nil {
 		c.logger.WarnContext(ctx, "connector plugin locations not listed", "plugin", name, "reason", failure("list locations", err).Error())
-		return nil
+		return nil, err
 	}
 	response, err := client.ListLocations(ctx, &connectorv1.ListLocationsRequest{TenantId: scope.TenantID(), OrganizationId: scope.OrganizationID()})
 	if err != nil {
 		c.logger.WarnContext(ctx, "connector plugin locations not listed", "plugin", name, "reason", failure("list locations", err).Error())
-		return nil
+		return nil, err
 	}
 	var locations []domain.PluginLocation
 	seen := map[string]bool{}
@@ -284,5 +361,5 @@ func (c *Connector) locations(ctx context.Context, scope domain.Scope, name stri
 		seen[location.Reference] = true
 		locations = append(locations, location)
 	}
-	return locations
+	return locations, nil
 }

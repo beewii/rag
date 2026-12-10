@@ -90,6 +90,8 @@ message DiscoverRequest {
 }
 
 // Item is one document of a location.
+// Item is one document of a location. id, name, path and modified_at are
+// required: the host refuses a page that holds an item without one of them.
 message Item {
   // id is the stable identifier Open takes.
   string id = 1;
