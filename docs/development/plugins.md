@@ -581,7 +581,10 @@ touching it:
 
 `Manager.Extension` answers `ErrUndeclared` for a service the live manifest
 does not list, `ErrNotFound` for an unknown plugin and `ErrUnavailable` for a
-process that cannot restart yet. An extension service carries what its
+process that cannot restart yet. `Manager.RunningExtension` is the same
+lookup for a page, which cannot wait for a start: it neither restarts an
+exited process nor waits for a restart in progress, and answers
+`ErrUnavailable` instead. An extension service carries what its
 contract carries and nothing else: the host never sends a plugin a document,
 a passage, extracted text, index content, a collection grant, a source
 credential or an access token. `internal/adapter/driven/pluginhost/testdata/extension`
@@ -609,7 +612,7 @@ and the plugin implements `pluginsdk.Connector`:
 | --- | --- |
 | `Locations` | Within 5 seconds, since a page waits for it, the locations an organization can declare a source for: a `Reference`, 1 to 256 printable characters the plugin issued, stable and never a secret, and a `Label` of 1 to 200 for people. The host shows at most 200 per plugin and leaves out one that breaks these rules. |
 | `Test` | Whether the location is reachable and readable, as a `ConnectorOutcome`. |
-| `Discover` | One page of at most `limit` items after `cursor`, never a partial page. Every item has an `ID`, a `Name`, a `Path` and a `ModifiedAt`: the host refuses a page that holds one without. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
+| `Discover` | One page of at most `limit` items after `cursor`, never a partial page. Every item has an `ID`, a `Name`, a `Path` and a `ModifiedAt` after the Unix epoch: the host refuses a page that holds one without. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
 | `Open` | The content of one item, as a stream the plugin never writes to a file. |
 
 The plugin owns what a location is: the account, the credential and the place

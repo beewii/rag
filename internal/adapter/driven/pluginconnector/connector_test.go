@@ -102,14 +102,28 @@ type fakeHost struct {
 	// restarting, when set, holds Extension as a restart in progress
 	// does, whatever the caller's context, until it is closed.
 	restarting chan struct{}
+	// waits counts the calls that waited for that restart.
+	waits atomic.Int64
 }
 
 func (h *fakeHost) Plugins() []pluginhost.Plugin { return h.plugins }
 
 func (h *fakeHost) Extension(_ context.Context, name, service string) (pluginhost.Plugin, grpc.ClientConnInterface, error) {
 	if h.restarting != nil {
+		h.waits.Add(1)
 		<-h.restarting
 	}
+	return h.serving(name, service)
+}
+
+func (h *fakeHost) RunningExtension(name, service string) (pluginhost.Plugin, grpc.ClientConnInterface, error) {
+	if h.restarting != nil {
+		return pluginhost.Plugin{}, nil, pluginhost.ErrUnavailable
+	}
+	return h.serving(name, service)
+}
+
+func (h *fakeHost) serving(name, service string) (pluginhost.Plugin, grpc.ClientConnInterface, error) {
 	if h.err != nil {
 		return pluginhost.Plugin{}, nil, h.err
 	}
@@ -376,10 +390,11 @@ func TestDiscoverRefusesWhatBreaksTheContract(t *testing.T) {
 	// than be skipped by a run that succeeds.
 	whole := pluginsdk.ConnectorItem{ID: "id-1", Name: "a.pdf", Path: "a.pdf", ModifiedAt: time.Date(2026, 11, 2, 8, 30, 0, 0, time.UTC)}
 	for name, edit := range map[string]func(*pluginsdk.ConnectorItem){
-		"no identifier":        func(item *pluginsdk.ConnectorItem) { item.ID = "" },
-		"no name":              func(item *pluginsdk.ConnectorItem) { item.Name = "" },
-		"no path":              func(item *pluginsdk.ConnectorItem) { item.Path = "" },
-		"no modification time": func(item *pluginsdk.ConnectorItem) { item.ModifiedAt = time.Time{} },
+		"no identifier":              func(item *pluginsdk.ConnectorItem) { item.ID = "" },
+		"no name":                    func(item *pluginsdk.ConnectorItem) { item.Name = "" },
+		"no path":                    func(item *pluginsdk.ConnectorItem) { item.Path = "" },
+		"no modification time":       func(item *pluginsdk.ConnectorItem) { item.ModifiedAt = time.Time{} },
+		"an epoch modification time": func(item *pluginsdk.ConnectorItem) { item.ModifiedAt = time.Unix(0, 0) },
 	} {
 		broken := whole
 		edit(&broken)
@@ -553,21 +568,30 @@ func TestARestartingPluginDoesNotHoldTheListing(t *testing.T) {
 	f.drive.choices = []pluginsdk.ConnectorChoice{{Reference: "loc-1", Label: "Team folder"}}
 	f.host.restarting = make(chan struct{})
 	t.Cleanup(func() { close(f.host.restarting) })
-	f.connector.listing = 200 * time.Millisecond
+	f.connector.listing = time.Minute
 	started := time.Now()
 	connectors, err := f.connector.PluginConnectors(t.Context(), scope(t, tenant))
 	if err != nil || len(connectors) != 1 || len(connectors[0].Locations) != 0 {
 		t.Fatalf("connectors = %+v, %v", connectors, err)
 	}
-	if elapsed := time.Since(started); elapsed < f.connector.listing || elapsed >= 2*f.connector.listing {
-		t.Fatalf("the listing lasted %s", elapsed)
-	}
-	started = time.Now()
 	if _, err := f.connector.PluginLocations(t.Context(), scope(t, tenant), "drive"); !errors.Is(err, domain.ErrProviderUnavailable) {
 		t.Fatalf("locations = %v", err)
 	}
-	if elapsed := time.Since(started); elapsed >= 2*f.connector.listing {
-		t.Fatalf("the locations of one plugin lasted %s", elapsed)
+	// Neither waited for the restart, nor left a call waiting behind it.
+	if elapsed := time.Since(started); elapsed >= f.connector.listing || f.host.waits.Load() != 0 {
+		t.Fatalf("the listings lasted %s and %d calls waited", elapsed, f.host.waits.Load())
+	}
+	// A call that can wait still does.
+	done := make(chan domain.TestOutcome, 1)
+	asked := scope(t, tenant)
+	go func() { done <- f.connector.Test(context.Background(), asked, source(), domain.Credential{}) }()
+	for f.host.waits.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case outcome := <-done:
+		t.Fatalf("the test did not wait: %s", outcome)
+	default:
 	}
 }
 

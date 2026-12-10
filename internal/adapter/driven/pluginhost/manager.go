@@ -718,12 +718,33 @@ func (m *Manager) Extension(ctx context.Context, name, service string) (Plugin, 
 	if err != nil {
 		return Plugin{}, nil, err
 	}
-	if !slices.Contains(current.plugin.Manifest.ExtensionServices, service) {
+	return current.extension(service)
+}
+
+// RunningExtension is Extension for a caller that cannot wait for a restart,
+// as a page listing what plugins offer: it neither restarts an exited
+// process nor waits for a restart in progress, which are ErrUnavailable.
+func (m *Manager) RunningExtension(name, service string) (Plugin, grpc.ClientConnInterface, error) {
+	m.mu.Lock()
+	loaded := m.entries[name]
+	m.mu.Unlock()
+	if loaded == nil {
+		return Plugin{}, nil, ErrNotFound
+	}
+	current := loaded.process()
+	if current.client.Exited() {
+		return Plugin{}, nil, ErrUnavailable
+	}
+	return current.extension(service)
+}
+
+func (p process) extension(service string) (Plugin, grpc.ClientConnInterface, error) {
+	if !slices.Contains(p.plugin.Manifest.ExtensionServices, service) {
 		return Plugin{}, nil, fmt.Errorf("extension service %s: %w", service, ErrUndeclared)
 	}
-	plugin := current.plugin
+	plugin := p.plugin
 	plugin.Manifest = plugin.Manifest.Clone()
-	return plugin, current.conn, nil
+	return plugin, p.conn, nil
 }
 
 // Uninstall starts the plugin name alone, marked for an uninstall with

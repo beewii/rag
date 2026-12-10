@@ -101,6 +101,7 @@ message Item {
   int64 size = 4;
   // content_type is empty when the system reports none.
   string content_type = 5;
+  // modified_at is after the Unix epoch.
   google.protobuf.Timestamp modified_at = 6;
   // version says that the item changed, never what it holds.
   string version = 7;
