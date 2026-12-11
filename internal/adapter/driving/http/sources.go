@@ -21,6 +21,7 @@ import (
 // checks no permission: every route proves manage_sources first.
 type sourceManager interface {
 	Providers() []sourcedomain.Provider
+	PluginConnectors(context.Context, sourcedomain.Scope) ([]sourcedomain.PluginConnector, error)
 	CredentialsAvailable() bool
 	List(context.Context, sourcedomain.Scope) ([]sourcedomain.Source, error)
 	Source(context.Context, sourcedomain.Scope, string) (sourcedomain.Source, error)
@@ -154,22 +155,36 @@ func (h *handler) sources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) newSource(w http.ResponseWriter, r *http.Request) {
-	state := h.newSourceState(r, sourcedomain.Provider(r.URL.Query().Get("provider")))
+	state, ok := h.newSourceState(w, r, sourcedomain.Provider(r.URL.Query().Get("provider")))
+	if !ok {
+		return
+	}
 	state.Form = sourceForm{Provider: state.Provider}
 	h.renderNewSource(w, r, http.StatusOK, state)
 }
 
 // newSourceState keeps the provider only when the deployment serves it; the
-// page otherwise offers the choice.
-func (h *handler) newSourceState(r *http.Request, provider sourcedomain.Provider) newSourceState {
+// page otherwise offers the choice. The plugin provider is served only while
+// a connector plugin serves the organization.
+func (h *handler) newSourceState(w http.ResponseWriter, r *http.Request, provider sourcedomain.Provider) (newSourceState, bool) {
 	access := organizationAccessFromRequest(r)
-	state := newSourceState{Organization: access.Organization, Providers: h.sourceConsole.Providers(), CredentialsAvailable: h.sourceConsole.CredentialsAvailable()}
-	for _, served := range state.Providers {
+	state := newSourceState{Organization: access.Organization, CredentialsAvailable: h.sourceConsole.CredentialsAvailable()}
+	connectors, err := h.sourceConsole.PluginConnectors(r.Context(), sourceScope(r))
+	if err != nil {
+		h.sourceFailure(w, r, "list connector plugins", err)
+		return newSourceState{}, false
+	}
+	state.Connectors = connectors
+	for _, served := range h.sourceConsole.Providers() {
+		if served == sourcedomain.ProviderPlugin && len(connectors) == 0 {
+			continue
+		}
+		state.Providers = append(state.Providers, served)
 		if served == provider {
 			state.Provider = provider
 		}
 	}
-	return state
+	return state, true
 }
 
 func (h *handler) renderNewSource(w http.ResponseWriter, r *http.Request, status int, state newSourceState) {
@@ -190,14 +205,19 @@ func (h *handler) createSource(w http.ResponseWriter, r *http.Request) {
 	if !h.parseSourceRequest(w, r) {
 		return
 	}
-	state := h.newSourceState(r, sourcedomain.Provider(r.PostForm.Get("provider")))
+	state, ok := h.newSourceState(w, r, sourcedomain.Provider(r.PostForm.Get("provider")))
+	if !ok {
+		return
+	}
 	if state.Provider == "" {
 		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
 		return
 	}
 	form := sourceFormFromRequest(r, state.Provider)
 	state.Form = form
-	if !state.CredentialsAvailable {
+	// A plugin keeps the credential of its sources: RAG asks for none.
+	credentialed := state.Provider != sourcedomain.ProviderPlugin
+	if credentialed && !state.CredentialsAvailable {
 		state.Error = "sources.error.credential_unavailable"
 		h.renderNewSource(w, r, http.StatusServiceUnavailable, state)
 		return
@@ -209,16 +229,19 @@ func (h *handler) createSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	draft.State = sourcedomain.StateActive
-	if _, err := sourcedomain.Normalize(draft); err != nil {
-		state.Error = "sources.error.invalid_source"
-		h.renderNewSource(w, r, http.StatusBadRequest, state)
-		return
-	}
-	secret, err := sourcedomain.NormalizeCredential(state.Provider, credentialFromRequest(r, state.Provider))
-	if err != nil {
-		state.Error = "sources.error.invalid_credential"
-		h.renderNewSource(w, r, http.StatusBadRequest, state)
-		return
+	var secret sourcedomain.Credential
+	if credentialed {
+		if _, err := sourcedomain.Normalize(draft); err != nil {
+			state.Error = "sources.error.invalid_source"
+			h.renderNewSource(w, r, http.StatusBadRequest, state)
+			return
+		}
+		var err error
+		if secret, err = sourcedomain.NormalizeCredential(state.Provider, credentialFromRequest(r, state.Provider)); err != nil {
+			state.Error = "sources.error.invalid_credential"
+			h.renderNewSource(w, r, http.StatusBadRequest, state)
+			return
+		}
 	}
 	scope, actor := sourceScope(r), sourceActor(r)
 	created, err := h.sourceConsole.Declare(r.Context(), scope, actor, draft)
@@ -236,10 +259,12 @@ func (h *handler) createSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := sourcePath(organizationAccessFromRequest(r).Organization, created.ID)
-	if _, err := h.sourceConsole.SetCredential(r.Context(), scope, actor, created.ID, created.UpdatedAt, secret); err != nil {
-		h.logger.ErrorContext(r.Context(), "attach credential to declared source", "organization_id", scope.OrganizationID(), "source_id", created.ID, "error", err)
-		http.Redirect(w, r, path, http.StatusSeeOther)
-		return
+	if credentialed {
+		if _, err := h.sourceConsole.SetCredential(r.Context(), scope, actor, created.ID, created.UpdatedAt, secret); err != nil {
+			h.logger.ErrorContext(r.Context(), "attach credential to declared source", "organization_id", scope.OrganizationID(), "source_id", created.ID, "error", err)
+			http.Redirect(w, r, path, http.StatusSeeOther)
+			return
+		}
 	}
 	if r.PostForm.Get("intent") == sourceIntentTest {
 		if _, err := h.sourceConsole.TestConnection(r.Context(), scope, created.ID); err != nil {
@@ -267,6 +292,14 @@ func (h *handler) renderSource(w http.ResponseWriter, r *http.Request, status in
 	state.Organization = access.Organization
 	state.CredentialsAvailable = h.sourceConsole.CredentialsAvailable()
 	state.Synchronization = h.syncConsole != nil
+	if state.Source.Provider == sourcedomain.ProviderPlugin {
+		connectors, err := h.sourceConsole.PluginConnectors(r.Context(), sourceScope(r))
+		if err != nil {
+			h.sourceFailure(w, r, "list connector plugins", err)
+			return
+		}
+		state.Connectors = connectors
+	}
 	state.Shell = h.organizationShell(r, access, sectionSources, appshell.Crumb{Label: t(r.Context(), "sources.title"), Href: sourcesPath(access.Organization)}, appshell.Crumb{Label: state.Source.Name})
 	h.renderPageOrFragment(w, r, status, sourcePage(state), sourceMain(state))
 }
@@ -476,6 +509,48 @@ type sourceForm struct {
 	Port     string
 	Share    string
 	Path     string
+	// Location is the chosen plugin location, as pluginLocationValue
+	// writes it.
+	Location string
+}
+
+// pluginLocationValue is the form value of a plugin location: the plugin,
+// whose name holds no slash, then the reference.
+func pluginLocationValue(location sourcedomain.PluginLocation) string {
+	return location.Plugin + "/" + location.Reference
+}
+
+// pluginChoice is one option of the location field of a plugin source.
+type pluginChoice struct {
+	Value string
+	Label string
+}
+
+type pluginChoiceGroup struct {
+	Label   string
+	Choices []pluginChoice
+}
+
+// pluginChoices groups the offered locations by plugin. current, the
+// location of the edited source, stays a choice when its plugin no longer
+// offers it, so the form shows what is stored.
+func pluginChoices(connectors []sourcedomain.PluginConnector, current *sourcedomain.PluginLocation) []pluginChoiceGroup {
+	var groups []pluginChoiceGroup
+	found := current == nil
+	for _, connector := range connectors {
+		group := pluginChoiceGroup{Label: connector.DisplayName}
+		for _, location := range connector.Locations {
+			found = found || (location.Plugin == current.Plugin && location.Reference == current.Reference)
+			group.Choices = append(group.Choices, pluginChoice{Value: pluginLocationValue(location), Label: location.Label})
+		}
+		if len(group.Choices) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	if !found {
+		groups = append(groups, pluginChoiceGroup{Label: current.Plugin, Choices: []pluginChoice{{Value: pluginLocationValue(*current), Label: current.Label}}})
+	}
+	return groups
 }
 
 func sourceFormFromRequest(r *http.Request, provider sourcedomain.Provider) sourceForm {
@@ -485,6 +560,8 @@ func sourceFormFromRequest(r *http.Request, provider sourcedomain.Provider) sour
 		form.Endpoint, form.Region, form.Bucket, form.Prefix = r.PostForm.Get("endpoint"), r.PostForm.Get("region"), r.PostForm.Get("bucket"), r.PostForm.Get("prefix")
 	case sourcedomain.ProviderSMB:
 		form.Host, form.Port, form.Share, form.Path = r.PostForm.Get("host"), r.PostForm.Get("port"), r.PostForm.Get("share"), r.PostForm.Get("path")
+	case sourcedomain.ProviderPlugin:
+		form.Location = r.PostForm.Get("location")
 	}
 	return form
 }
@@ -496,6 +573,9 @@ func sourceFormFrom(item sourcedomain.Source) sourceForm {
 	}
 	if item.SMB != nil {
 		form.Host, form.Port, form.Share, form.Path = item.SMB.Host, strconv.Itoa(item.SMB.Port), item.SMB.Share, item.SMB.Path
+	}
+	if item.Plugin != nil {
+		form.Location = pluginLocationValue(*item.Plugin)
 	}
 	return form
 }
@@ -517,6 +597,13 @@ func (f sourceForm) source() (sourcedomain.Source, map[string]string) {
 			port = parsed
 		}
 		item.SMB = &sourcedomain.SMBLocation{Host: f.Host, Port: port, Share: f.Share, Path: f.Path}
+	case sourcedomain.ProviderPlugin:
+		plugin, reference, ok := strings.Cut(f.Location, "/")
+		if !ok || plugin == "" || reference == "" {
+			return sourcedomain.Source{}, map[string]string{"location": "sources.error.plugin_location"}
+		}
+		// The sources context reads the label from the plugin.
+		item.Plugin = &sourcedomain.PluginLocation{Plugin: plugin, Reference: reference}
 	}
 	return item, nil
 }
@@ -538,6 +625,14 @@ func sourcesPath(organization tenantdomain.Organization) string {
 
 func sourcePath(organization tenantdomain.Organization, id string) string {
 	return sourcesPath(organization) + "/" + id
+}
+
+// sourcePluginLocationDescription names what describes the location field.
+func sourcePluginLocationDescription(fieldError string) string {
+	if fieldError != "" {
+		return "source-location-hint source-location-error"
+	}
+	return "source-location-hint"
 }
 
 // sourceFormErrorID names the alert of a refused submission, which the form
@@ -611,6 +706,8 @@ func sourceLocation(item sourcedomain.Source) string {
 			location += `\` + strings.ReplaceAll(item.SMB.Path, "/", `\`)
 		}
 		return location
+	case item.Plugin != nil:
+		return item.Plugin.Plugin + ": " + item.Plugin.Label
 	}
 	return ""
 }

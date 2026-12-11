@@ -241,7 +241,7 @@ func (w *Worker) discover(ctx context.Context, claim Claim, source domain.Source
 	}
 	pageCtx, cancel := context.WithTimeout(ctx, claim.Lease/2)
 	defer cancel()
-	return connector.Discover(pageCtx, source, secret, cursor, PageLength)
+	return connector.Discover(pageCtx, claim.Scope, source, secret, cursor, PageLength)
 }
 
 // page turns a discovery page into catalog entries, whose content state

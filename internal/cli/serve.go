@@ -100,10 +100,6 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	if err != nil {
 		return err
 	}
-	sources, err := newSources(cfg, persistence.NewSourceStore(publicPool))
-	if err != nil {
-		return err
-	}
 	collections, err := collectionservice.New(persistence.NewCollectionStore(publicPool))
 	if err != nil {
 		return err
@@ -128,6 +124,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		return err
 	}
 	var pluginPages pluginUI
+	var connectorPlugins *pluginRuntime
 	if cfg.PluginsDir != "" {
 		// Platform plugins administer tenants only where the deployment
 		// administers them locally.
@@ -151,6 +148,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 			}
 		}
 		pluginPages.manager, pluginPages.grants, pluginPages.activation = plugins, persistence.NewPluginGrantStore(publicPool), activation
+		connectorPlugins = &pluginRuntime{activation: activation, manager: plugins}
 		// Only serve delivers events: it runs the processes that receive
 		// them. Deferred after plugins.Shutdown, the loops stop first.
 		dispatcher, err := pluginsvc.NewDispatcher(persistence.NewPluginEventStore(publicPool), pluginEvents{plugins}, activation, logger, pluginsvc.DispatcherOptions{Timeout: cfg.PluginsEventTimeout, MaxAttempts: cfg.PluginsEventMaxAttempts})
@@ -160,6 +158,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		stopEvents := startEventDispatchers(ctx, dispatcher, plugins.Plugins(), logger)
 		defer stopEvents()
 		pluginPages.events = dispatcher
+	}
+	sources, err := newSources(cfg, persistence.NewSourceStore(publicPool), logger, connectorPlugins)
+	if err != nil {
+		return err
 	}
 	standalone, platformPlugins := consoleModes(cfg)
 	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Locales: locales, DefaultLocale: cfg.DefaultLocale, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Sources: sources, Sync: syncConsole, Indexing: indexingConsole, Collections: collections, Search: catalogSearch, API: api, Platform: platform, Plugins: pluginPages.host(), PluginActivation: pluginPages.activations(), PluginSlots: pluginPages.slots(), PluginSlotTimeout: cfg.PluginsSlotTimeout, PluginEvents: pluginPages.eventStatuses(), BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: standalone, PlatformPlugins: platformPlugins, Development: cfg.Environment == config.Development, ConsoleURL: cfg.ConsoleURL, ChatURL: cfg.ChatURL, SourceCodeURL: cfg.SourceURL}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}

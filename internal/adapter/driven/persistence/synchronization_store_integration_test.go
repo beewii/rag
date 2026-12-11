@@ -50,16 +50,16 @@ func newPagedConnector(items int) *pagedConnector {
 }
 
 func (c *pagedConnector) Capabilities() sources.Capabilities { return sources.Capabilities{} }
-func (c *pagedConnector) Test(context.Context, sources.Source, sources.Credential) sources.TestOutcome {
+func (c *pagedConnector) Test(context.Context, sources.Scope, sources.Source, sources.Credential) sources.TestOutcome {
 	return sources.TestSucceeded
 }
-func (c *pagedConnector) Open(context.Context, sources.Source, sources.Credential, string) (io.ReadCloser, error) {
+func (c *pagedConnector) Open(context.Context, sources.Scope, sources.Source, sources.Credential, string) (io.ReadCloser, error) {
 	return nil, errors.New("not used")
 }
 
 func docID(i int) string { return fmt.Sprintf("doc-%03d", i) }
 
-func (c *pagedConnector) Discover(ctx context.Context, _ sources.Source, secret sources.Credential, cursor string, limit int) (sources.Page, error) {
+func (c *pagedConnector) Discover(ctx context.Context, _ sources.Scope, _ sources.Source, secret sources.Credential, cursor string, limit int) (sources.Page, error) {
 	if secret.S3 == nil || secret.S3.SecretAccessKey != credentialCanary {
 		return sources.Page{}, errors.New("credential not opened")
 	}

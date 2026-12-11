@@ -48,7 +48,7 @@ func (a greeterAdapter) Greet(ctx context.Context, plugin, tenantID string) (str
 	if !active {
 		return "", errPluginInactive
 	}
-	conn, err := a.manager.Extension(ctx, plugin, "sample.greeter.v1.Greeter")
+	_, conn, err := a.manager.Extension(ctx, plugin, "sample.greeter.v1.Greeter")
 	if err != nil {
 		return "", err
 	}
@@ -103,8 +103,8 @@ func TestManagerServesADeclaredExtensionService(t *testing.T) {
 	activations.tenants[enabledTenant] = true
 
 	for name, err := range map[string]error{
-		"undeclared service": func() error { _, err := manager.Extension(ctx, "extension", "sample.greeter.v1.Other"); return err }(),
-		"unknown plugin":     func() error { _, err := manager.Extension(ctx, "missing", "sample.greeter.v1.Greeter"); return err }(),
+		"undeclared service": func() error { _, _, err := manager.Extension(ctx, "extension", "sample.greeter.v1.Other"); return err }(),
+		"unknown plugin":     func() error { _, _, err := manager.Extension(ctx, "missing", "sample.greeter.v1.Greeter"); return err }(),
 	} {
 		if name == "undeclared service" && !errors.Is(err, ErrUndeclared) || name == "unknown plugin" && !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s = %v", name, err)
@@ -125,8 +125,57 @@ func TestManagerServesADeclaredExtensionService(t *testing.T) {
 func TestManagerExtensionOfAnExitedPluginInItsCooldownIsUnavailable(t *testing.T) {
 	manager, _, _ := startExtensionFixture(t, time.Hour)
 	killPlugin(t, manager, "extension")
-	if _, err := manager.Extension(t.Context(), "extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := manager.Extension(t.Context(), "extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Extension = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestManagerRunningExtensionRestartsAnExitedPluginBehindTheCall(t *testing.T) {
+	manager, _, _ := startExtensionFixture(t, 0)
+	live, conn, err := manager.RunningExtension("extension", "sample.greeter.v1.Greeter")
+	if err != nil || conn == nil || live.Name != "extension" {
+		t.Fatalf("RunningExtension = %+v, %v", live, err)
+	}
+	if _, _, err := manager.RunningExtension("extension", "sample.greeter.v1.Other"); !errors.Is(err, ErrUndeclared) {
+		t.Fatalf("an undeclared service = %v", err)
+	}
+	if _, _, err := manager.RunningExtension("missing", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown plugin = %v", err)
+	}
+	before := killPlugin(t, manager, "extension")
+	if _, _, err := manager.RunningExtension("extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("an exited plugin = %v, want ErrUnavailable", err)
+	}
+	// The call did not wait for the restart it started.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if _, _, err := manager.RunningExtension("extension", "sample.greeter.v1.Greeter"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the plugin was not restarted behind the call")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if after := currentPID(manager, "extension"); after == before {
+		t.Fatal("the process was not replaced")
+	}
+}
+
+func TestManagerRunningExtensionKeepsTheRestartCooldown(t *testing.T) {
+	manager, _, _ := startExtensionFixture(t, time.Hour)
+	before := killPlugin(t, manager, "extension")
+	for range 3 {
+		if _, _, err := manager.RunningExtension("extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("an exited plugin = %v, want ErrUnavailable", err)
+		}
+	}
+	// A restart behind the calls would have taken the lock and ended.
+	if _, _, err := manager.Extension(t.Context(), "extension", "sample.greeter.v1.Greeter"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Extension = %v, want ErrUnavailable", err)
+	}
+	if after := currentPID(manager, "extension"); after != before {
+		t.Fatal("the process was restarted within its cooldown")
 	}
 }
 

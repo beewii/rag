@@ -17,10 +17,11 @@ import (
 )
 
 // synchronizationWorker synchronizes sources as rag_app, through the
-// connectors and the credential keys serve uses, and deletes the index
-// content of removed sources through the tenant indexes.
-func synchronizationWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	connectors, keyring, err := sourceConnectors(cfg)
+// connectors and the credential keys serve uses, plugin sources through the
+// plugin processes of the worker, and deletes the index content of removed
+// sources through the tenant indexes.
+func synchronizationWorker(ctx context.Context, cfg config.Config, logger *slog.Logger, plugins *pluginRuntime) error {
+	connectors, _, keyring, err := sourceConnectors(cfg, logger, plugins)
 	if err != nil {
 		return err
 	}

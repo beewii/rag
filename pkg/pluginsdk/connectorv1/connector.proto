@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+
+syntax = "proto3";
+
+// No go_package: buf.gen.yaml maps the import path, so the descriptor
+// embedded in the generated code carries no product identity.
+package connector.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Connector is an extension service a plugin serves to let the host read
+// documents from an external system the plugin reaches. The plugin keeps the
+// account, the credential and the place of each location it offers; the host
+// keeps only the reference of the location a source reads. Every call names
+// the tenant and the organization it runs for, and the plugin answers for a
+// location of that organization only.
+//
+// A failure is a gRPC status whose code is its class, and whose message the
+// host never keeps: UNAVAILABLE when the system cannot be reached,
+// UNAUTHENTICATED when it refuses the credential, PERMISSION_DENIED when the
+// account lacks a permission, NOT_FOUND when the location or the item is
+// gone, ABORTED when Discover refuses its cursor, and any other code for a
+// failure no class describes.
+service Connector {
+  // ListLocations returns the locations the organization can declare a
+  // source for, in the order the host shows them.
+  rpc ListLocations(ListLocationsRequest) returns (ListLocationsResponse);
+  // Test checks that the location is reachable and readable, and classifies
+  // any failure in its response rather than in a status.
+  rpc Test(TestRequest) returns (TestResponse);
+  // Discover returns one page of at most limit items, starting at cursor, an
+  // opaque value from a previous page; an empty cursor starts the listing. A
+  // failure never returns a partial page.
+  rpc Discover(DiscoverRequest) returns (DiscoverResponse);
+  // Open streams the content of one item, in order, in chunks of at most
+  // 1 MiB. The plugin never writes the content to a local file.
+  rpc Open(OpenRequest) returns (stream OpenResponse);
+}
+
+// Location names one location of an organization.
+message Location {
+  // tenant_id and organization_id are lower-case canonical UUIDs.
+  string tenant_id = 1;
+  string organization_id = 2;
+  // reference is the value ListLocations returned for the location.
+  string reference = 3;
+}
+
+message ListLocationsRequest {
+  string tenant_id = 1;
+  string organization_id = 2;
+}
+
+// LocationChoice is one location an organization can read.
+message LocationChoice {
+  // reference identifies the location for the plugin: 1 to 256 printable
+  // characters, stable while the location exists, and never a secret.
+  string reference = 1;
+  // label names the location for a person, in 1 to 200 printable characters.
+  string label = 2;
+}
+
+message ListLocationsResponse {
+  repeated LocationChoice locations = 1;
+}
+
+message TestRequest {
+  Location location = 1;
+}
+
+// Outcome is the class of a connection test.
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_SUCCEEDED = 1;
+  OUTCOME_UNREACHABLE = 2;
+  OUTCOME_CREDENTIAL_REFUSED = 3;
+  OUTCOME_PERMISSION_MISSING = 4;
+  OUTCOME_LOCATION_MISSING = 5;
+  OUTCOME_FAILED = 6;
+}
+
+message TestResponse {
+  Outcome outcome = 1;
+}
+
+message DiscoverRequest {
+  Location location = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+
+// Item is one document of a location.
+// Item is one document of a location. id, name, path and modified_at are
+// required: the host refuses a page that holds an item without one of them.
+message Item {
+  // id is the stable identifier Open takes.
+  string id = 1;
+  string name = 2;
+  // path locates the item below the location.
+  string path = 3;
+  int64 size = 4;
+  // content_type is empty when the system reports none.
+  string content_type = 5;
+  // modified_at is after the Unix epoch.
+  google.protobuf.Timestamp modified_at = 6;
+  // version says that the item changed, never what it holds.
+  string version = 7;
+}
+
+message DiscoverResponse {
+  repeated Item items = 1;
+  // next_cursor is empty on the last page.
+  string next_cursor = 2;
+}
+
+message OpenRequest {
+  Location location = 1;
+  string item_id = 2;
+}
+
+message OpenResponse {
+  bytes data = 1;
+}

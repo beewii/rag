@@ -93,7 +93,7 @@ func TestTestClassifiesTheAnswer(t *testing.T) {
 			if tc.name == "tree without a file" {
 				fake.others["docs/sub/link"] = fs.ModeSymlink
 			}
-			if got := fake.connector(t).Test(context.Background(), source("docs"), credential()); got != tc.want {
+			if got := fake.connector(t).Test(context.Background(), domain.Scope{}, source("docs"), credential()); got != tc.want {
 				t.Fatalf("outcome = %s, want %s", got, tc.want)
 			}
 			if fake.mounts != 1 || (fake.errs["mount"] == nil && fake.closes != 1) {
@@ -115,7 +115,7 @@ func TestTestRefusesBeforeAnyMount(t *testing.T) {
 	}
 	for name, tc := range cases {
 		fake := newFakeShare()
-		if got := fake.connector(t).Test(context.Background(), tc.source, tc.secret); got != domain.TestFailed || fake.mounts != 0 {
+		if got := fake.connector(t).Test(context.Background(), domain.Scope{}, tc.source, tc.secret); got != domain.TestFailed || fake.mounts != 0 {
 			t.Errorf("%s: outcome = %s, mounts = %d", name, got, fake.mounts)
 		}
 	}
@@ -156,7 +156,7 @@ func at(host string, port int) domain.Source {
 
 func TestTestDialsThroughTheGuard(t *testing.T) {
 	host, port, accepted := listen(t, func(net.Conn) {})
-	if got := newConnector(t, netguard.Policy{}).Test(context.Background(), at(host, port), credential()); got != domain.TestAddressRefused {
+	if got := newConnector(t, netguard.Policy{}).Test(context.Background(), domain.Scope{}, at(host, port), credential()); got != domain.TestAddressRefused {
 		t.Fatalf("unlisted loopback: outcome = %s", got)
 	}
 	if got := accepted(); got != 0 {
@@ -169,12 +169,12 @@ func TestTestDialsThroughTheGuard(t *testing.T) {
 	}
 	closed := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	if got := newConnector(t, loopback).Test(context.Background(), at("127.0.0.1", closed), credential()); got != domain.TestUnreachable {
+	if got := newConnector(t, loopback).Test(context.Background(), domain.Scope{}, at("127.0.0.1", closed), credential()); got != domain.TestUnreachable {
 		t.Fatalf("closed port: outcome = %s", got)
 	}
 
 	host, port, _ = listen(t, func(conn net.Conn) { _, _ = conn.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n")) })
-	if got := newConnector(t, loopback).Test(context.Background(), at(host, port), credential()); got != domain.TestUnreachable && got != domain.TestFailed {
+	if got := newConnector(t, loopback).Test(context.Background(), domain.Scope{}, at(host, port), credential()); got != domain.TestUnreachable && got != domain.TestFailed {
 		t.Fatalf("not an SMB server: outcome = %s", got)
 	}
 
@@ -183,7 +183,7 @@ func TestTestDialsThroughTheGuard(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	if got := newConnector(t, loopback).Test(ctx, at(host, port), credential()); got != domain.TestUnreachable {
+	if got := newConnector(t, loopback).Test(ctx, domain.Scope{}, at(host, port), credential()); got != domain.TestUnreachable {
 		t.Fatalf("silent server: outcome = %s", got)
 	}
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
@@ -195,7 +195,7 @@ func TestDiscoverRefusesBeforeAnyMount(t *testing.T) {
 	fake := newFakeShare()
 	connector := fake.connector(t)
 	for _, limit := range []int{-1, 0, domain.MaxPageLength + 1} {
-		if _, err := connector.Discover(context.Background(), source("docs"), credential(), "", limit); !errors.Is(err, errPageLength) {
+		if _, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), "", limit); !errors.Is(err, errPageLength) {
 			t.Errorf("limit %d: err = %v", limit, err)
 		}
 	}
@@ -209,11 +209,11 @@ func TestDiscoverRefusesBeforeAnyMount(t *testing.T) {
 		encodeCursor(elsewhere, "docs/a.txt"),
 	}
 	for _, cursor := range cursors {
-		if _, err := connector.Discover(context.Background(), source("docs"), credential(), cursor, 10); !errors.Is(err, errCursor) || !errors.Is(err, domain.ErrCursorRefused) {
+		if _, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), cursor, 10); !errors.Is(err, errCursor) || !errors.Is(err, domain.ErrCursorRefused) {
 			t.Errorf("cursor %q: err = %v", cursor, err)
 		}
 	}
-	if _, err := connector.Discover(context.Background(), domain.Source{Provider: domain.ProviderSMB}, credential(), "", 10); !errors.Is(err, errNotSMB) || !strings.HasPrefix(err.Error(), "smb discover: ") {
+	if _, err := connector.Discover(context.Background(), domain.Scope{}, domain.Source{Provider: domain.ProviderSMB}, credential(), "", 10); !errors.Is(err, errNotSMB) || !strings.HasPrefix(err.Error(), "smb discover: ") {
 		t.Errorf("source without a location: err = %v", err)
 	}
 	if fake.mounts != 0 {
@@ -248,7 +248,7 @@ func discoverPages(t *testing.T, connector *Connector, dir string, limit int) []
 	var items []domain.Item
 	cursor := ""
 	for pages := 0; pages < 100; pages++ {
-		page, err := connector.Discover(context.Background(), source(dir), credential(), cursor, limit)
+		page, err := connector.Discover(context.Background(), domain.Scope{}, source(dir), credential(), cursor, limit)
 		if err != nil {
 			t.Fatalf("limit %d: %v", limit, err)
 		}
@@ -294,7 +294,7 @@ func TestDiscoverWalksTheRegularFilesInOrder(t *testing.T) {
 }
 
 func TestDiscoverMapsAFileToAnItem(t *testing.T) {
-	page, err := tree().connector(t).Discover(context.Background(), source("docs"), credential(), "", 2)
+	page, err := tree().connector(t).Discover(context.Background(), domain.Scope{}, source("docs"), credential(), "", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestDiscoverMapsAFileToAnItem(t *testing.T) {
 func TestDiscoverResumesAfterItsCursor(t *testing.T) {
 	fake := tree()
 	connector := fake.connector(t)
-	first, err := connector.Discover(context.Background(), source("docs"), credential(), "", 3)
+	first, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), "", 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestDiscoverResumesAfterItsCursor(t *testing.T) {
 	fake.files["docs/aa.txt"] = "new"
 	delete(fake.files, "docs/b/d/e.txt")
 	fake.files["docs/b/e.txt"] = "new"
-	second, err := connector.Discover(context.Background(), source("docs"), credential(), first.Next, 100)
+	second, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), first.Next, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestDiscoverResumesAfterItsCursor(t *testing.T) {
 		t.Fatalf("second page = %q, next %q\nwant %q", got, second.Next, want)
 	}
 	fake.listed = nil
-	if _, err := connector.Discover(context.Background(), source("docs"), credential(), first.Next, 1); err != nil {
+	if _, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), first.Next, 1); err != nil {
 		t.Fatal(err)
 	}
 	// The walk lists the directories that lead to the cursor and after it,
@@ -341,7 +341,7 @@ func TestDiscoverResumesAfterItsCursor(t *testing.T) {
 func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 	fake := tree()
 	fake.errs["list docs/g"] = &fs.PathError{Op: "open", Path: "docs/g", Err: os.ErrPermission}
-	page, err := fake.connector(t).Discover(context.Background(), source("docs"), credential(), "", 100)
+	page, err := fake.connector(t).Discover(context.Background(), domain.Scope{}, source("docs"), credential(), "", 100)
 	if err == nil || err.Error() != "smb discover: permission_missing" || len(page.Items) != 0 || page.Next != "" {
 		t.Fatalf("page = %+v, err = %v", page, err)
 	}
@@ -353,16 +353,16 @@ func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 func TestDiscoverBindsItsCursorToTheSource(t *testing.T) {
 	fake := tree()
 	connector := fake.connector(t)
-	first, err := connector.Discover(context.Background(), source(""), credential(), "", 1)
+	first, err := connector.Discover(context.Background(), domain.Scope{}, source(""), credential(), "", 1)
 	if err != nil || first.Next == "" {
 		t.Fatalf("first page = %+v, %v", first, err)
 	}
 	other := source("")
 	other.SMB.Share = "other"
-	if _, err := connector.Discover(context.Background(), other, credential(), first.Next, 1); !errors.Is(err, errCursor) {
+	if _, err := connector.Discover(context.Background(), domain.Scope{}, other, credential(), first.Next, 1); !errors.Is(err, errCursor) {
 		t.Fatalf("cursor of the share root on another share = %v", err)
 	}
-	if _, err := connector.Discover(context.Background(), source("docs"), credential(), first.Next, 1); !errors.Is(err, errCursor) {
+	if _, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), first.Next, 1); !errors.Is(err, errCursor) {
 		t.Fatalf("cursor of the share root on a directory = %v", err)
 	}
 }
@@ -388,7 +388,7 @@ func TestLinksNeverLeaveTheSource(t *testing.T) {
 	fake.links["docs/g"] = "private"
 	fake.files["private/h.txt"] = "secret"
 	for _, id := range []string{"docs/b/c.txt", "docs/g/h.txt"} {
-		if _, err := connector.Open(context.Background(), source("docs"), credential(), id); !errors.Is(err, errItem) {
+		if _, err := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), id); !errors.Is(err, errItem) {
 			t.Errorf("open %q = %v, want errItem", id, err)
 		}
 	}
@@ -400,10 +400,10 @@ func TestLinksNeverLeaveTheSource(t *testing.T) {
 		t.Fatalf("files = %q", got)
 	}
 	fake.links["docs"] = "private"
-	if got := connector.Test(context.Background(), source("docs"), credential()); got != domain.TestFailed {
+	if got := connector.Test(context.Background(), domain.Scope{}, source("docs"), credential()); got != domain.TestFailed {
 		t.Fatalf("linked source directory: outcome = %s", got)
 	}
-	if _, err := connector.Discover(context.Background(), source("docs"), credential(), "", 10); err == nil || err.Error() != "smb discover: failed" {
+	if _, err := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), "", 10); err == nil || err.Error() != "smb discover: failed" {
 		t.Fatalf("linked source directory: discover = %v", err)
 	}
 }
@@ -411,7 +411,7 @@ func TestLinksNeverLeaveTheSource(t *testing.T) {
 func TestOpenStreamsAFileBelowTheSource(t *testing.T) {
 	fake := tree()
 	connector := fake.connector(t)
-	reader, err := connector.Open(context.Background(), source("docs"), credential(), "docs/b/c.txt")
+	reader, err := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), "docs/b/c.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,27 +431,27 @@ func TestOpenRefusesAnItemOutsideTheSource(t *testing.T) {
 	fake := tree()
 	connector := fake.connector(t)
 	for _, id := range []string{"", "/docs/a.txt", "docs/../outside.txt", "docs/./a.txt", "docs//a.txt", `docs\a.txt`, "docs/a.txt:stream", "outside.txt", "docs2/x.txt", "docs"} {
-		if _, err := connector.Open(context.Background(), source("docs"), credential(), id); !errors.Is(err, errItem) {
+		if _, err := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), id); !errors.Is(err, errItem) {
 			t.Errorf("open %q = %v, want errItem", id, err)
 		}
 	}
 	if fake.mounts != 0 {
 		t.Fatalf("mounts = %d", fake.mounts)
 	}
-	if _, err := connector.Open(context.Background(), source("docs"), credential(), "docs/link"); !errors.Is(err, errItem) || fake.closes != fake.mounts {
+	if _, err := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), "docs/link"); !errors.Is(err, errItem) || fake.closes != fake.mounts {
 		t.Fatalf("open a link = %v, mounts = %d, closes = %d", err, fake.mounts, fake.closes)
 	}
-	if _, err := connector.Open(context.Background(), source("docs"), credential(), "docs/gone.txt"); err == nil || err.Error() != "smb open: location_missing" {
+	if _, err := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), "docs/gone.txt"); err == nil || err.Error() != "smb open: location_missing" {
 		t.Fatalf("open a missing file = %v", err)
 	}
-	if _, err := connector.Open(context.Background(), domain.Source{Provider: domain.ProviderSMB}, credential(), "docs/a.txt"); !errors.Is(err, errNotSMB) || !strings.HasPrefix(err.Error(), "smb open: ") {
+	if _, err := connector.Open(context.Background(), domain.Scope{}, domain.Source{Provider: domain.ProviderSMB}, credential(), "docs/a.txt"); !errors.Is(err, errNotSMB) || !strings.HasPrefix(err.Error(), "smb open: ") {
 		t.Fatalf("source without a location = %v", err)
 	}
 }
 
 func TestCloseNeverWaitsForTheServer(t *testing.T) {
 	fake := tree()
-	reader, err := fake.connector(t).Open(context.Background(), source("docs"), credential(), "docs/a.txt")
+	reader, err := fake.connector(t).Open(context.Background(), domain.Scope{}, source("docs"), credential(), "docs/a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestOpenEndsWithItsContext(t *testing.T) {
 	fake.block = true
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	reader, err := fake.connector(t).Open(ctx, source("docs"), credential(), "docs/b/c.txt")
+	reader, err := fake.connector(t).Open(ctx, domain.Scope{}, source("docs"), credential(), "docs/b/c.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,15 +493,15 @@ func TestErrorsNameNoSecretNorLocation(t *testing.T) {
 	fake.errs["list docs"] = &fs.PathError{Op: "open", Path: leak, Err: &smb2.ResponseError{Code: statusAccessDenied}}
 	fake.errs["read docs/a.txt"] = &smb2.TransportError{Err: errors.New(leak)}
 	connector := fake.connector(t)
-	_, discoverErr := connector.Discover(context.Background(), source("docs"), credential(), "", 10)
-	reader, err := connector.Open(context.Background(), source("docs"), credential(), "docs/a.txt")
+	_, discoverErr := connector.Discover(context.Background(), domain.Scope{}, source("docs"), credential(), "", 10)
+	reader, err := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), "docs/a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, readErr := io.ReadAll(reader)
 	_ = reader.Close()
 	fake.errs["mount"] = &smb2.ResponseError{Code: statusLogonFailure}
-	_, openErr := connector.Open(context.Background(), source("docs"), credential(), "docs/a.txt")
+	_, openErr := connector.Open(context.Background(), domain.Scope{}, source("docs"), credential(), "docs/a.txt")
 	for _, err := range []error{discoverErr, readErr, openErr} {
 		if err == nil {
 			t.Fatal("a failure was not reported")

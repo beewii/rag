@@ -192,8 +192,8 @@ templ nameTile(name, class string) {
 	<span aria-hidden="true" class={ "bw-tile", appshell.Tint(name), class }>{ appshell.Initials(name) }</span>
 }
 
-// providerTile is the tile of a source provider: object storage or a file
-// share.
+// providerTile is the tile of a source provider: object storage, a file
+// share or a connector plugin.
 templ providerTile(provider sourcedomain.Provider) {
 	@providerTileSized(provider, "size-7 rounded-lg", 15)
 }
@@ -201,6 +201,8 @@ templ providerTile(provider sourcedomain.Provider) {
 templ providerTileSized(provider sourcedomain.Provider, class string, size int) {
 	if provider == sourcedomain.ProviderSMB {
 		@iconTile("bg-tint-violet-soft text-tint-violet-strong", class, size, icon.Network)
+	} else if provider == sourcedomain.ProviderPlugin {
+		@iconTile("bg-tint-teal-soft text-tint-teal-strong", class, size, icon.Plug)
 	} else {
 		@iconTile("bg-tint-amber-soft text-tint-amber-strong", class, size, icon.Cloud)
 	}

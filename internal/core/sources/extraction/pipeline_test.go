@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -103,14 +104,14 @@ type fakeConnector struct {
 }
 
 func (c *fakeConnector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
-func (c *fakeConnector) Test(context.Context, domain.Source, domain.Credential) domain.TestOutcome {
+func (c *fakeConnector) Test(context.Context, domain.Scope, domain.Source, domain.Credential) domain.TestOutcome {
 	return domain.TestSucceeded
 }
-func (c *fakeConnector) Discover(context.Context, domain.Source, domain.Credential, string, int) (domain.Page, error) {
+func (c *fakeConnector) Discover(context.Context, domain.Scope, domain.Source, domain.Credential, string, int) (domain.Page, error) {
 	return domain.Page{}, errors.New("not used")
 }
 
-func (c *fakeConnector) Open(ctx context.Context, _ domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
+func (c *fakeConnector) Open(ctx context.Context, _ domain.Scope, _ domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error) {
 	if secret.S3 == nil || secret.S3.SecretAccessKey != secretKey {
 		return nil, errors.New("credential not opened")
 	}
@@ -378,6 +379,26 @@ func TestAFailureOfTheDeploymentIsReturnedNotRecorded(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A connector that could not ask what serves its provider, as a plugin
+// disabled for the tenant, says nothing of the document: the entry keeps
+// its outcome, and the same unchanged document is extracted once the
+// provider is served again.
+func TestAProviderThatWasNotAskedIsNotBlamedOnTheDocument(t *testing.T) {
+	h := newHarness(t, Options{})
+	h.connector.openErr = fmt.Errorf("plugin open: %w", domain.ErrProviderUnavailable)
+	_, outcome, err := h.pipeline.Process(t.Context(), h.attempt)
+	if !errors.Is(err, domain.ErrProviderUnavailable) || outcome != (catalog.Extraction{}) || len(h.entries.recorded) != 0 {
+		t.Fatalf("err = %v, outcome = %+v, recorded = %+v", err, outcome, h.entries.recorded)
+	}
+	h.connector.openErr = nil
+	_, outcome, err = h.pipeline.Process(t.Context(), h.attempt)
+	want := catalog.Extraction{State: catalog.ExtractionExtracted}
+	if err != nil || outcome != want {
+		t.Fatalf("after the provider is back: outcome = %+v, %v", outcome, err)
+	}
+	h.only(t, want)
 }
 
 func TestADocumentPastItsTimeoutFails(t *testing.T) {

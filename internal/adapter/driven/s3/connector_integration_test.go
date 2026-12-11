@@ -97,7 +97,7 @@ func discoverAll(t *testing.T, connector *Connector, source domain.Source, limit
 		if pages > 10 {
 			t.Fatal("discovery does not end")
 		}
-		page, err := connector.Discover(context.Background(), source, serverCredential(serverKeyID, serverSecret), cursor, limit)
+		page, err := connector.Discover(context.Background(), domain.Scope{}, source, serverCredential(serverKeyID, serverSecret), cursor, limit)
 		if err != nil {
 			t.Fatalf("discover: %v", err)
 		}
@@ -131,7 +131,7 @@ func TestServerConnectionTest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		got := connector.Test(ctx, tc.source, tc.secret)
+		got := connector.Test(ctx, domain.Scope{}, tc.source, tc.secret)
 		cancel()
 		if got != tc.want {
 			t.Errorf("%s: outcome = %s, want %s", tc.name, got, tc.want)
@@ -163,7 +163,7 @@ func TestServerDiscoveryAndRead(t *testing.T) {
 			item.Fingerprint != "" || item.ContentType != "text/plain" || item.ModifiedAt.IsZero() {
 			t.Errorf("item = %+v", item)
 		}
-		reader, err := connector.Open(context.Background(), source, serverCredential(serverKeyID, serverSecret), item.ID)
+		reader, err := connector.Open(context.Background(), domain.Scope{}, source, serverCredential(serverKeyID, serverSecret), item.ID)
 		if err != nil {
 			t.Fatalf("open %s: %v", item.ID, err)
 		}
@@ -198,7 +198,7 @@ func TestServerVersionedBucket(t *testing.T) {
 	if before[0].Version == after[0].Version || strings.HasPrefix(after[0].Version, `"`) {
 		t.Fatalf("version %q then %q, want two version identifiers", before[0].Version, after[0].Version)
 	}
-	reader, err := connector.Open(context.Background(), source, serverCredential(serverKeyID, serverSecret), "report.txt")
+	reader, err := connector.Open(context.Background(), domain.Scope{}, source, serverCredential(serverKeyID, serverSecret), "report.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

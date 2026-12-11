@@ -162,7 +162,7 @@ var _ driven.Connector = (*fakeConnector)(nil)
 
 func (f *fakeConnector) Capabilities() domain.Capabilities { return domain.Capabilities{} }
 
-func (f *fakeConnector) Test(ctx context.Context, _ domain.Source, secret domain.Credential) domain.TestOutcome {
+func (f *fakeConnector) Test(ctx context.Context, _ domain.Scope, _ domain.Source, secret domain.Credential) domain.TestOutcome {
 	f.tests++
 	f.secrets = append(f.secrets, secret)
 	_, f.deadline = ctx.Deadline()
@@ -172,7 +172,7 @@ func (f *fakeConnector) Test(ctx context.Context, _ domain.Source, secret domain
 	return f.outcome
 }
 
-func (f *fakeConnector) Discover(ctx context.Context, _ domain.Source, _ domain.Credential, cursor string, limit int) (domain.Page, error) {
+func (f *fakeConnector) Discover(ctx context.Context, _ domain.Scope, _ domain.Source, _ domain.Credential, cursor string, limit int) (domain.Page, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Page{}, err
 	}
@@ -193,7 +193,7 @@ func (f *fakeConnector) Discover(ctx context.Context, _ domain.Source, _ domain.
 	return page, nil
 }
 
-func (f *fakeConnector) Open(ctx context.Context, _ domain.Source, _ domain.Credential, itemID string) (io.ReadCloser, error) {
+func (f *fakeConnector) Open(ctx context.Context, _ domain.Scope, _ domain.Source, _ domain.Credential, itemID string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func secret() domain.Credential {
 
 func newSources(t *testing.T, store *fakeStore, connector *fakeConnector) *Sources {
 	t.Helper()
-	sources, err := New(store, testKeyring(t), map[domain.Provider]driven.Connector{domain.ProviderS3: connector}, time.Second)
+	sources, err := New(store, testKeyring(t), map[domain.Provider]driven.Connector{domain.ProviderS3: connector}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,16 +246,16 @@ func declareWithCredential(t *testing.T, sources *Sources) domain.Source {
 
 func TestNewRefusesAnUnusableConfiguration(t *testing.T) {
 	store := newFakeStore()
-	if _, err := New(nil, nil, nil, time.Second); err == nil {
+	if _, err := New(nil, nil, nil, nil, time.Second); err == nil {
 		t.Fatal("a nil store was accepted")
 	}
-	if _, err := New(store, nil, nil, 0); err == nil {
+	if _, err := New(store, nil, nil, nil, 0); err == nil {
 		t.Fatal("a zero test timeout was accepted")
 	}
-	if _, err := New(store, nil, map[domain.Provider]driven.Connector{"ftp": &fakeConnector{}}, time.Second); err == nil {
+	if _, err := New(store, nil, map[domain.Provider]driven.Connector{"ftp": &fakeConnector{}}, nil, time.Second); err == nil {
 		t.Fatal("an unknown provider was accepted")
 	}
-	if _, err := New(store, nil, map[domain.Provider]driven.Connector{domain.ProviderSMB: nil}, time.Second); err == nil {
+	if _, err := New(store, nil, map[domain.Provider]driven.Connector{domain.ProviderSMB: nil}, nil, time.Second); err == nil {
 		t.Fatal("a nil connector was accepted")
 	}
 }
@@ -462,7 +462,7 @@ func TestFakeConnectorSatisfiesTheContract(t *testing.T) {
 	var ids []string
 	cursor := ""
 	for {
-		page, err := connector.Discover(ctx, draft(), secret(), cursor, 2)
+		page, err := connector.Discover(ctx, domain.Scope{}, draft(), secret(), cursor, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -480,7 +480,7 @@ func TestFakeConnectorSatisfiesTheContract(t *testing.T) {
 	if len(ids) != 5 {
 		t.Fatalf("discovered %v", ids)
 	}
-	reader, err := connector.Open(ctx, draft(), secret(), ids[0])
+	reader, err := connector.Open(ctx, domain.Scope{}, draft(), secret(), ids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +490,7 @@ func TestFakeConnectorSatisfiesTheContract(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := connector.Open(canceled, draft(), secret(), ids[0]); !errors.Is(err, context.Canceled) {
+	if _, err := connector.Open(canceled, domain.Scope{}, draft(), secret(), ids[0]); !errors.Is(err, context.Canceled) {
 		t.Fatalf("open with a canceled context = %v", err)
 	}
 	if connector.Capabilities() != (domain.Capabilities{}) {
@@ -547,7 +547,7 @@ func TestSetCredentialRefusesBeforeTheStore(t *testing.T) {
 		}
 	}
 
-	keyless, err := New(store, nil, map[domain.Provider]driven.Connector{domain.ProviderS3: &fakeConnector{}}, time.Second)
+	keyless, err := New(store, nil, map[domain.Provider]driven.Connector{domain.ProviderS3: &fakeConnector{}}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

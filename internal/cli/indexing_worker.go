@@ -28,13 +28,13 @@ import (
 // embeds its passages through indecis-serve and writes them to the index of
 // every profile in use. Without an embedding endpoint indexing is off: the
 // loop claims nothing, and the tasks wait.
-func indexingWorker(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+func indexingWorker(ctx context.Context, cfg config.Config, logger *slog.Logger, plugins *pluginRuntime) error {
 	if !cfg.EmbeddingEnabled() {
 		logger.InfoContext(ctx, "indexing is off: no embedding endpoint is configured")
 		<-ctx.Done()
 		return nil
 	}
-	connectors, keyring, err := sourceConnectors(cfg)
+	connectors, _, keyring, err := sourceConnectors(cfg, logger, plugins)
 	if err != nil {
 		return err
 	}

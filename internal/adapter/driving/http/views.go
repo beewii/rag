@@ -193,7 +193,10 @@ type newSourceState struct {
 	Providers            []sourcedomain.Provider
 	Provider             sourcedomain.Provider
 	CredentialsAvailable bool
-	Form                 sourceForm
+	// Connectors are the connector plugins that serve the organization,
+	// with the locations each offers it.
+	Connectors []sourcedomain.PluginConnector
+	Form       sourceForm
 	// Error is the message key of a refused submission, FieldErrors the keys
 	// of the fields the adapter checks itself.
 	Error       string
@@ -210,13 +213,24 @@ type sourceState struct {
 	// Synchronization shows the catalog, the runs and the manual
 	// synchronization of the source.
 	Synchronization bool
-	Form            sourceForm
+	// Connectors are the connector plugins of a plugin source page.
+	Connectors []sourcedomain.PluginConnector
+	Form       sourceForm
 	// FormVersion is the version a kept edit form was based on; zero means
 	// the version of Source.
 	FormVersion  time.Time
 	Error        string
 	ErrorSection string
 	FieldErrors  map[string]string
+}
+
+// pluginSource reports a source whose plugin keeps the credential.
+func (s sourceState) pluginSource() bool { return s.Source.Provider == sourcedomain.ProviderPlugin }
+
+// blocked reports a form that cannot be submitted: a provider whose
+// credential RAG keeps, in a deployment without a credential key.
+func (s newSourceState) blocked() bool {
+	return !s.CredentialsAvailable && s.Provider != sourcedomain.ProviderPlugin
 }
 
 func (s sourceState) Path() string { return sourcePath(s.Organization, s.Source.ID) }

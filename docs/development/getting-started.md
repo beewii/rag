@@ -140,7 +140,7 @@ the protobuf generators needs `make proto` committed on its branch. The image
 builds the same plugins into `/plugins`, owned by root and read-only
 (`0555`), and sets `RAG_PLUGINS_DIR=/plugins`: the `nonroot` user runs them
 but cannot change them. Set `RAG_PLUGINS_DIR` to an empty value to disable
-them. Only `serve` starts plugins; the worker starts none. The tenant console
+them. `serve` and the worker each start their own plugin processes. The tenant console
 lists the loaded plugins at `/admin/plugins`, and a plugin with pages opens at
 `/plugins/<name>/` for the tenant owner; the bundled `example` shows a greeting
 setting and a write-only token, which needs `RAG_PLUGINS_SECRET_KEY`. See

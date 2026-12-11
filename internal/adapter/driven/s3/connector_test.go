@@ -86,7 +86,7 @@ func TestTestClassifiesTheAnswer(t *testing.T) {
 			if tc.head != nil {
 				fake.answer("head", *tc.head)
 			}
-			if got := newConnector(t, loopback).Test(context.Background(), fake.source("docs/"), testCredential()); got != tc.want {
+			if got := newConnector(t, loopback).Test(context.Background(), domain.Scope{}, fake.source("docs/"), testCredential()); got != tc.want {
 				t.Fatalf("outcome = %s, want %s", got, tc.want)
 			}
 			if got := len(fake.seen()); got != tc.requests {
@@ -115,7 +115,7 @@ func TestTestRefusesBeforeAnyRequest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := newConnector(t, tc.policy).Test(context.Background(), tc.source, tc.secret); got != tc.want {
+			if got := newConnector(t, tc.policy).Test(context.Background(), domain.Scope{}, tc.source, tc.secret); got != tc.want {
 				t.Fatalf("outcome = %s, want %s", got, tc.want)
 			}
 		})
@@ -134,7 +134,7 @@ func TestTestReportsAnUnreachableEndpoint(t *testing.T) {
 	_ = listener.Close()
 	source := newFakeS3(t).source("")
 	source.S3.Endpoint = closed
-	if got := newConnector(t, loopback).Test(context.Background(), source, testCredential()); got != domain.TestUnreachable {
+	if got := newConnector(t, loopback).Test(context.Background(), domain.Scope{}, source, testCredential()); got != domain.TestUnreachable {
 		t.Fatalf("closed port: outcome = %s, want unreachable", got)
 	}
 
@@ -142,7 +142,7 @@ func TestTestReportsAnUnreachableEndpoint(t *testing.T) {
 	fake.answer("list", scripted{hang: true})
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if got := newConnector(t, loopback).Test(ctx, fake.source(""), testCredential()); got != domain.TestUnreachable {
+	if got := newConnector(t, loopback).Test(ctx, domain.Scope{}, fake.source(""), testCredential()); got != domain.TestUnreachable {
 		t.Fatalf("deadline: outcome = %s, want unreachable", got)
 	}
 }
@@ -167,7 +167,7 @@ func TestRequestsIgnoreTheEnvironment(t *testing.T) {
 		// A host name, since the SDK always addresses an IP literal by path.
 		host := "localhost:" + fake.server.URL[strings.LastIndex(fake.server.URL, ":")+1:]
 		source.S3.Endpoint = "http://" + host
-		if got := newConnector(t, loopback).Test(context.Background(), source, testCredential()); got != domain.TestSucceeded {
+		if got := newConnector(t, loopback).Test(context.Background(), domain.Scope{}, source, testCredential()); got != domain.TestSucceeded {
 			t.Fatalf("region %q: outcome = %s", region, got)
 		}
 		want := "us-east-1"
@@ -189,10 +189,10 @@ func TestRequestsIgnoreTheEnvironment(t *testing.T) {
 func TestDiscoverAndOpenNameTheirOperation(t *testing.T) {
 	fake := newFakeS3(t)
 	production := newConnector(t, netguard.Policy{Production: true, Allowed: loopback.Allowed})
-	if _, err := production.Discover(context.Background(), fake.source(""), testCredential(), "", 10); !errors.Is(err, errPlainHTTP) || !strings.HasPrefix(err.Error(), "s3 discover: ") {
+	if _, err := production.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10); !errors.Is(err, errPlainHTTP) || !strings.HasPrefix(err.Error(), "s3 discover: ") {
 		t.Errorf("discover = %v", err)
 	}
-	if _, err := newConnector(t, loopback).Open(context.Background(), fake.source(""), domain.Credential{}, "a.txt"); !errors.Is(err, errNotS3) || !strings.HasPrefix(err.Error(), "s3 open: ") {
+	if _, err := newConnector(t, loopback).Open(context.Background(), domain.Scope{}, fake.source(""), domain.Credential{}, "a.txt"); !errors.Is(err, errNotS3) || !strings.HasPrefix(err.Error(), "s3 open: ") {
 		t.Errorf("open = %v", err)
 	}
 	if got := len(fake.seen()); got != 0 {
@@ -204,7 +204,7 @@ func TestDiscoverRefusesAPageLengthOutOfBounds(t *testing.T) {
 	fake := newFakeS3(t)
 	connector := newConnector(t, loopback)
 	for _, limit := range []int{-1, 0, domain.MaxPageLength + 1} {
-		if _, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "", limit); !errors.Is(err, errPageLength) {
+		if _, err := connector.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", limit); !errors.Is(err, errPageLength) {
 			t.Errorf("limit %d: err = %v", limit, err)
 		}
 	}
@@ -212,7 +212,7 @@ func TestDiscoverRefusesAPageLengthOutOfBounds(t *testing.T) {
 		t.Fatalf("the fake received %d requests", got)
 	}
 	for _, limit := range []int{1, domain.MaxPageLength} {
-		if _, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "", limit); err != nil {
+		if _, err := connector.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", limit); err != nil {
 			t.Errorf("limit %d: %v", limit, err)
 		}
 	}
@@ -228,14 +228,14 @@ func TestDiscoverPagesThroughTheObjectsBelowThePrefix(t *testing.T) {
 	connector := newConnector(t, loopback)
 	source := fake.source("docs/")
 
-	first, err := connector.Discover(context.Background(), source, testCredential(), "", 2)
+	first, err := connector.Discover(context.Background(), domain.Scope{}, source, testCredential(), "", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.Next == "" || len(first.Items) != 2 {
 		t.Fatalf("first page = %+v", first)
 	}
-	second, err := connector.Discover(context.Background(), source, testCredential(), first.Next, 2)
+	second, err := connector.Discover(context.Background(), domain.Scope{}, source, testCredential(), first.Next, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,14 +278,14 @@ func TestDiscoverKeepsKeysAsTheyAre(t *testing.T) {
 		fake.put(key, fakeObject{body: "content of " + key})
 	}
 	connector := newConnector(t, loopback)
-	page, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+	page, err := connector.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got []string
 	for _, item := range page.Items {
 		got = append(got, item.ID)
-		reader, err := connector.Open(context.Background(), fake.source(""), testCredential(), item.ID)
+		reader, err := connector.Open(context.Background(), domain.Scope{}, fake.source(""), testCredential(), item.ID)
 		if err != nil {
 			t.Fatalf("open %q: %v", item.ID, err)
 		}
@@ -316,7 +316,7 @@ func TestDiscoverDecodesOnlyEncodedKeys(t *testing.T) {
 			fake.put(keys[0], fakeObject{body: keys[0]})
 		}
 		connector := newConnector(t, loopback)
-		page, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+		page, err := connector.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10)
 		if err != nil {
 			t.Fatalf("raw %v: %v", raw, err)
 		}
@@ -334,7 +334,7 @@ func TestDiscoverDecodesOnlyEncodedKeys(t *testing.T) {
 			t.Fatalf("raw %v: keys = %q, want %q", raw, got, want)
 		}
 		if !raw {
-			reader, err := connector.Open(context.Background(), fake.source(""), testCredential(), keys[0])
+			reader, err := connector.Open(context.Background(), domain.Scope{}, fake.source(""), testCredential(), keys[0])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -364,7 +364,7 @@ func TestDiscoverPathIsTheKeyBelowThePrefix(t *testing.T) {
 		for key := range tc.paths {
 			fake.put(key, fakeObject{body: "content"})
 		}
-		page, err := newConnector(t, loopback).Discover(context.Background(), fake.source(tc.prefix), testCredential(), "", 10)
+		page, err := newConnector(t, loopback).Discover(context.Background(), domain.Scope{}, fake.source(tc.prefix), testCredential(), "", 10)
 		if err != nil || len(page.Items) != len(tc.paths) {
 			t.Fatalf("below %q: page = %+v, %v", tc.prefix, page, err)
 		}
@@ -380,7 +380,7 @@ func TestDiscoverSkipsAnObjectDeletedSinceTheListing(t *testing.T) {
 	fake := newFakeS3(t)
 	fake.put("a.txt", fakeObject{body: "alpha"})
 	fake.answer("head", scripted{status: 404})
-	page, err := newConnector(t, loopback).Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+	page, err := newConnector(t, loopback).Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10)
 	if err != nil || len(page.Items) != 0 || page.Next != "" {
 		t.Fatalf("page = %+v, %v", page, err)
 	}
@@ -405,7 +405,7 @@ func TestDiscoverReturnsNoPartialPage(t *testing.T) {
 			fake := newFakeS3(t)
 			fake.put("a.txt", fakeObject{body: "alpha"})
 			fake.answer(tc.operation, tc.answer)
-			page, err := newConnector(t, loopback).Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+			page, err := newConnector(t, loopback).Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10)
 			if err == nil || err.Error() != tc.want {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -421,12 +421,12 @@ func TestDiscoverReportsARefusedContinuationToken(t *testing.T) {
 	fake.put("a.txt", fakeObject{body: "alpha"})
 	fake.answer("list", scripted{status: 400, body: s3Error("InvalidArgument", "The continuation token provided is incorrect")})
 	connector := newConnector(t, loopback)
-	_, err := connector.Discover(context.Background(), fake.source(""), testCredential(), "token:stale", 10)
+	_, err := connector.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "token:stale", 10)
 	if !errors.Is(err, domain.ErrCursorRefused) || strings.Contains(err.Error(), "stale") || strings.Contains(err.Error(), "incorrect") {
 		t.Fatalf("err = %v, want a refused cursor that quotes neither the cursor nor the provider", err)
 	}
 	// Without a cursor, the same answer is a classified failure.
-	_, err = connector.Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+	_, err = connector.Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10)
 	var classified domain.Classified
 	if errors.Is(err, domain.ErrCursorRefused) || !errors.As(err, &classified) || classified.Outcome() != domain.TestFailed {
 		t.Fatalf("err = %v, want a failed outcome", err)
@@ -436,7 +436,7 @@ func TestDiscoverReportsARefusedContinuationToken(t *testing.T) {
 func TestDiscoverFailuresCarryTheirClass(t *testing.T) {
 	fake := newFakeS3(t)
 	fake.answer("list", scripted{status: 403, body: s3Error("AccessDenied", "denied")})
-	_, err := newConnector(t, loopback).Discover(context.Background(), fake.source(""), testCredential(), "", 10)
+	_, err := newConnector(t, loopback).Discover(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "", 10)
 	var classified domain.Classified
 	if !errors.As(err, &classified) || classified.Outcome() != domain.TestPermissionMissing {
 		t.Fatalf("err = %v, want permission_missing", err)
@@ -449,7 +449,7 @@ func TestOpenStreamsTheObject(t *testing.T) {
 	fake.put("docs/empty.txt", fakeObject{})
 	connector := newConnector(t, loopback)
 	for key, want := range map[string]string{"docs/a.txt": "alpha", "docs/empty.txt": ""} {
-		reader, err := connector.Open(context.Background(), fake.source("docs/"), testCredential(), key)
+		reader, err := connector.Open(context.Background(), domain.Scope{}, fake.source("docs/"), testCredential(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -468,7 +468,7 @@ func TestOpenRefusesAnItemOutsideTheSource(t *testing.T) {
 	fake.put("other/x.txt", fakeObject{body: "outside"})
 	connector := newConnector(t, loopback)
 	for _, id := range []string{"", "other/x.txt", "docs/", "docs/folder/"} {
-		if _, err := connector.Open(context.Background(), fake.source("docs/"), testCredential(), id); !errors.Is(err, errItem) {
+		if _, err := connector.Open(context.Background(), domain.Scope{}, fake.source("docs/"), testCredential(), id); !errors.Is(err, errItem) {
 			t.Errorf("open %q = %v, want errItem", id, err)
 		}
 	}
@@ -479,7 +479,7 @@ func TestOpenRefusesAnItemOutsideTheSource(t *testing.T) {
 
 func TestOpenReportsAMissingObject(t *testing.T) {
 	fake := newFakeS3(t)
-	if _, err := newConnector(t, loopback).Open(context.Background(), fake.source(""), testCredential(), "gone.txt"); err == nil || err.Error() != "s3 open: location_missing" {
+	if _, err := newConnector(t, loopback).Open(context.Background(), domain.Scope{}, fake.source(""), testCredential(), "gone.txt"); err == nil || err.Error() != "s3 open: location_missing" {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -490,7 +490,7 @@ func TestOpenEndsWithItsContext(t *testing.T) {
 	fake.stream = make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	reader, err := newConnector(t, loopback).Open(ctx, fake.source(""), testCredential(), "big.bin")
+	reader, err := newConnector(t, loopback).Open(ctx, domain.Scope{}, fake.source(""), testCredential(), "big.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,8 +518,8 @@ func TestErrorsNameNoSecretNorLocation(t *testing.T) {
 	fake.answer("list", answer)
 	fake.answer("get", answer)
 	connector := newConnector(t, loopback)
-	_, discoverErr := connector.Discover(context.Background(), fake.source("docs/"), testCredential(), "", 10)
-	_, openErr := connector.Open(context.Background(), fake.source("docs/"), testCredential(), "docs/a.txt")
+	_, discoverErr := connector.Discover(context.Background(), domain.Scope{}, fake.source("docs/"), testCredential(), "", 10)
+	_, openErr := connector.Open(context.Background(), domain.Scope{}, fake.source("docs/"), testCredential(), "docs/a.txt")
 	for _, err := range []error{discoverErr, openErr} {
 		if err == nil {
 			t.Fatal("the denial was not reported")

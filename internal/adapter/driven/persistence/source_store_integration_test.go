@@ -150,6 +150,21 @@ func TestSourceStoreKeepsSourcesInTheirOrganization(t *testing.T) {
 			t.Fatalf("SMB source = %+v, %v", smb, err)
 		}
 
+		// A plugin source keeps the plugin, the reference and the label of
+		// its location, and nothing else.
+		drive := sources.Source{Provider: sources.ProviderPlugin, Name: "Drive", State: sources.StateActive,
+			Plugin: &sources.PluginLocation{Plugin: "drive", Reference: "loc-1", Label: "Team folder"}}
+		plugin, err := f.store.Create(ctx, f.a1, f.actorA, drive)
+		if err != nil || plugin.Provider != sources.ProviderPlugin || plugin.Plugin == nil || *plugin.Plugin != *drive.Plugin || plugin.S3 != nil || plugin.SMB != nil || plugin.CredentialSetAt != nil {
+			t.Fatalf("plugin source = %+v, %v", plugin, err)
+		}
+		if read, err := f.store.Get(ctx, f.a1, plugin.ID); err != nil || *read.Plugin != *drive.Plugin {
+			t.Fatalf("read plugin source = %+v, %v", read, err)
+		}
+		if err := f.store.Delete(ctx, f.a1, f.actorA, plugin.ID); err != nil {
+			t.Fatal(err)
+		}
+
 		// Another organization of the tenant and another tenant see nothing,
 		// and change nothing.
 		for name, scope := range map[string]sources.Scope{"sibling organization": f.a2, "other tenant": f.b1, "organization of A under tenant B": sourceScope(t, sourceTenantB, sourceOrgA1)} {

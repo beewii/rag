@@ -74,10 +74,12 @@
 // for each loaded plugin that declares event types, over the application
 // pool, stopped and joined before the plugins and the pools close; the
 // worker and plugins uninstall deliver no event.
-// The purge loop of the worker, when RAG_PLUGINS_DIR is set, opens its own
-// application pool, starts its own plugin processes and calls the tenant
-// purge hook before each tenant purge; they stop before that pool and the
-// purge pool close. A plugins directory the manager refuses fails the purge
-// loop, and so the worker, as it fails serve. plugins uninstall starts one plugin alone, through an
+// The worker, when RAG_PLUGINS_DIR is set, opens an application pool and
+// starts its own plugin processes before its loops: the purge loop calls
+// the tenant purge hook before each tenant purge, and synchronization and
+// indexing reach connector plugins through the connector of plugin sources,
+// which serve composes the same way over its own processes. They stop once
+// every loop has returned, before that pool closes. A plugins directory the
+// manager refuses fails the worker, as it fails serve. plugins uninstall starts one plugin alone, through an
 // application pool, to call its uninstall hook, and changes no data.
 package cli

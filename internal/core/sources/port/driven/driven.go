@@ -1,6 +1,6 @@
 // Package driven declares the seams the sources context consumes: the store
-// of sources, the store of their document catalog, and the connector a
-// provider adapter implements.
+// of sources, the store of their document catalog, the connector a provider
+// adapter implements, and the listing of what connector plugins offer.
 package driven
 
 import (
@@ -79,23 +79,37 @@ type Catalog interface {
 // Connector reaches one provider. Each provider has its own adapter: the
 // contract is not a generic file protocol. Every connection it opens goes
 // through the guarded dialer of the composition root. Every method receives
-// the credential of the source it dials, opened for that call only; the
-// connector keeps no copy and never puts it in an error.
+// the scope the source belongs to and the credential of the source it dials,
+// opened for that call only; the connector keeps no copy and never puts it
+// in an error. The connector of plugin sources hands the call to the plugin
+// the location names, which dials on its own and keeps the credential: it
+// receives the scope and the reference of the location, never a credential.
 type Connector interface {
 	// Capabilities are the optional capabilities of the provider.
 	Capabilities() domain.Capabilities
 	// Test checks that the source is reachable and readable, and classifies
 	// any failure. It honours the deadline of ctx.
-	Test(ctx context.Context, source domain.Source, secret domain.Credential) domain.TestOutcome
+	Test(ctx context.Context, scope domain.Scope, source domain.Source, secret domain.Credential) domain.TestOutcome
 	// Discover returns one page of at most limit items, starting at cursor,
 	// an opaque value from a previous page; an empty cursor starts the
 	// listing. The caller asks for 1 to domain.MaxPageLength items. A failure
 	// returns an error and never a partial page: a cursor the provider
 	// refuses is domain.ErrCursorRefused, and a provider failure implements
 	// domain.Classified.
-	Discover(ctx context.Context, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error)
+	Discover(ctx context.Context, scope domain.Scope, source domain.Source, secret domain.Credential, cursor string, limit int) (domain.Page, error)
 	// Open streams the content of one item. The caller closes the reader;
 	// canceling ctx ends the read. The connector never writes the content to
 	// a local file.
-	Open(ctx context.Context, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error)
+	Open(ctx context.Context, scope domain.Scope, source domain.Source, secret domain.Credential, itemID string) (io.ReadCloser, error)
+}
+
+// PluginConnectors lists the connector plugins that serve the tenant of a
+// scope, each with the locations it offers the organization. A plugin that
+// cannot answer is listed without a location.
+type PluginConnectors interface {
+	PluginConnectors(ctx context.Context, scope domain.Scope) ([]domain.PluginConnector, error)
+	// PluginLocations lists the locations one plugin offers the
+	// organization, domain.ErrProviderUnavailable when it does not serve
+	// the tenant or cannot answer.
+	PluginLocations(ctx context.Context, scope domain.Scope, plugin string) ([]domain.PluginLocation, error)
 }

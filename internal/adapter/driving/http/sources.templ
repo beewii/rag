@@ -76,11 +76,7 @@ templ sourcesMain(state sourcesState) {
 									@sourceLastTest(item)
 								}
 								@table.Cell() {
-									if item.CredentialSetAt == nil {
-										<span class="bw-badge bw-veil-warning">{ t(ctx, "sources.credential.missing") }</span>
-									} else {
-										<span class="bw-badge bw-veil-neutral">{ t(ctx, "sources.credential.saved") }</span>
-									}
+									@sourceCredentialBadge(item)
 								}
 							}
 						}
@@ -88,6 +84,17 @@ templ sourcesMain(state sourcesState) {
 				}
 			</div>
 		}
+	}
+}
+
+// The plugin of a plugin source keeps its credential: RAG has none to miss.
+templ sourceCredentialBadge(item sourcedomain.Source) {
+	if item.Provider == sourcedomain.ProviderPlugin {
+		<span class="bw-badge bw-veil-neutral">{ t(ctx, "sources.credential.plugin") }</span>
+	} else if item.CredentialSetAt == nil {
+		<span class="bw-badge bw-veil-warning">{ t(ctx, "sources.credential.missing") }</span>
+	} else {
+		<span class="bw-badge bw-veil-neutral">{ t(ctx, "sources.credential.saved") }</span>
 	}
 }
 
@@ -117,7 +124,7 @@ templ newSourceMain(state newSourceState) {
 		<div class="max-w-[720px]">
 			@backLink(sourcesPath(state.Organization), t(ctx, "sources.all"))
 			@pageHeader(t(ctx, "sources.new.title"), t(ctx, "sources.new.intro"))
-			if !state.CredentialsAvailable && state.Error != "sources.error.credential_unavailable" {
+			if state.blocked() && state.Error != "sources.error.credential_unavailable" {
 				@sourceAlert("sources.error.credential_unavailable", "")
 			}
 			<h2 class="mb-3 text-[15px] leading-[22px] font-semibold">
@@ -168,21 +175,28 @@ templ newSourceMain(state newSourceState) {
 					}
 					<input type="hidden" name="provider" value={ string(state.Provider) }/>
 					<div class="bw-panel p-5">
-						@sourceLocationFields(state.Form, state.FieldErrors, false)
+						@sourceLocationFields(state.Form, state.FieldErrors, pluginChoices(state.Connectors, nil), false)
 					</div>
-					<div class="bw-panel p-5">
-						@sourceCredentialFields(state.Provider, "new", false)
-						<p class="mt-4 flex items-center gap-2 text-[13px] text-muted-foreground">
+					if state.Provider == sourcedomain.ProviderPlugin {
+						<p class="flex items-center gap-2 text-[13px] text-muted-foreground">
 							@icon.Lock(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
-							{ t(ctx, "sources.credential.never_shown") }
+							{ t(ctx, "sources.credential.plugin_detail") }
 						</p>
-					</div>
+					} else {
+						<div class="bw-panel p-5">
+							@sourceCredentialFields(state.Provider, "new", false)
+							<p class="mt-4 flex items-center gap-2 text-[13px] text-muted-foreground">
+								@icon.Lock(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+								{ t(ctx, "sources.credential.never_shown") }
+							</p>
+						</div>
+					}
 					<div class="sticky bottom-0 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-1 py-3">
 						<span class="mr-auto text-[13px] text-muted-foreground">{ t(ctx, "sources.new.test_note") }</span>
-						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Disabled: !state.CredentialsAvailable, Attributes: templ.Attributes{"name": "intent", "value": sourceIntentSave}}) {
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Disabled: state.blocked(), Attributes: templ.Attributes{"name": "intent", "value": sourceIntentSave}}) {
 							{ t(ctx, "sources.new.save") }
 						}
-						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: !state.CredentialsAvailable, Attributes: templ.Attributes{"name": "intent", "value": sourceIntentTest}}) {
+						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: state.blocked(), Attributes: templ.Attributes{"name": "intent", "value": sourceIntentTest}}) {
 							@icon.Plug(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							{ t(ctx, "sources.new.save_and_test") }
 						}
@@ -202,9 +216,10 @@ templ sourceAlert(key, id string) {
 }
 
 // sourceLocationFields renders the name and the location of a source. The
-// provider never changes, so it is not a field. quiet keeps the legend for
-// assistive technology only, where a heading already names the section.
-templ sourceLocationFields(form sourceForm, fields map[string]string, quiet bool) {
+// provider never changes, so it is not a field. choices are the locations
+// the connector plugins offer, for a plugin source. quiet keeps the legend
+// for assistive technology only, where a heading already names the section.
+templ sourceLocationFields(form sourceForm, fields map[string]string, choices []pluginChoiceGroup, quiet bool) {
 	<fieldset class="grid gap-4 sm:grid-cols-2">
 		<legend class={ templ.KV("mb-4 text-[15px] leading-[22px] font-semibold", !quiet), templ.KV("sr-only", quiet) }>{ t(ctx, "sources.section.location") }</legend>
 		@sourceField(sourceFieldProps{ID: "source-name", Name: "name", Label: t(ctx, "field.name"), Value: form.Name, Required: true, MaxLength: "100"})
@@ -219,8 +234,48 @@ templ sourceLocationFields(form sourceForm, fields map[string]string, quiet bool
 				@sourceField(sourceFieldProps{ID: "source-port", Name: "port", Label: t(ctx, "sources.field.port"), Hint: t(ctx, "sources.hint.port"), Value: form.Port, InputMode: "numeric", Error: fields["port"]})
 				@sourceField(sourceFieldProps{ID: "source-share", Name: "share", Label: t(ctx, "sources.field.share"), Value: form.Share, Required: true, MaxLength: "80"})
 				@sourceField(sourceFieldProps{ID: "source-path", Name: "path", Label: t(ctx, "sources.field.path"), Hint: t(ctx, "sources.hint.path"), Value: form.Path, MaxLength: "1024"})
+			case sourcedomain.ProviderPlugin:
+				@sourcePluginLocationField(form.Location, fields["location"], choices)
 		}
 	</fieldset>
+}
+
+// sourcePluginLocationField lets a person choose among the locations the
+// connector plugins offer the organization. Without any, it says where a
+// location comes from.
+templ sourcePluginLocationField(value, fieldError string, choices []pluginChoiceGroup) {
+	<div class="grid content-start gap-2">
+		@label.Label(label.Props{For: "source-location"}) {
+			{ t(ctx, "sources.field.plugin_location") }
+		}
+		if len(choices) == 0 {
+			<p id="source-location" class="text-sm text-muted-foreground">{ t(ctx, "sources.plugin.no_location") }</p>
+		} else {
+			<select
+				id="source-location"
+				name="location"
+				class="bw-input"
+				required
+				aria-describedby={ sourcePluginLocationDescription(fieldError) }
+				if fieldError != "" {
+					aria-invalid="true"
+				}
+			>
+				<option value="" selected?={ value == "" }>{ t(ctx, "sources.plugin.choose_location") }</option>
+				for _, group := range choices {
+					<optgroup label={ group.Label }>
+						for _, choice := range group.Choices {
+							<option value={ choice.Value } selected?={ choice.Value == value }>{ choice.Label }</option>
+						}
+					</optgroup>
+				}
+			</select>
+			<p id="source-location-hint" class="text-xs text-muted-foreground">{ t(ctx, "sources.hint.plugin_location") }</p>
+		}
+		if fieldError != "" {
+			<p id="source-location-error" class="text-xs font-medium text-destructive">{ t(ctx, fieldError) }</p>
+		}
+	</div>
 }
 
 // sourceCredentialFields renders empty credential fields: a saved credential
@@ -275,7 +330,7 @@ templ sourceMain(state sourceState) {
 				</form>
 			}
 		}
-		if !state.CredentialsAvailable {
+		if !state.CredentialsAvailable && !state.pluginSource() {
 			@sourceAlert("sources.error.credential_unavailable", "")
 		}
 		if key := state.ErrorFor(sourceSectionSync); key != "" {
@@ -301,7 +356,7 @@ templ sourceMain(state sourceState) {
 							@sourceAlert(key, sourceFormErrorID)
 						}
 						<input type="hidden" name="version" value={ state.EditVersion() }/>
-						@sourceLocationFields(state.Form, state.FieldErrors, true)
+						@sourceLocationFields(state.Form, state.FieldErrors, pluginChoices(state.Connectors, state.Source.Plugin), true)
 						<div class="flex justify-end">
 							@button.Button(button.Props{Type: button.TypeSubmit}) {
 								{ t(ctx, "sources.edit.save") }
@@ -311,37 +366,11 @@ templ sourceMain(state sourceState) {
 				</section>
 				<section class="bw-panel p-5" aria-labelledby="source-credential-heading">
 					<h2 id="source-credential-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.credential") }</h2>
-					<p class="mt-1 text-[13px] leading-[18px] text-muted-foreground">
-						if state.Source.CredentialSetAt == nil {
-							{ t(ctx, "sources.credential.missing_detail") }
-						} else {
-							{ t(ctx, "sources.credential.saved_at", sourceTime(*state.Source.CredentialSetAt)) }
-						}
-					</p>
-					<form
-						method="post"
-						action={ templ.SafeURL(state.Path() + "/credential") }
-						hx-boost="false"
-						class="mt-4 grid gap-4"
-						if state.ErrorFor(sourceSectionCredential) != "" {
-							aria-describedby={ sourceFormErrorID }
-						}
-					>
-						if key := state.ErrorFor(sourceSectionCredential); key != "" {
-							@sourceAlert(key, sourceFormErrorID)
-						}
-						<input type="hidden" name="version" value={ state.Version() }/>
-						@sourceCredentialFields(state.Source.Provider, "credential", true)
-						<div class="flex justify-end">
-							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Disabled: !state.CredentialsAvailable}) {
-								if state.Source.CredentialSetAt == nil {
-									{ t(ctx, "sources.credential.save") }
-								} else {
-									{ t(ctx, "sources.credential.replace") }
-								}
-							}
-						</div>
-					</form>
+					if state.pluginSource() {
+						<p class="mt-1 text-[13px] leading-[18px] text-muted-foreground">{ t(ctx, "sources.credential.plugin_detail") }</p>
+					} else {
+						@sourceCredentialForm(state)
+					}
 				</section>
 			</div>
 			<div class="grid min-w-0 gap-5">
@@ -359,59 +388,94 @@ templ sourceMain(state sourceState) {
 						<dd class="font-mono text-xs leading-5 break-all">{ sourceLocation(state.Source) }</dd>
 						<dt class="text-muted-foreground">{ t(ctx, "sources.field.credential") }</dt>
 						<dd>
-							if state.Source.CredentialSetAt == nil {
-								<span class="bw-badge bw-veil-warning">{ t(ctx, "sources.credential.missing") }</span>
-							} else {
-								<span class="bw-badge bw-veil-neutral">{ t(ctx, "sources.credential.saved") }</span>
-							}
+							@sourceCredentialBadge(state.Source)
 						</dd>
 						<dt class="text-muted-foreground">{ t(ctx, "sources.field.last_test") }</dt>
 						<dd>
 							@sourceLastTest(state.Source)
 						</dd>
 					</dl>
-					if state.Source.CredentialSetAt == nil {
+					if state.Source.CredentialSetAt == nil && !state.pluginSource() {
 						<p class="mt-4 text-[13px] text-muted-foreground">{ t(ctx, "sources.test.needs_credential") }</p>
 					} else {
 						<form method="post" action={ templ.SafeURL(state.Path() + "/test") } hx-boost="false" class="mt-4">
-							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full", Disabled: !state.CredentialsAvailable}) {
+							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full", Disabled: !state.CredentialsAvailable && !state.pluginSource()}) {
 								@icon.Plug(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 								{ t(ctx, "sources.test.run") }
 							}
 						</form>
 					}
 				</section>
-				<section class="bw-panel p-5" aria-labelledby="source-status-heading">
-					<h2 id="source-status-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.status") }</h2>
-					if key := state.ErrorFor(sourceSectionStatus); key != "" {
-						<div class="mt-3">
-							@sourceAlert(key, sourceFormErrorID)
-						</div>
-					}
-					<p class="mt-1 text-[13px] leading-[18px] text-muted-foreground">{ t(ctx, "sources.status.help") }</p>
-					<div class="mt-4 grid gap-2">
-						<form method="post" action={ templ.SafeURL(state.Path() + "/status") } hx-boost="false">
-							if state.Source.State == sourcedomain.StateActive {
-								<input type="hidden" name="state" value="disabled"/>
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
-									{ t(ctx, "sources.status.disable") }
-								}
-							} else {
-								<input type="hidden" name="state" value="active"/>
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
-									{ t(ctx, "sources.status.enable") }
-								}
-							}
-						</form>
-						@button.Button(button.Props{Href: state.Path() + "/delete", Variant: button.VariantDestructive, Class: "w-full", Attributes: templ.Attributes{"role": "link"}}) {
-							@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-							{ t(ctx, "sources.remove.action") }
-						}
-					</div>
-				</section>
+				@sourceStatusSection(state)
 			</div>
 		</div>
 	}
+}
+
+// sourceCredentialForm replaces the credential RAG keeps for a source.
+templ sourceCredentialForm(state sourceState) {
+	<p class="mt-1 text-[13px] leading-[18px] text-muted-foreground">
+		if state.Source.CredentialSetAt == nil {
+			{ t(ctx, "sources.credential.missing_detail") }
+		} else {
+			{ t(ctx, "sources.credential.saved_at", sourceTime(*state.Source.CredentialSetAt)) }
+		}
+	</p>
+	<form
+		method="post"
+		action={ templ.SafeURL(state.Path() + "/credential") }
+		hx-boost="false"
+		class="mt-4 grid gap-4"
+		if state.ErrorFor(sourceSectionCredential) != "" {
+			aria-describedby={ sourceFormErrorID }
+		}
+	>
+		if key := state.ErrorFor(sourceSectionCredential); key != "" {
+			@sourceAlert(key, sourceFormErrorID)
+		}
+		<input type="hidden" name="version" value={ state.Version() }/>
+		@sourceCredentialFields(state.Source.Provider, "credential", true)
+		<div class="flex justify-end">
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Disabled: !state.CredentialsAvailable}) {
+				if state.Source.CredentialSetAt == nil {
+					{ t(ctx, "sources.credential.save") }
+				} else {
+					{ t(ctx, "sources.credential.replace") }
+				}
+			}
+		</div>
+	</form>
+}
+
+templ sourceStatusSection(state sourceState) {
+	<section class="bw-panel p-5" aria-labelledby="source-status-heading">
+		<h2 id="source-status-heading" class="text-[15px] leading-[22px] font-semibold">{ t(ctx, "sources.section.status") }</h2>
+		if key := state.ErrorFor(sourceSectionStatus); key != "" {
+			<div class="mt-3">
+				@sourceAlert(key, sourceFormErrorID)
+			</div>
+		}
+		<p class="mt-1 text-[13px] leading-[18px] text-muted-foreground">{ t(ctx, "sources.status.help") }</p>
+		<div class="mt-4 grid gap-2">
+			<form method="post" action={ templ.SafeURL(state.Path() + "/status") } hx-boost="false">
+				if state.Source.State == sourcedomain.StateActive {
+					<input type="hidden" name="state" value="disabled"/>
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
+						{ t(ctx, "sources.status.disable") }
+					}
+				} else {
+					<input type="hidden" name="state" value="active"/>
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
+						{ t(ctx, "sources.status.enable") }
+					}
+				}
+			</form>
+			@button.Button(button.Props{Href: state.Path() + "/delete", Variant: button.VariantDestructive, Class: "w-full", Attributes: templ.Attributes{"role": "link"}}) {
+				@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				{ t(ctx, "sources.remove.action") }
+			}
+		</div>
+	</section>
 }
 
 // The sub-pages of a source, as its tabs name them.

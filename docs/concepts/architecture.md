@@ -43,6 +43,7 @@ internal/adapter/driven/amoxtli/              passage index on amoxtli, one sche
 internal/adapter/driven/netguard/             network policy and guarded dialer of source connectors
 internal/adapter/driven/s3/                   S3-compatible object storage connector
 internal/adapter/driven/smb/                  SMB file share connector
+internal/adapter/driven/pluginconnector/      connector of plugin sources, over the connector plugins
 internal/adapter/driven/extractors/           text, Markdown, CSV, DOCX and ODT extractors, in pure Go
 internal/adapter/driven/indecisocr/           PDF and image extraction with indecis-ocr and pdftoppm
 internal/adapter/driven/indecisserve/         embeddings through the OpenAI-compatible API of indecis-serve
@@ -78,7 +79,11 @@ contract each provider adapter implements. `internal/adapter/driven/s3` and
 `internal/adapter/driven/smb` are the connectors, and
 `internal/adapter/driven/netguard` is the dialer every connector uses: it
 reaches only the private networks `RAG_SOURCE_ALLOWED_NETWORKS` lists, and
-never a link-local or cloud metadata address. A source is always a remote
+never a link-local or cloud metadata address.
+`internal/adapter/driven/pluginconnector` is the connector of plugin sources:
+it hands each call to the [connector plugin](../development/plugins.md#connector-plugins)
+the source names, which dials the external system itself and keeps its
+credential. A source is always a remote
 reference; RAG never accepts a file upload. Source credentials are sealed with
 AES-256-GCM under `RAG_SOURCE_CREDENTIAL_KEY`, which never enters the
 database, and stay out of logs, responses and audit facts. `serve` composes
