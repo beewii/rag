@@ -41,7 +41,18 @@ type drive struct {
 	closed    chan struct{}
 	// stall keeps Locations waiting until its call is canceled.
 	stall bool
+	// changes is what Changes answers, and token what it was asked.
+	changes pluginsdk.ConnectorChangePage
+	token   string
 }
+
+func (d *drive) Changes(_ context.Context, location pluginsdk.ConnectorLocation, token string, limit int) (pluginsdk.ConnectorChangePage, error) {
+	d.locations, d.token, d.limit = append(d.locations, location), token, limit
+	return d.changes, d.err
+}
+
+// plain is a connector that reports no changes.
+type plain struct{ pluginsdk.Connector }
 
 func (d *drive) Locations(ctx context.Context, tenantID, organizationID string) ([]pluginsdk.ConnectorChoice, error) {
 	if d.stall {
@@ -231,8 +242,8 @@ func TestTestHandsThePluginTheScopeAndTheReferenceOnly(t *testing.T) {
 			t.Errorf("%s: the plugin received %+v", outcome, f.drive.locations)
 		}
 	}
-	if f.connector.Capabilities() != (domain.Capabilities{}) {
-		t.Error("a capability is declared")
+	if f.connector.Capabilities() != (domain.Capabilities{IncrementalChanges: true}) {
+		t.Error("the connector declares other capabilities than the changes of the contract")
 	}
 }
 

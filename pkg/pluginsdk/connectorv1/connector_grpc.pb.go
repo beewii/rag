@@ -28,6 +28,7 @@ const (
 	Connector_Test_FullMethodName          = "/connector.v1.Connector/Test"
 	Connector_Discover_FullMethodName      = "/connector.v1.Connector/Discover"
 	Connector_Open_FullMethodName          = "/connector.v1.Connector/Open"
+	Connector_Changes_FullMethodName       = "/connector.v1.Connector/Changes"
 )
 
 // ConnectorClient is the client API for Connector service.
@@ -45,8 +46,8 @@ const (
 // host never keeps: UNAVAILABLE when the system cannot be reached,
 // UNAUTHENTICATED when it refuses the credential, PERMISSION_DENIED when the
 // account lacks a permission, NOT_FOUND when the location or the item is
-// gone, ABORTED when Discover refuses its cursor, and any other code for a
-// failure no class describes.
+// gone, ABORTED when Discover refuses its cursor, OUT_OF_RANGE when Changes
+// refuses its token, and any other code for a failure no class describes.
 type ConnectorClient interface {
 	// ListLocations returns the locations the organization can declare a
 	// source for, in the order the host shows them.
@@ -61,6 +62,14 @@ type ConnectorClient interface {
 	// Open streams the content of one item, in order, in chunks of at most
 	// 1 MiB. The plugin never writes the content to a local file.
 	Open(ctx context.Context, in *OpenRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[OpenResponse], error)
+	// Changes returns one page of at most limit changes of the location after
+	// token, the change token of a last discovery page or the next token of a
+	// previous page of changes. It is optional: a plugin that reports no
+	// change token is never asked, and UNIMPLEMENTED reads as a refused token.
+	// A token the plugin no longer accepts, or a change it cannot report as
+	// items and removals, is OUT_OF_RANGE: the host walks a complete discovery
+	// again.
+	Changes(ctx context.Context, in *ChangesRequest, opts ...grpc.CallOption) (*ChangesResponse, error)
 }
 
 type connectorClient struct {
@@ -120,6 +129,16 @@ func (c *connectorClient) Open(ctx context.Context, in *OpenRequest, opts ...grp
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Connector_OpenClient = grpc.ServerStreamingClient[OpenResponse]
 
+func (c *connectorClient) Changes(ctx context.Context, in *ChangesRequest, opts ...grpc.CallOption) (*ChangesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChangesResponse)
+	err := c.cc.Invoke(ctx, Connector_Changes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConnectorServer is the server API for Connector service.
 // All implementations must embed UnimplementedConnectorServer
 // for forward compatibility.
@@ -135,8 +154,8 @@ type Connector_OpenClient = grpc.ServerStreamingClient[OpenResponse]
 // host never keeps: UNAVAILABLE when the system cannot be reached,
 // UNAUTHENTICATED when it refuses the credential, PERMISSION_DENIED when the
 // account lacks a permission, NOT_FOUND when the location or the item is
-// gone, ABORTED when Discover refuses its cursor, and any other code for a
-// failure no class describes.
+// gone, ABORTED when Discover refuses its cursor, OUT_OF_RANGE when Changes
+// refuses its token, and any other code for a failure no class describes.
 type ConnectorServer interface {
 	// ListLocations returns the locations the organization can declare a
 	// source for, in the order the host shows them.
@@ -151,6 +170,14 @@ type ConnectorServer interface {
 	// Open streams the content of one item, in order, in chunks of at most
 	// 1 MiB. The plugin never writes the content to a local file.
 	Open(*OpenRequest, grpc.ServerStreamingServer[OpenResponse]) error
+	// Changes returns one page of at most limit changes of the location after
+	// token, the change token of a last discovery page or the next token of a
+	// previous page of changes. It is optional: a plugin that reports no
+	// change token is never asked, and UNIMPLEMENTED reads as a refused token.
+	// A token the plugin no longer accepts, or a change it cannot report as
+	// items and removals, is OUT_OF_RANGE: the host walks a complete discovery
+	// again.
+	Changes(context.Context, *ChangesRequest) (*ChangesResponse, error)
 	mustEmbedUnimplementedConnectorServer()
 }
 
@@ -172,6 +199,9 @@ func (UnimplementedConnectorServer) Discover(context.Context, *DiscoverRequest) 
 }
 func (UnimplementedConnectorServer) Open(*OpenRequest, grpc.ServerStreamingServer[OpenResponse]) error {
 	return status.Error(codes.Unimplemented, "method Open not implemented")
+}
+func (UnimplementedConnectorServer) Changes(context.Context, *ChangesRequest) (*ChangesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Changes not implemented")
 }
 func (UnimplementedConnectorServer) mustEmbedUnimplementedConnectorServer() {}
 func (UnimplementedConnectorServer) testEmbeddedByValue()                   {}
@@ -259,6 +289,24 @@ func _Connector_Open_Handler(srv interface{}, stream grpc.ServerStream) error {
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type Connector_OpenServer = grpc.ServerStreamingServer[OpenResponse]
 
+func _Connector_Changes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ChangesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConnectorServer).Changes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Connector_Changes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConnectorServer).Changes(ctx, req.(*ChangesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Connector_ServiceDesc is the grpc.ServiceDesc for Connector service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -277,6 +325,10 @@ var Connector_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Discover",
 			Handler:    _Connector_Discover_Handler,
+		},
+		{
+			MethodName: "Changes",
+			Handler:    _Connector_Changes_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

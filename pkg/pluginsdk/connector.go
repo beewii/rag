@@ -91,6 +91,46 @@ type ConnectorItem struct {
 type ConnectorPage struct {
 	Items []ConnectorItem
 	Next  string
+	// ChangeToken, on the last page of a ConnectorChanges, is where the
+	// changes of the location start for this listing: the plugin takes it
+	// before it reads the first page, so that no change made during the
+	// listing is lost. It is not sent for a Connector that does not
+	// implement ConnectorChanges, which could never read it.
+	ChangeToken string
+}
+
+// ErrConnectorChangesRefused is what Changes returns for a token it no
+// longer accepts, or for changes it cannot report as items and removals:
+// the host walks a complete discovery again.
+var ErrConnectorChangesRefused = errors.New("change token refused")
+
+// ConnectorChange is one change of a location: an item that appeared or
+// changed, or, with Removed, an item that left it, of which only the ID
+// counts. An item that left the location for another place has left it.
+type ConnectorChange struct {
+	Item    ConnectorItem
+	Removed bool
+}
+
+// ConnectorChangePage is one page of changes, in the order they happened.
+// Next is the token after the page, at most 8192 bytes, and More says that
+// another page follows it now.
+type ConnectorChangePage struct {
+	Changes []ConnectorChange
+	Next    string
+	More    bool
+}
+
+// ConnectorChanges is implemented by a Connector whose system reports what
+// changed, so that the host need not walk a whole location at every
+// synchronization. The host still walks one from time to time, and whenever
+// Changes refuses.
+type ConnectorChanges interface {
+	// Changes returns one page of at most limit changes after token, the
+	// ChangeToken of a last discovery page or the Next of a previous page.
+	// A failure returns no partial page: a *ConnectorError, or
+	// ErrConnectorChangesRefused.
+	Changes(ctx context.Context, location ConnectorLocation, token string, limit int) (ConnectorChangePage, error)
 }
 
 // Connector lets the host read documents from the external system a plugin
@@ -151,8 +191,38 @@ func (s *connectorServer) Discover(ctx context.Context, request *connectorv1.Dis
 		return nil, connectorStatus(err)
 	}
 	response := &connectorv1.DiscoverResponse{Items: make([]*connectorv1.Item, len(page.Items)), NextCursor: page.Next}
+	if _, ok := s.impl.(ConnectorChanges); ok {
+		// A token the plugin cannot read would cost the host a refused
+		// call at every run.
+		response.ChangeToken = page.ChangeToken
+	}
 	for index, item := range page.Items {
-		response.Items[index] = &connectorv1.Item{Id: item.ID, Name: item.Name, Path: item.Path, Size: item.Size, ContentType: item.ContentType, ModifiedAt: timestamppb.New(item.ModifiedAt), Version: item.Version}
+		response.Items[index] = connectorItem(item)
+	}
+	return response, nil
+}
+
+func connectorItem(item ConnectorItem) *connectorv1.Item {
+	return &connectorv1.Item{Id: item.ID, Name: item.Name, Path: item.Path, Size: item.Size, ContentType: item.ContentType, ModifiedAt: timestamppb.New(item.ModifiedAt), Version: item.Version}
+}
+
+// Changes answers UNIMPLEMENTED for a connector that reports no changes.
+func (s *connectorServer) Changes(ctx context.Context, request *connectorv1.ChangesRequest) (*connectorv1.ChangesResponse, error) {
+	impl, ok := s.impl.(ConnectorChanges)
+	if !ok {
+		return s.UnimplementedConnectorServer.Changes(ctx, request)
+	}
+	page, err := impl.Changes(ctx, connectorLocation(request.GetLocation()), request.GetToken(), int(request.GetLimit()))
+	if err != nil {
+		return nil, connectorStatus(err)
+	}
+	response := &connectorv1.ChangesResponse{Changes: make([]*connectorv1.Change, len(page.Changes)), NextToken: page.Next, More: page.More}
+	for index, change := range page.Changes {
+		if change.Removed {
+			response.Changes[index] = &connectorv1.Change{Change: &connectorv1.Change_RemovedId{RemovedId: change.Item.ID}}
+			continue
+		}
+		response.Changes[index] = &connectorv1.Change{Change: &connectorv1.Change_Item{Item: connectorItem(change.Item)}}
 	}
 	return response, nil
 }
@@ -207,6 +277,8 @@ func connectorStatus(err error) error {
 	switch {
 	case errors.Is(err, ErrConnectorCursorRefused):
 		return status.Error(codes.Aborted, "cursor refused")
+	case errors.Is(err, ErrConnectorChangesRefused):
+		return status.Error(codes.OutOfRange, "change token refused")
 	case errors.Is(err, context.Canceled):
 		return status.Error(codes.Canceled, "canceled")
 	case errors.Is(err, context.DeadlineExceeded):

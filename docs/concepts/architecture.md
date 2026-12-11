@@ -105,6 +105,15 @@ with its index content, after two complete discoveries omit it. A run records
 that it walked its whole discovery, so a run interrupted during its sweep
 resumes with the sweep.
 
+A connector may also list the changes of its source since a token, which the
+last page of a discovery reports. The runs that follow then read those
+changes instead of walking the source: an item the listing reports is decided
+as a discovered one, and an item it reports removed leaves the catalog at
+once, its index content first. A complete discovery still runs when the
+connector refuses the token, when the source changed, and at least every
+`RAG_SYNC_FULL_INTERVAL`, so a change the listing missed is caught. The plugin
+connector is the only one that lists changes, when its plugin does.
+
 ### Extraction
 
 `internal/core/sources/extraction` streams a document from its connector, in

@@ -615,6 +615,22 @@ and the plugin implements `pluginsdk.Connector`:
 | `Discover` | One page of at most `limit` items after `cursor`, never a partial page. Every item has an `ID`, a `Name`, a `Path` and a `ModifiedAt` after the Unix epoch: the host refuses a page that holds one without. A failure is a `*ConnectorError` with its class, or `ErrConnectorCursorRefused`, which restarts the listing. |
 | `Open` | The content of one item, as a stream the plugin never writes to a file. |
 
+A connector may also list changes, so that the host does not walk the whole
+location at every run. It returns a `ChangeToken` with the last page of
+`Discover`, naming the state of the location when the listing started, and
+implements `pluginsdk.ConnectorChanges`; the SDK sends no token for a
+connector that does not, and a plugin never sends one it cannot read:
+
+| Method | Contract |
+| --- | --- |
+| `Changes` | At most `limit` changes after `token`, each an item as `Discover` describes it or the identifier of a removed one, with the `Next` token, never empty, and `More` when changes are left. With nothing to report it returns the token it was given. `ErrConnectorChangesRefused` when it cannot answer from that token: the host then walks a complete discovery. |
+
+The token is opaque to the host, at most 8192 bytes, and never a secret. A
+change the plugin reports twice is harmless, a change it never reports is
+found by the next complete discovery only, at most `RAG_SYNC_FULL_INTERVAL`
+later: when in doubt, for instance after a folder moved, refuse the token. An
+item reported removed leaves the catalog and the index at once.
+
 The plugin owns what a location is: the account, the credential and the place
 it reads. It sets them up in its own pages, keeps the credential in its Host
 secrets, never in its schema, and scopes each location to one organization of
@@ -626,7 +642,8 @@ refuses a reference the plugin does not offer the organization.
 
 What crosses the connection is identifiers towards the plugin, and metadata
 and content towards the host: the tenant, the organization, the reference, a
-cursor or an item identifier one way, items and a byte stream the other. The
+cursor, a change token or an item identifier one way, items and a byte stream
+the other. The
 host treats every answer as untrusted and keeps the class of a failure only,
 never its message. A tenant plugin is called for the tenants that enabled it
 only, checked on every call, and a platform plugin for every tenant.

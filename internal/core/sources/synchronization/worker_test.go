@@ -60,6 +60,13 @@ type fakeStore struct {
 	closed    bool
 	claims    chan Claim
 	pruned    int
+	// changes are the committed pages of changes, and vanishing the entry
+	// each provider identifier Vanished knows.
+	changes     []Changes
+	vanishing   map[string]string
+	vanishedErr error
+	// changesErr fails the next CommitChanges.
+	changesErr error
 }
 
 func (s *fakeStore) Claim(ctx context.Context, _ time.Duration, _ int) (Claim, error) {
@@ -71,14 +78,45 @@ func (s *fakeStore) Claim(ctx context.Context, _ time.Duration, _ int) (Claim, e
 	}
 }
 
-func (s *fakeStore) Begin(_ context.Context, _ Claim, _ time.Duration) (Start, error) {
+func (s *fakeStore) Begin(_ context.Context, _ Claim, _, _ time.Duration) (Start, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.begins++
 	if s.begin != nil {
 		return s.begin(s.begins)
 	}
-	return Start{Run: Run{ID: testRun, Trigger: TriggerScheduled}, Source: testSourceItem()}, nil
+	return Start{Run: Run{ID: testRun, Trigger: TriggerScheduled, Mode: ModeDiscovery}, Source: testSourceItem()}, nil
+}
+
+func (s *fakeStore) Vanished(_ context.Context, _ Claim, _ Changes, providerIDs []string) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.vanishedErr != nil {
+		return nil, s.vanishedErr
+	}
+	var ids []string
+	for _, id := range providerIDs {
+		if entry, ok := s.vanishing[id]; ok {
+			ids = append(ids, entry)
+			s.events = append(s.events, "vanished "+entry)
+		}
+	}
+	return ids, nil
+}
+
+func (s *fakeStore) CommitChanges(_ context.Context, _ Claim, changes Changes) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changesErr != nil {
+		err := s.changesErr
+		s.changesErr = nil
+		return 0, err
+	}
+	s.changes = append(s.changes, changes)
+	for _, id := range changes.Removed {
+		s.events = append(s.events, "remove "+id)
+	}
+	return len(changes.Removed), nil
 }
 
 func (s *fakeStore) Commit(_ context.Context, _ Claim, page Page) error {
@@ -299,7 +337,7 @@ func newHarness(t *testing.T, known map[string]catalog.Entry) *harness {
 	logger := slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	h.worker, err = NewWorker(h.store, fakeCatalog{known}, fakeCredentials{sealed: sealed}, keyring,
 		map[domain.Provider]driven.Connector{domain.ProviderS3: h.connector}, h.index, logger, Options{
-			Interval: time.Hour, Concurrency: 2, TenantConcurrency: 1, Lease: time.Minute, MaxBackoff: 6 * time.Hour,
+			Interval: time.Hour, FullInterval: 7 * 24 * time.Hour, Concurrency: 2, TenantConcurrency: 1, Lease: time.Minute, MaxBackoff: 6 * time.Hour,
 			RunRetention: 30 * 24 * time.Hour, Poll: 10 * time.Millisecond,
 		})
 	if err != nil {
@@ -673,7 +711,7 @@ type countingStore struct {
 	hold           chan struct{}
 }
 
-func (s *countingStore) Begin(ctx context.Context, claim Claim, interval time.Duration) (Start, error) {
+func (s *countingStore) Begin(ctx context.Context, claim Claim, interval, full time.Duration) (Start, error) {
 	now := s.inFlight.Add(1)
 	for {
 		most := s.most.Load()

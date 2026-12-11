@@ -24,7 +24,9 @@
 // request; SourceDialTimeout, 5 seconds by default, bounds one connector dial
 // and never exceeds the test timeout.
 // The RAG_SYNC_* settings bound source synchronization: SyncInterval, 1 hour
-// by default, between 5 minutes and 24 hours; SyncConcurrency, 4, from 1 to
+// by default, between 5 minutes and 24 hours; SyncFullInterval, 7 days, from
+// SyncInterval to 90 days, the longest a source that reports its changes
+// goes without a complete discovery; SyncConcurrency, 4, from 1 to
 // 64; SyncTenantConcurrency, 2, from 1 to SyncConcurrency; SyncLease, 5
 // minutes, from 1 to 30 minutes and longer than the dial timeout;
 // SyncMaxBackoff, 6 hours, from 1 minute to 24 hours; SyncRunRetention, 30

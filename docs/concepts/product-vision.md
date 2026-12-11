@@ -63,8 +63,10 @@ domain, member, and collection rules on every call.
   own capabilities: inventories, version information, incremental change
   feeds, or cursors when available.
 - A periodic full discovery is the detection path: the connectors push no
-  change event. A document leaves the catalog, with its index content, only
-  after two complete discoveries omit it.
+  change event. Between two of them, a connector that lists the changes of
+  its source since a token is read from that listing instead. A document
+  leaves the catalog, with its index content, only after two complete
+  discoveries omit it, or when that listing reports its removal.
 
 ### Indexing
 

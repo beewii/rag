@@ -425,6 +425,11 @@ type TestResult struct {
 // Capabilities are the optional capabilities a provider declares. A provider
 // declares a capability it lacks as absent; its connector never emulates it.
 type Capabilities struct {
+	// IncrementalChanges: the provider reports what changed since a change
+	// token, removals included, so a synchronization need not walk the
+	// whole source. A provider whose locations differ, as the connector
+	// plugins, declares it and refuses the change token of one that does
+	// not: domain.ErrChangesRefused is then the absent capability.
 	IncrementalChanges bool
 	ChangeEvents       bool
 	NativePermissions  bool
@@ -472,6 +477,32 @@ type Classified interface {
 type Page struct {
 	Items []Item
 	Next  string
+	// ChangeToken, on the last page of a provider declaring
+	// IncrementalChanges, is where its changes start for this listing: every
+	// change made since the first page was asked for comes after it. Empty
+	// when the provider reports none.
+	ChangeToken string
+}
+
+// ErrChangesRefused reports a change token the provider no longer accepts,
+// or changes it cannot report as items and removals: the caller walks a
+// complete discovery again.
+var ErrChangesRefused = errors.New("change token refused")
+
+// Change is one change a provider reports since a change token: an item that
+// appeared or changed, or, with Removed, an item that left the source, of
+// which only the ID counts.
+type Change struct {
+	Item    Item
+	Removed bool
+}
+
+// ChangePage is one page of the changes of a source. Next is the token
+// after the page, and More says that another page follows it now.
+type ChangePage struct {
+	Changes []Change
+	Next    string
+	More    bool
 }
 
 // Audit facts of sources. The subject and the actions follow the product fact

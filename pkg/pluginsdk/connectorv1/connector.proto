@@ -19,8 +19,8 @@ import "google/protobuf/timestamp.proto";
 // host never keeps: UNAVAILABLE when the system cannot be reached,
 // UNAUTHENTICATED when it refuses the credential, PERMISSION_DENIED when the
 // account lacks a permission, NOT_FOUND when the location or the item is
-// gone, ABORTED when Discover refuses its cursor, and any other code for a
-// failure no class describes.
+// gone, ABORTED when Discover refuses its cursor, OUT_OF_RANGE when Changes
+// refuses its token, and any other code for a failure no class describes.
 service Connector {
   // ListLocations returns the locations the organization can declare a
   // source for, in the order the host shows them.
@@ -35,6 +35,14 @@ service Connector {
   // Open streams the content of one item, in order, in chunks of at most
   // 1 MiB. The plugin never writes the content to a local file.
   rpc Open(OpenRequest) returns (stream OpenResponse);
+  // Changes returns one page of at most limit changes of the location after
+  // token, the change token of a last discovery page or the next token of a
+  // previous page of changes. It is optional: a plugin that reports no
+  // change token is never asked, and UNIMPLEMENTED reads as a refused token.
+  // A token the plugin no longer accepts, or a change it cannot report as
+  // items and removals, is OUT_OF_RANGE: the host walks a complete discovery
+  // again.
+  rpc Changes(ChangesRequest) returns (ChangesResponse);
 }
 
 // Location names one location of an organization.
@@ -111,6 +119,36 @@ message DiscoverResponse {
   repeated Item items = 1;
   // next_cursor is empty on the last page.
   string next_cursor = 2;
+  // change_token, on the last page only, is where the changes of the
+  // location start for this listing: every change made since its first page
+  // was asked for comes after it. Empty when the plugin reports no changes:
+  // a plugin that does not serve Changes never sends one.
+  string change_token = 3;
+}
+
+message ChangesRequest {
+  Location location = 1;
+  string token = 2;
+  uint32 limit = 3;
+}
+
+// Change is one change of a location: an item that appeared or changed, or
+// the identifier of an item that left it.
+message Change {
+  oneof change {
+    Item item = 1;
+    string removed_id = 2;
+  }
+}
+
+message ChangesResponse {
+  // changes are in the order they happened; the last one about an item
+  // tells its state.
+  repeated Change changes = 1;
+  // next_token is the token after this page, at most 8192 bytes.
+  string next_token = 2;
+  // more says that another page follows next_token now.
+  bool more = 3;
 }
 
 message OpenRequest {

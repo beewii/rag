@@ -556,7 +556,12 @@ type DiscoverResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Items []*Item                `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
 	// next_cursor is empty on the last page.
-	NextCursor    string `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	NextCursor string `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	// change_token, on the last page only, is where the changes of the
+	// location start for this listing: every change made since its first page
+	// was asked for comes after it. Empty when the plugin reports no changes:
+	// a plugin that does not serve Changes never sends one.
+	ChangeToken   string `protobuf:"bytes,3,opt,name=change_token,json=changeToken,proto3" json:"change_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -605,6 +610,221 @@ func (x *DiscoverResponse) GetNextCursor() string {
 	return ""
 }
 
+func (x *DiscoverResponse) GetChangeToken() string {
+	if x != nil {
+		return x.ChangeToken
+	}
+	return ""
+}
+
+type ChangesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Location      *Location              `protobuf:"bytes,1,opt,name=location,proto3" json:"location,omitempty"`
+	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	Limit         uint32                 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangesRequest) Reset() {
+	*x = ChangesRequest{}
+	mi := &file_connectorv1_connector_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangesRequest) ProtoMessage() {}
+
+func (x *ChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_connectorv1_connector_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangesRequest.ProtoReflect.Descriptor instead.
+func (*ChangesRequest) Descriptor() ([]byte, []int) {
+	return file_connectorv1_connector_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ChangesRequest) GetLocation() *Location {
+	if x != nil {
+		return x.Location
+	}
+	return nil
+}
+
+func (x *ChangesRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *ChangesRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// Change is one change of a location: an item that appeared or changed, or
+// the identifier of an item that left it.
+type Change struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Change:
+	//
+	//	*Change_Item
+	//	*Change_RemovedId
+	Change        isChange_Change `protobuf_oneof:"change"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Change) Reset() {
+	*x = Change{}
+	mi := &file_connectorv1_connector_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Change) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Change) ProtoMessage() {}
+
+func (x *Change) ProtoReflect() protoreflect.Message {
+	mi := &file_connectorv1_connector_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Change.ProtoReflect.Descriptor instead.
+func (*Change) Descriptor() ([]byte, []int) {
+	return file_connectorv1_connector_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Change) GetChange() isChange_Change {
+	if x != nil {
+		return x.Change
+	}
+	return nil
+}
+
+func (x *Change) GetItem() *Item {
+	if x != nil {
+		if x, ok := x.Change.(*Change_Item); ok {
+			return x.Item
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemovedId() string {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemovedId); ok {
+			return x.RemovedId
+		}
+	}
+	return ""
+}
+
+type isChange_Change interface {
+	isChange_Change()
+}
+
+type Change_Item struct {
+	Item *Item `protobuf:"bytes,1,opt,name=item,proto3,oneof"`
+}
+
+type Change_RemovedId struct {
+	RemovedId string `protobuf:"bytes,2,opt,name=removed_id,json=removedId,proto3,oneof"`
+}
+
+func (*Change_Item) isChange_Change() {}
+
+func (*Change_RemovedId) isChange_Change() {}
+
+type ChangesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// changes are in the order they happened; the last one about an item
+	// tells its state.
+	Changes []*Change `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	// next_token is the token after this page, at most 8192 bytes.
+	NextToken string `protobuf:"bytes,2,opt,name=next_token,json=nextToken,proto3" json:"next_token,omitempty"`
+	// more says that another page follows next_token now.
+	More          bool `protobuf:"varint,3,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangesResponse) Reset() {
+	*x = ChangesResponse{}
+	mi := &file_connectorv1_connector_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangesResponse) ProtoMessage() {}
+
+func (x *ChangesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_connectorv1_connector_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangesResponse.ProtoReflect.Descriptor instead.
+func (*ChangesResponse) Descriptor() ([]byte, []int) {
+	return file_connectorv1_connector_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ChangesResponse) GetChanges() []*Change {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+func (x *ChangesResponse) GetNextToken() string {
+	if x != nil {
+		return x.NextToken
+	}
+	return ""
+}
+
+func (x *ChangesResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
 type OpenRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Location      *Location              `protobuf:"bytes,1,opt,name=location,proto3" json:"location,omitempty"`
@@ -615,7 +835,7 @@ type OpenRequest struct {
 
 func (x *OpenRequest) Reset() {
 	*x = OpenRequest{}
-	mi := &file_connectorv1_connector_proto_msgTypes[9]
+	mi := &file_connectorv1_connector_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -627,7 +847,7 @@ func (x *OpenRequest) String() string {
 func (*OpenRequest) ProtoMessage() {}
 
 func (x *OpenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_connectorv1_connector_proto_msgTypes[9]
+	mi := &file_connectorv1_connector_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -640,7 +860,7 @@ func (x *OpenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenRequest.ProtoReflect.Descriptor instead.
 func (*OpenRequest) Descriptor() ([]byte, []int) {
-	return file_connectorv1_connector_proto_rawDescGZIP(), []int{9}
+	return file_connectorv1_connector_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *OpenRequest) GetLocation() *Location {
@@ -666,7 +886,7 @@ type OpenResponse struct {
 
 func (x *OpenResponse) Reset() {
 	*x = OpenResponse{}
-	mi := &file_connectorv1_connector_proto_msgTypes[10]
+	mi := &file_connectorv1_connector_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -678,7 +898,7 @@ func (x *OpenResponse) String() string {
 func (*OpenResponse) ProtoMessage() {}
 
 func (x *OpenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_connectorv1_connector_proto_msgTypes[10]
+	mi := &file_connectorv1_connector_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -691,7 +911,7 @@ func (x *OpenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenResponse.ProtoReflect.Descriptor instead.
 func (*OpenResponse) Descriptor() ([]byte, []int) {
-	return file_connectorv1_connector_proto_rawDescGZIP(), []int{10}
+	return file_connectorv1_connector_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *OpenResponse) GetData() []byte {
@@ -734,11 +954,26 @@ const file_connectorv1_connector_proto_rawDesc = "" +
 	"\fcontent_type\x18\x05 \x01(\tR\vcontentType\x12;\n" +
 	"\vmodified_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"modifiedAt\x12\x18\n" +
-	"\aversion\x18\a \x01(\tR\aversion\"]\n" +
+	"\aversion\x18\a \x01(\tR\aversion\"\x80\x01\n" +
 	"\x10DiscoverResponse\x12(\n" +
 	"\x05items\x18\x01 \x03(\v2\x12.connector.v1.ItemR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"Z\n" +
+	"nextCursor\x12!\n" +
+	"\fchange_token\x18\x03 \x01(\tR\vchangeToken\"p\n" +
+	"\x0eChangesRequest\x122\n" +
+	"\blocation\x18\x01 \x01(\v2\x16.connector.v1.LocationR\blocation\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\"]\n" +
+	"\x06Change\x12(\n" +
+	"\x04item\x18\x01 \x01(\v2\x12.connector.v1.ItemH\x00R\x04item\x12\x1f\n" +
+	"\n" +
+	"removed_id\x18\x02 \x01(\tH\x00R\tremovedIdB\b\n" +
+	"\x06change\"t\n" +
+	"\x0fChangesResponse\x12.\n" +
+	"\achanges\x18\x01 \x03(\v2\x14.connector.v1.ChangeR\achanges\x12\x1d\n" +
+	"\n" +
+	"next_token\x18\x02 \x01(\tR\tnextToken\x12\x12\n" +
+	"\x04more\x18\x03 \x01(\bR\x04more\"Z\n" +
 	"\vOpenRequest\x122\n" +
 	"\blocation\x18\x01 \x01(\v2\x16.connector.v1.LocationR\blocation\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\"\"\n" +
@@ -751,12 +986,13 @@ const file_connectorv1_connector_proto_rawDesc = "" +
 	"\x1aOUTCOME_CREDENTIAL_REFUSED\x10\x03\x12\x1e\n" +
 	"\x1aOUTCOME_PERMISSION_MISSING\x10\x04\x12\x1c\n" +
 	"\x18OUTCOME_LOCATION_MISSING\x10\x05\x12\x12\n" +
-	"\x0eOUTCOME_FAILED\x10\x062\xb0\x02\n" +
+	"\x0eOUTCOME_FAILED\x10\x062\xf8\x02\n" +
 	"\tConnector\x12X\n" +
 	"\rListLocations\x12\".connector.v1.ListLocationsRequest\x1a#.connector.v1.ListLocationsResponse\x12=\n" +
 	"\x04Test\x12\x19.connector.v1.TestRequest\x1a\x1a.connector.v1.TestResponse\x12I\n" +
 	"\bDiscover\x12\x1d.connector.v1.DiscoverRequest\x1a\x1e.connector.v1.DiscoverResponse\x12?\n" +
-	"\x04Open\x12\x19.connector.v1.OpenRequest\x1a\x1a.connector.v1.OpenResponse0\x01b\x06proto3"
+	"\x04Open\x12\x19.connector.v1.OpenRequest\x1a\x1a.connector.v1.OpenResponse0\x01\x12F\n" +
+	"\aChanges\x12\x1c.connector.v1.ChangesRequest\x1a\x1d.connector.v1.ChangesResponseb\x06proto3"
 
 var (
 	file_connectorv1_connector_proto_rawDescOnce sync.Once
@@ -771,7 +1007,7 @@ func file_connectorv1_connector_proto_rawDescGZIP() []byte {
 }
 
 var file_connectorv1_connector_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_connectorv1_connector_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_connectorv1_connector_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_connectorv1_connector_proto_goTypes = []any{
 	(Outcome)(0),                  // 0: connector.v1.Outcome
 	(*Location)(nil),              // 1: connector.v1.Location
@@ -783,31 +1019,39 @@ var file_connectorv1_connector_proto_goTypes = []any{
 	(*DiscoverRequest)(nil),       // 7: connector.v1.DiscoverRequest
 	(*Item)(nil),                  // 8: connector.v1.Item
 	(*DiscoverResponse)(nil),      // 9: connector.v1.DiscoverResponse
-	(*OpenRequest)(nil),           // 10: connector.v1.OpenRequest
-	(*OpenResponse)(nil),          // 11: connector.v1.OpenResponse
-	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*ChangesRequest)(nil),        // 10: connector.v1.ChangesRequest
+	(*Change)(nil),                // 11: connector.v1.Change
+	(*ChangesResponse)(nil),       // 12: connector.v1.ChangesResponse
+	(*OpenRequest)(nil),           // 13: connector.v1.OpenRequest
+	(*OpenResponse)(nil),          // 14: connector.v1.OpenResponse
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_connectorv1_connector_proto_depIdxs = []int32{
 	3,  // 0: connector.v1.ListLocationsResponse.locations:type_name -> connector.v1.LocationChoice
 	1,  // 1: connector.v1.TestRequest.location:type_name -> connector.v1.Location
 	0,  // 2: connector.v1.TestResponse.outcome:type_name -> connector.v1.Outcome
 	1,  // 3: connector.v1.DiscoverRequest.location:type_name -> connector.v1.Location
-	12, // 4: connector.v1.Item.modified_at:type_name -> google.protobuf.Timestamp
+	15, // 4: connector.v1.Item.modified_at:type_name -> google.protobuf.Timestamp
 	8,  // 5: connector.v1.DiscoverResponse.items:type_name -> connector.v1.Item
-	1,  // 6: connector.v1.OpenRequest.location:type_name -> connector.v1.Location
-	2,  // 7: connector.v1.Connector.ListLocations:input_type -> connector.v1.ListLocationsRequest
-	5,  // 8: connector.v1.Connector.Test:input_type -> connector.v1.TestRequest
-	7,  // 9: connector.v1.Connector.Discover:input_type -> connector.v1.DiscoverRequest
-	10, // 10: connector.v1.Connector.Open:input_type -> connector.v1.OpenRequest
-	4,  // 11: connector.v1.Connector.ListLocations:output_type -> connector.v1.ListLocationsResponse
-	6,  // 12: connector.v1.Connector.Test:output_type -> connector.v1.TestResponse
-	9,  // 13: connector.v1.Connector.Discover:output_type -> connector.v1.DiscoverResponse
-	11, // 14: connector.v1.Connector.Open:output_type -> connector.v1.OpenResponse
-	11, // [11:15] is the sub-list for method output_type
-	7,  // [7:11] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	1,  // 6: connector.v1.ChangesRequest.location:type_name -> connector.v1.Location
+	8,  // 7: connector.v1.Change.item:type_name -> connector.v1.Item
+	11, // 8: connector.v1.ChangesResponse.changes:type_name -> connector.v1.Change
+	1,  // 9: connector.v1.OpenRequest.location:type_name -> connector.v1.Location
+	2,  // 10: connector.v1.Connector.ListLocations:input_type -> connector.v1.ListLocationsRequest
+	5,  // 11: connector.v1.Connector.Test:input_type -> connector.v1.TestRequest
+	7,  // 12: connector.v1.Connector.Discover:input_type -> connector.v1.DiscoverRequest
+	13, // 13: connector.v1.Connector.Open:input_type -> connector.v1.OpenRequest
+	10, // 14: connector.v1.Connector.Changes:input_type -> connector.v1.ChangesRequest
+	4,  // 15: connector.v1.Connector.ListLocations:output_type -> connector.v1.ListLocationsResponse
+	6,  // 16: connector.v1.Connector.Test:output_type -> connector.v1.TestResponse
+	9,  // 17: connector.v1.Connector.Discover:output_type -> connector.v1.DiscoverResponse
+	14, // 18: connector.v1.Connector.Open:output_type -> connector.v1.OpenResponse
+	12, // 19: connector.v1.Connector.Changes:output_type -> connector.v1.ChangesResponse
+	15, // [15:20] is the sub-list for method output_type
+	10, // [10:15] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_connectorv1_connector_proto_init() }
@@ -815,13 +1059,17 @@ func file_connectorv1_connector_proto_init() {
 	if File_connectorv1_connector_proto != nil {
 		return
 	}
+	file_connectorv1_connector_proto_msgTypes[10].OneofWrappers = []any{
+		(*Change_Item)(nil),
+		(*Change_RemovedId)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_connectorv1_connector_proto_rawDesc), len(file_connectorv1_connector_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

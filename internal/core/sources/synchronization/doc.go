@@ -32,14 +32,29 @@
 // partial run never sweeps. A sweep that stops resumes as a sweep, without
 // walking the source again.
 //
+// A connector that lists changes reports a change token with the last page
+// of a discovery, which the run keeps once it succeeded. The next runs of the
+// source are then runs of changes: they walk nothing, read the pages of
+// changes after the token, and commit each page with the token after it, the
+// last page ending the run. An item a page reports is decided as a
+// discovered one; an item it reports removed leaves the catalog at once, its
+// index content first, without waiting for two discoveries. A run of changes
+// never sweeps and marks nothing missed. A token the connector refuses turns
+// the run into a discovery, as a changed source does, and a run walks a
+// complete discovery anyway once the last one is older than the full
+// interval, which bounds how long a change the listing missed stays unseen.
+// A failed run of changes keeps the token after its last committed page; a
+// failed or cancelled discovery keeps none.
+//
 // Removing a source leaves a cleanup to the worker: it deletes the index
 // content of the entries of the source, then the entries, a page at a time,
 // and retries with the same backoff until none is left.
 //
-// Runs hold identifiers, times, counters and a classified reason, and the
-// cursor of a run in progress only. Logs carry source and run identifiers,
-// counters and reasons: never a name, a path, a cursor, a provider message or
+// Runs hold identifiers, times, counters and a classified reason, the cursor
+// of a run in progress only, and the change token the next run starts from.
+// Logs carry source and run identifiers,
+// counters and reasons: never a name, a path, a cursor, a change token, a provider message or
 // a credential. The credential of a source is opened for each connector call
 // only. Console serves the Catalog and Sync runs screens: the catalog of a
-// source, its run history without cursors, and the manual trigger.
+// source, its run history without cursors or change tokens, and the manual trigger.
 package synchronization

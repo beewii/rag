@@ -30,6 +30,18 @@ const (
 	TriggerManual    Trigger = "manual"
 )
 
+// Mode is how a run reads its source: a complete discovery, or the changes
+// its provider reports since the previous run.
+type Mode string
+
+const (
+	ModeDiscovery Mode = "discovery"
+	ModeChanges   Mode = "changes"
+)
+
+// Modes lists every mode, in a stable order.
+func Modes() []Mode { return []Mode{ModeDiscovery, ModeChanges} }
+
 // Reason classifies why a run failed, in the classes of a connection test
 // and those of a credential that cannot be used. It never holds a provider
 // message.
@@ -96,8 +108,12 @@ func (c Counters) Add(other Counters) Counters {
 	}
 }
 
-// MaxCursorBytes bounds the cursor a run keeps.
-const MaxCursorBytes = 8192
+// MaxCursorBytes bounds the cursor a run keeps, and MaxChangeTokenBytes its
+// change token.
+const (
+	MaxCursorBytes      = 8192
+	MaxChangeTokenBytes = 8192
+)
 
 const firstBackoff = time.Minute
 

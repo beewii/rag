@@ -37,7 +37,9 @@
 // is one of them, the connector contract of connectorv1: a Connector lists
 // the locations an organization can read documents from, tests one, pages
 // through its items and streams their content, and keeps the account and the
-// credential of each location itself. Migrator applies
+// credential of each location itself. A Connector that also implements
+// ConnectorChanges lists what changed since the ChangeToken of a discovery,
+// so the host does not page through every item at each run. Migrator applies
 // a plugin's embedded migrations to its own PostgreSQL schema through a
 // database/sql connection it opens with its own role and driver, and drops
 // the schema on uninstall; Up does nothing on an uninstall start, which the

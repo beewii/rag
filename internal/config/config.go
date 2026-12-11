@@ -165,6 +165,7 @@ type Config struct {
 	SourceCredentialRetiredKeys string `env:"SOURCE_CREDENTIAL_RETIRED_KEYS" envDefault:""`
 
 	SyncInterval          time.Duration `env:"SYNC_INTERVAL" envDefault:"1h"`
+	SyncFullInterval      time.Duration `env:"SYNC_FULL_INTERVAL" envDefault:"168h"`
 	SyncConcurrency       int           `env:"SYNC_CONCURRENCY" envDefault:"4"`
 	SyncTenantConcurrency int           `env:"SYNC_TENANT_CONCURRENCY" envDefault:"2"`
 	SyncLease             time.Duration `env:"SYNC_LEASE" envDefault:"5m"`
@@ -596,6 +597,9 @@ func (c Config) Validate() error {
 	}
 	if c.SyncInterval < 5*time.Minute || c.SyncInterval > 24*time.Hour {
 		errs = append(errs, errors.New("sync interval must be between 5 minutes and 24 hours"))
+	}
+	if c.SyncFullInterval < c.SyncInterval || c.SyncFullInterval > 90*24*time.Hour {
+		errs = append(errs, errors.New("sync full interval must be between the sync interval and 90 days"))
 	}
 	if c.SyncConcurrency < 1 || c.SyncConcurrency > 64 {
 		errs = append(errs, errors.New("sync concurrency must be between 1 and 64"))

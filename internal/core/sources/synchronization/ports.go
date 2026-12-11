@@ -26,8 +26,11 @@ type Claim struct {
 type Run struct {
 	ID      string
 	Trigger Trigger
+	Mode    Mode
 	// Cursor is where the discovery resumes; empty starts it.
 	Cursor string
+	// ChangeToken is where the changes of a ModeChanges run resume.
+	ChangeToken string
 	// Discovered is a run that walked every page of its discovery: it
 	// resumes with its sweep.
 	Discovered bool
@@ -49,9 +52,36 @@ type Page struct {
 	Entries       []catalog.Entry
 	// Next is the cursor after the page; empty ends the discovery.
 	Next string
+	// ChangeToken is the change token the last page reported, if any: the
+	// run keeps it once it succeeds, for the next one to read changes from.
+	ChangeToken string
 	// Changed holds the provider identifiers of the known entries whose
 	// content changed: their extraction is pending again.
 	Changed  []string
+	Counters Counters
+}
+
+// Changes is one committed page of a ModeChanges run.
+type Changes struct {
+	RunID string
+	// SourceVersion is the version of the source the changes were read
+	// with.
+	SourceVersion time.Time
+	// Entries are the items that appeared or changed, and Changed the
+	// provider identifiers of the known ones whose content changed.
+	Entries []catalog.Entry
+	Changed []string
+	// Removed are the entries Vanished returned, whose index content is
+	// deleted.
+	Removed []string
+	// Token is the change token after the page.
+	Token string
+	// Last ends the run: no other page follows now. Interval is then when
+	// the source is due again; a pending manual trigger makes it due at
+	// once.
+	Last     bool
+	Interval time.Duration
+	// Counters count the entries; the store counts the removals itself.
 	Counters Counters
 }
 
@@ -85,13 +115,17 @@ type Store interface {
 	// hold tenantLimit unexpired leases. Nothing due is ErrNothingDue.
 	Claim(ctx context.Context, lease time.Duration, tenantLimit int) (Claim, error)
 	// Begin resumes the run in progress of the claimed source, or starts one
-	// with the trigger the schedule holds, and renews the lease. A run whose
-	// source changed since it started restarts its discovery. A disabled
+	// with the trigger the schedule holds, and renews the lease. A new run
+	// reads changes when the latest ended run of the source left a change
+	// token for the same version of the source and followed a complete
+	// discovery that ended less than full ago; it walks a discovery
+	// otherwise. A run whose source changed since it started restarts as a
+	// discovery. A disabled
 	// source or a suspended owner is ErrInactive: Begin then ends its run in
 	// progress cancelled, makes the source due after interval and releases
 	// the lease. An absent source is domain.ErrNotFound and a deleted owner
 	// domain.ErrOwnerDeleted.
-	Begin(ctx context.Context, claim Claim, interval time.Duration) (Start, error)
+	Begin(ctx context.Context, claim Claim, interval, full time.Duration) (Start, error)
 	// Commit writes the entries of a page, moves the cursor of the run and
 	// adds to its counters in one transaction, and renews the lease. The
 	// last page, without Next, also records that the run walked its whole
@@ -116,9 +150,23 @@ type Store interface {
 	// the lease, in one transaction. It returns the newly missed count, and
 	// refuses while a removable entry remains.
 	Complete(ctx context.Context, claim Claim, sweep Sweep) (int, error)
-	// Restart clears the cursor and the counters of a run.
+	// Restart clears the cursor and the counters of a run, and makes it a
+	// discovery: the change token of a ModeChanges run is forgotten.
 	Restart(ctx context.Context, claim Claim, runID string) error
-	// Fail ends a run failed, clears its cursor, counts one more failure,
+	// Vanished returns the entries the source holds for the provider
+	// identifiers a page of changes reports removed. Like Removable, it
+	// makes the checks of Commit before any index content is deleted, and
+	// marks them for reprocessing.
+	Vanished(ctx context.Context, claim Claim, changes Changes, providerIDs []string) ([]string, error)
+	// CommitChanges writes the entries of a page of changes, deletes its
+	// Removed entries, moves the change token of the run and adds to its
+	// counters in one transaction. The last page also ends the run
+	// succeeded, clears the failures and releases the lease; any other
+	// renews the lease. It returns the count of entries deleted, and
+	// refuses as Commit does.
+	CommitChanges(ctx context.Context, claim Claim, changes Changes) (int, error)
+	// Fail ends a run failed, clears its cursor, and the change token of a
+	// discovery, which never swept, counts one more failure,
 	// makes the source due after Delay and releases the lease. A source that
 	// is disabled, or whose owner is suspended, ends its run cancelled
 	// instead, without a failure, due after Interval: Fail then returns
