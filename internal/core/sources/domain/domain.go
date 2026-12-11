@@ -427,7 +427,9 @@ type TestResult struct {
 type Capabilities struct {
 	// IncrementalChanges: the provider reports what changed since a change
 	// token, removals included, so a synchronization need not walk the
-	// whole source.
+	// whole source. A provider whose locations differ, as the connector
+	// plugins, declares it and refuses the change token of one that does
+	// not: domain.ErrChangesRefused is then the absent capability.
 	IncrementalChanges bool
 	ChangeEvents       bool
 	NativePermissions  bool

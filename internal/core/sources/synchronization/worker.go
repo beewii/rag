@@ -166,8 +166,8 @@ func (w *Worker) synchronize(ctx context.Context, claim Claim) {
 				run.Mode, run.ChangeToken, run.Cursor, run.Counters = ModeDiscovery, "", "", Counters{}
 				continue
 			}
-			if err == nil && (page.Next == "" || len(page.Next) > MaxChangeTokenBytes || page.More && len(page.Changes) == 0 && page.Next == run.ChangeToken) {
-				// The last case would read the same empty page for ever.
+			if err == nil && (page.Next == "" || len(page.Next) > MaxChangeTokenBytes || page.More && page.Next == run.ChangeToken) {
+				// The last case would read the same page for ever.
 				err = errors.New("change token missing, too long or not moving")
 			}
 			if err != nil {
@@ -231,8 +231,9 @@ func (w *Worker) synchronize(ctx context.Context, claim Claim) {
 			run.Cursor, run.Counters = "", Counters{}
 			continue
 		}
-		if !w.listsChanges(source) || len(page.ChangeToken) > MaxChangeTokenBytes {
-			// Without a usable token the next run is a discovery again.
+		if !w.listsChanges(source) || len(page.ChangeToken) > MaxChangeTokenBytes || page.Next != "" {
+			// Without a usable token the next run is a discovery again. A
+			// token before the last page names a listing that is not over.
 			page.ChangeToken = ""
 		}
 		if err == nil && len(page.Next) > MaxCursorBytes {
@@ -405,6 +406,7 @@ func (w *Worker) changes(ctx context.Context, claim Claim, runID string, source 
 	var (
 		items   []domain.Item
 		removed []string
+		skipped int
 	)
 	for index, change := range page.Changes {
 		switch {
@@ -413,7 +415,12 @@ func (w *Worker) changes(ctx context.Context, claim Claim, runID string, source 
 			items = append(items, change.Item)
 		case change.Item.ID != "" && len(change.Item.ID) <= catalog.MaxProviderIDBytes:
 			removed = append(removed, change.Item.ID)
+		default:
+			skipped++
 		}
+	}
+	if skipped > 0 {
+		w.logger.WarnContext(ctx, "removals left out of the changes", "source_id", claim.SourceID, "run_id", runID, "count", skipped)
 	}
 	var err error
 	if commit.Entries, commit.Changed, commit.Counters, err = w.entries(ctx, claim, runID, source, items); err != nil {

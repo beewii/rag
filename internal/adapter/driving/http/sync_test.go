@@ -107,7 +107,7 @@ func TestSyncScreensRenderDocumentAndFragment(t *testing.T) {
 	for path, want := range map[string][]string{
 		item + "/catalog": {"Catalog", "contract-ada.pdf", "q4/contract-ada.pdf", "2.5 MB", "application/pdf", "Changed", "Missed by the last discovery",
 			`name="state"`, `name="missed"`, `datetime="2026-11-13T07:00:00Z"`, "Documents of Contracts", `href="` + item + `"`},
-		item + "/runs": {"Sync runs", `href="` + item + `/runs/` + httpRunID + `"`, "Manual", "Scheduled", "Succeeded", "Failed", "1 min 35 s", "4 s", "1,204",
+		item + "/runs": {"Sync runs", `href="` + item + `/runs/` + httpRunID + `"`, "Manual", "Scheduled", "Reading", "Reported changes", "Complete discovery", "Succeeded", "Failed", "1 min 35 s", "4 s", "1,204",
 			"Permission missing", "None", `action="` + item + `/sync"`, "Synchronize now"},
 		item + "/runs/" + httpRunID:     {"Sync run", "Manual", "Reading", "Reported changes", "2026-11-13 08:00 UTC", "2026-11-13 08:01 UTC", "1 min 35 s", "Seen", "1,204", "1,199", "Newly missed", "Removed", `href="` + item + `/runs"`},
 		item + "/runs/" + httpFailedRun: {"This run failed: Permission missing.", "Scheduled", "Complete discovery"},

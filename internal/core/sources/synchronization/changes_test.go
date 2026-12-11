@@ -141,6 +141,15 @@ func TestADiscoveryKeepsTheChangeTokenOfItsLastPage(t *testing.T) {
 	if len(h.store.commits) != 2 || h.store.commits[0].ChangeToken != "" || h.store.commits[1].ChangeToken != "token-1" || !h.store.succeeded() {
 		t.Fatalf("commits = %+v", h.store.commits)
 	}
+	// A token before the last page is dropped, not refused with its page.
+	h, _ = newChangesHarness(t, nil)
+	h.store.begin = nil
+	h.connector.pages[""] = domain.Page{Items: []domain.Item{item("a")}, Next: "cursor-1", ChangeToken: "token-0"}
+	h.connector.pages["cursor-1"] = domain.Page{Items: []domain.Item{item("b")}}
+	h.worker.Process(t.Context(), h.claim)
+	if len(h.store.commits) != 2 || h.store.commits[0].ChangeToken != "" || h.store.commits[1].ChangeToken != "" || !h.store.succeeded() {
+		t.Fatalf("commits = %+v", h.store.commits)
+	}
 	// A token longer than a run keeps is dropped: the next run discovers.
 	h, _ = newChangesHarness(t, nil)
 	h.store.begin = nil
@@ -153,9 +162,10 @@ func TestADiscoveryKeepsTheChangeTokenOfItsLastPage(t *testing.T) {
 
 func TestAFailedPageOfChangesFailsTheRun(t *testing.T) {
 	cases := map[string]domain.ChangePage{
-		"no next token":      {Changes: []domain.Change{{Item: item("a")}}},
-		"a token too long":   {Next: string(make([]byte, MaxChangeTokenBytes+1))},
-		"a page that stalls": {Next: "token-1", More: true},
+		"no next token":                 {Changes: []domain.Change{{Item: item("a")}}},
+		"a token too long":              {Next: string(make([]byte, MaxChangeTokenBytes+1))},
+		"a page that stalls":            {Next: "token-1", More: true},
+		"a page of changes that stalls": {Next: "token-1", More: true, Changes: []domain.Change{{Item: item("a")}}},
 	}
 	for name, page := range cases {
 		h, connector := newChangesHarness(t, nil)

@@ -253,6 +253,9 @@ func (c *Connector) Changes(ctx context.Context, scope domain.Scope, source doma
 			page.Changes = append(page.Changes, domain.Change{Item: itemOf(change.GetItem())})
 		case change.GetRemovedId() != "":
 			page.Changes = append(page.Changes, domain.Change{Item: domain.Item{ID: change.GetRemovedId()}, Removed: true})
+		default:
+			// A change that says nothing would be lost with its token.
+			return domain.ChangePage{}, domain.ErrChangesRefused
 		}
 	}
 	return page, nil

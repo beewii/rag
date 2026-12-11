@@ -261,6 +261,9 @@ templ runsMain(state runsState) {
 								{ t(ctx, "sync.run.trigger") }
 							}
 							@table.Head() {
+								{ t(ctx, "sync.run.mode") }
+							}
+							@table.Head() {
 								{ t(ctx, "sync.run.state") }
 							}
 							@table.Head() {
@@ -284,6 +287,9 @@ templ runsMain(state runsState) {
 								}
 								@table.Cell() {
 									{ t(ctx, "sync.trigger."+string(run.Trigger)) }
+								}
+								@table.Cell() {
+									{ t(ctx, "sync.mode."+string(run.Mode)) }
 								}
 								@table.Cell() {
 									@runStateBadge(run.State)

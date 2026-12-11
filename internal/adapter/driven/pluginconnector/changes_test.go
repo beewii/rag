@@ -70,6 +70,11 @@ func TestChangesAreRefusedRatherThanGuessed(t *testing.T) {
 	if _, err := f.connector.Changes(t.Context(), scope(t, tenant), source(), domain.Credential{}, "token-1", 10); !errors.As(err, &failed) || failed.Outcome() != domain.TestFailed {
 		t.Fatalf("an incomplete item: %v", err)
 	}
+	// A change that says nothing would be lost with the token that follows.
+	f.drive.changes.Changes = []pluginsdk.ConnectorChange{{Removed: true}}
+	if _, err := f.connector.Changes(t.Context(), scope(t, tenant), source(), domain.Credential{}, "token-1", 10); !errors.Is(err, domain.ErrChangesRefused) {
+		t.Fatalf("an empty change: %v", err)
+	}
 	// No token: the plugin is not asked.
 	f.drive.locations = nil
 	if _, err := f.connector.Changes(t.Context(), scope(t, tenant), source(), domain.Credential{}, "", 10); !errors.Is(err, domain.ErrChangesRefused) || len(f.drive.locations) != 0 {
