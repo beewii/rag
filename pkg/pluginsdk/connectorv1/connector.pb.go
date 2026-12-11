@@ -559,7 +559,8 @@ type DiscoverResponse struct {
 	NextCursor string `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
 	// change_token, on the last page only, is where the changes of the
 	// location start for this listing: every change made since its first page
-	// was asked for comes after it. Empty when the plugin reports no changes.
+	// was asked for comes after it. Empty when the plugin reports no changes:
+	// a plugin that does not serve Changes never sends one.
 	ChangeToken   string `protobuf:"bytes,3,opt,name=change_token,json=changeToken,proto3" json:"change_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

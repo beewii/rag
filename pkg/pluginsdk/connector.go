@@ -94,7 +94,8 @@ type ConnectorPage struct {
 	// ChangeToken, on the last page of a ConnectorChanges, is where the
 	// changes of the location start for this listing: the plugin takes it
 	// before it reads the first page, so that no change made during the
-	// listing is lost.
+	// listing is lost. It is not sent for a Connector that does not
+	// implement ConnectorChanges, which could never read it.
 	ChangeToken string
 }
 
@@ -189,7 +190,12 @@ func (s *connectorServer) Discover(ctx context.Context, request *connectorv1.Dis
 	if err != nil {
 		return nil, connectorStatus(err)
 	}
-	response := &connectorv1.DiscoverResponse{Items: make([]*connectorv1.Item, len(page.Items)), NextCursor: page.Next, ChangeToken: page.ChangeToken}
+	response := &connectorv1.DiscoverResponse{Items: make([]*connectorv1.Item, len(page.Items)), NextCursor: page.Next}
+	if _, ok := s.impl.(ConnectorChanges); ok {
+		// A token the plugin cannot read would cost the host a refused
+		// call at every run.
+		response.ChangeToken = page.ChangeToken
+	}
 	for index, item := range page.Items {
 		response.Items[index] = connectorItem(item)
 	}

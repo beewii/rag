@@ -618,7 +618,8 @@ and the plugin implements `pluginsdk.Connector`:
 A connector may also list changes, so that the host does not walk the whole
 location at every run. It returns a `ChangeToken` with the last page of
 `Discover`, naming the state of the location when the listing started, and
-implements `pluginsdk.ConnectorChanges`:
+implements `pluginsdk.ConnectorChanges`; the SDK sends no token for a
+connector that does not, and a plugin never sends one it cannot read:
 
 | Method | Contract |
 | --- | --- |

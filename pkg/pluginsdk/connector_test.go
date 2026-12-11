@@ -79,10 +79,17 @@ func (c *changingConnector) Changes(_ context.Context, _ ConnectorLocation, toke
 	return c.changes, c.err
 }
 
-func TestConnectorServiceCarriesTheChangeTokenOfADiscovery(t *testing.T) {
-	server := NewConnectorService(silentConnector{page: ConnectorPage{Items: []ConnectorItem{{ID: "a"}}, ChangeToken: "token-1"}}).Impl.(connectorv1.ConnectorServer)
+func TestConnectorServiceCarriesTheChangeTokenOfAConnectorThatReportsChanges(t *testing.T) {
+	page := ConnectorPage{Items: []ConnectorItem{{ID: "a"}}, ChangeToken: "token-1"}
+	server := NewConnectorService(&changingConnector{silentConnector: silentConnector{page: page}}).Impl.(connectorv1.ConnectorServer)
 	response, err := server.Discover(t.Context(), &connectorv1.DiscoverRequest{})
 	if err != nil || response.GetChangeToken() != "token-1" || len(response.GetItems()) != 1 {
+		t.Fatalf("response = %v, %v", response, err)
+	}
+	// The token of a connector that serves no changes could never be read.
+	server = NewConnectorService(silentConnector{page: page}).Impl.(connectorv1.ConnectorServer)
+	response, err = server.Discover(t.Context(), &connectorv1.DiscoverRequest{})
+	if err != nil || response.GetChangeToken() != "" || len(response.GetItems()) != 1 {
 		t.Fatalf("response = %v, %v", response, err)
 	}
 }
