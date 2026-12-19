@@ -213,6 +213,8 @@ plugin-%: generate
 build-server:
 	mkdir -p $(dir $(BINARY))
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/rag
+	@# Without the experiment the build succeeds and OCR is only slower.
+	@$(GO) version -m $(BINARY) | grep -q 'GOEXPERIMENT=.*simd' || { echo '$(BINARY) is built without GOEXPERIMENT=simd'; exit 1; }
 
 docker-build:
 	docker build \

@@ -50,6 +50,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
     -o /out/rag \
     ./cmd/rag
+# Without the experiment the build succeeds and OCR is only slower.
+RUN go version -m /out/rag | grep -q 'GOEXPERIMENT=.*simd'
 # After the server, so a plugin change keeps the layers above. Same flags as
 # make plugin-%.
 COPY plugins ./plugins
