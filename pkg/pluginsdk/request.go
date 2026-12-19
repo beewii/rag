@@ -22,6 +22,9 @@ const (
 	// HeaderTheme is the theme the viewer chose: light, dark, or system,
 	// which leaves the operating system in charge.
 	HeaderTheme = "X-Plugin-Theme"
+	// HeaderOrigin is the public origin the request reached the host on,
+	// such as https://acme.example.com: the base origin or a tenant host.
+	HeaderOrigin = "X-Plugin-Origin"
 	// HeaderPrincipalID and HeaderPlatformRole state the platform
 	// administrator on a platform console page, which names no tenant or
 	// user.
@@ -44,7 +47,11 @@ const (
 // TenantID and UserID, and a member page OrganizationID too; a platform
 // console page carries PrincipalID and PlatformRole instead, and a principal
 // page PrincipalID only. Permissions are the declared permissions the
-// visitor is granted there, checked by the host on every request.
+// visitor is granted there, checked by the host on every request. Origin is
+// the public origin of the host the request reached, the base origin or a
+// tenant host, without a trailing slash: with BasePath it makes the absolute
+// address an external service calls back, which the plugin never reads from
+// the request itself.
 type Request struct {
 	TenantID       string
 	UserID         string
@@ -57,6 +64,7 @@ type Request struct {
 	RequestID      string
 	SourceURL      string
 	Theme          string
+	Origin         string
 }
 
 // HasPermission reports whether the visitor is granted the declared

@@ -238,6 +238,7 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		"X-Plugin-Source-URL": "https://git.example.test/app",
 		"X-Plugin-Token":      "s3cret",
 		"X-Plugin-Theme":      "dark",
+		"X-Plugin-Origin":     "http://demo.localhost:8080",
 		"Hx-Target":           "#main",
 		"Hx-Request":          "true",
 	} {

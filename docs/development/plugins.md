@@ -697,7 +697,10 @@ body, and these headers:
 - injected: the identity headers of the mount, `X-Plugin-Permissions` on a
   signed-in mount, `X-Plugin-Locale`, `X-Plugin-Base-Path` (the mount),
   `X-Plugin-Request-Id`, `X-Plugin-Source-URL`, `X-Plugin-Theme` (`light`,
-  `dark` or `system`, the viewer's choice) and `X-Plugin-Token`;
+  `dark` or `system`, the viewer's choice), `X-Plugin-Origin` (the public
+  origin of the host the request reached, such as `https://acme.example.com`,
+  built from the scheme and port of `RAG_BASE_URL` and the resolved host
+  name, never from a forwarded header) and `X-Plugin-Token`;
 - removed from the client request: every `X-Plugin-*` header, `Cookie`,
   `Authorization`, `Proxy-Authorization` and any trailer, so the plugin
   never sees the session, and `Accept-Encoding`, `Range` and `If-Range` for
@@ -785,6 +788,11 @@ base host. The plugin receives the path with its declared prefix, such as
 `/pricing/annual`, and `X-Plugin-Base-Path` is `/` for a direct claim or
 `/p/<plugin>/`. Public routes stay served in managed mode: only the platform
 console is standalone.
+
+The address an external service calls back is `Request.Origin`, then the
+public path: a tenant plugin registers one per tenant host, such as
+`https://acme.example.com/p/<plugin>/callback`, and reads the origin on the
+signed-in page that starts the exchange.
 
 - A direct claim on a path the host keeps (`admin`, `api`, `assets`, `auth`,
   `health`, `home`, `locale`, `me`, `o`, `oauth`, `oidc`, `organizations`,
