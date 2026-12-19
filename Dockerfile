@@ -27,6 +27,8 @@ WORKDIR /src
 COPY go.mod go.sum Makefile ./
 COPY pkg/pluginsdk/go.mod pkg/pluginsdk/go.sum ./pkg/pluginsdk/
 COPY --from=gomod /go/pkg/mod /go/pkg/mod
+# As the Makefile sets it: the vector operations of OCR need Go's SIMD.
+ENV GOEXPERIMENT=simd
 RUN make tools/templ/bin/templ
 # Same flags as the final build, which reuses this compilation.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath std
