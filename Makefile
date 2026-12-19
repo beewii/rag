@@ -3,6 +3,10 @@ SHELL := /bin/bash
 GOCACHE ?= $(CURDIR)/.tmp/go-build
 STATICCHECK_CACHE ?= $(CURDIR)/.tmp/staticcheck
 GO := env GOCACHE=$(GOCACHE) go
+# OCR runs on indecis, which relies on Go's experimental SIMD: without it the
+# vector operations fall back to scalar code. The Dockerfile sets the same.
+GOEXPERIMENT ?= simd
+export GOEXPERIMENT
 BINARY := bin/rag
 TEMPL := tools/templ/bin/templ
 SHADCN_TEMPL := tools/shadcn-templ/bin/shadcn-templ
@@ -209,6 +213,8 @@ plugin-%: generate
 build-server:
 	mkdir -p $(dir $(BINARY))
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/rag
+	@# Without the experiment the build succeeds and OCR is only slower.
+	@$(GO) version -m $(BINARY) | grep -q 'GOEXPERIMENT=.*simd' || { echo '$(BINARY) is built without GOEXPERIMENT=simd'; exit 1; }
 
 docker-build:
 	docker build \

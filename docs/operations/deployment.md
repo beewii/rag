@@ -146,6 +146,11 @@ sha256sum -c SHA256SUMS && tar xzf indecis-ocr-models-v0.1.0.tar.gz
 Use the version of `github.com/beewii/indecis-ocr` that `go.mod` pins.
 Without the models, a scanned page or an image fails with `ocr_unavailable`.
 
+The image and every Go build of the `Makefile` run with `GOEXPERIMENT=simd`,
+the experimental SIMD of Go that indecis vectorizes OCR with. A build without
+it reads the same text, slower, so the image build and `make build-server`
+fail when the binary lacks the setting, which `go version -m` shows.
+
 ## Source connectors
 
 Source connectors dial only the private networks `RAG_SOURCE_ALLOWED_NETWORKS`

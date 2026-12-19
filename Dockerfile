@@ -27,6 +27,8 @@ WORKDIR /src
 COPY go.mod go.sum Makefile ./
 COPY pkg/pluginsdk/go.mod pkg/pluginsdk/go.sum ./pkg/pluginsdk/
 COPY --from=gomod /go/pkg/mod /go/pkg/mod
+# As the Makefile sets it: the vector operations of OCR need Go's SIMD.
+ENV GOEXPERIMENT=simd
 RUN make tools/templ/bin/templ
 # Same flags as the final build, which reuses this compilation.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath std
@@ -48,6 +50,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
     -o /out/rag \
     ./cmd/rag
+# Without the experiment the build succeeds and OCR is only slower.
+RUN go version -m /out/rag | grep -q 'GOEXPERIMENT=.*simd'
 # After the server, so a plugin change keeps the layers above. Same flags as
 # make plugin-%.
 COPY plugins ./plugins
