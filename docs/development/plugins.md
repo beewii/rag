@@ -103,7 +103,8 @@ validates and records it (`Plugin.Manifest` of `pluginhost`) and serves:
 A route may answer its content, which the host [frames](#framed-pages) in its
 shell, or set `FullDocument` and answer a whole document; an anonymous route
 always sets it. The host refuses any other declaration until it serves it: a
-route on the other host of its scope, a principal route of a tenant plugin, a
+route on the other host of its scope, except an anonymous route of a tenant
+plugin on the base host, a principal route of a tenant plugin, a
 member route of a platform plugin, a navigation entry that leads to an
 anonymous route, a slot of a platform plugin or one the host does not render,
 and any command other than the [tenancy commands](#tenancy-commands). No
@@ -112,7 +113,7 @@ plugin runs with part of its manifest ignored.
 | Field | Meaning and rule |
 | --- | --- |
 | `Scope` | `ScopeTenant` (what an unspecified scope, the zero value, is read as) serves the tenants that enable it; `ScopePlatform` serves the platform only and stays invisible to tenants. Any other value is refused. |
-| `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required), `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required), `Permission` and `FullDocument`. A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A member or administration route names a declared permission, a principal route may, an anonymous route names none. A tenant plugin declares no base-host route, and a plugin with routes must serve a UI. |
+| `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required), `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required), `Permission` and `FullDocument`. A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A member or administration route names a declared permission, a principal route may, an anonymous route names none. On the base host a tenant plugin declares anonymous routes only, served under `/p/<plugin>/`, and a plugin with routes must serve a UI. |
 | `Permissions` | `Key`, a dotted lower-case action unique in the plugin, such as `invoices.read`, at most 200 characters, and `DefaultRoles`, roles the host grants: `tenant:owner`, `tenant:member`, `organization:owner`, `organization:admin`, `organization:member` or `admin:platform` (the `Role*` constants). |
 | `Navigation` | `Label` by language tag, with a non-empty `en`; `Path`, a route prefix or a path below one; `Permission`, empty or a declared key. |
 | `Slots` | `Name`, `SlotTenantHome` (`tenant.home`) or `SlotTenantConsoleOverview` (`tenant.console.overview`), once each, and `Permission`, empty or a declared key. A tenant plugin only. |

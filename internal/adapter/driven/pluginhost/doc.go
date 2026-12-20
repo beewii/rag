@@ -17,8 +17,8 @@
 //
 // The manifest of the descriptor is validated before the Host service starts
 // for the plugin: an unspecified scope is TENANT, every enum must hold a
-// defined value, a TENANT plugin declares anonymous routes only on the base
-// host and no command,
+// defined value, a TENANT plugin declares on the base host anonymous routes
+// only, and no command,
 // a member or administration route names a declared permission and an
 // anonymous one none, and prefixes, permissions, navigation, slots, event
 // types, origins (https and a lower-case DNS name, never an IP address) and
