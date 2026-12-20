@@ -134,3 +134,46 @@ jobs:
           name: rag-sbom-${{ github.ref_name }}
           path: rag.sbom.cdx.json
           retention-days: 90
+
+  # The compact embedding model indecis-serve loads in production, built
+  # from pinned inputs and attached to the GitHub release of the tag. It
+  # runs after the image: the tag is checked there.
+  model:
+    name: Publish embedding model
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build compact model
+        run: scripts/indecis/compact-model.sh dist
+
+      # Verifiable by anyone: gh attestation verify <archive> -R <repository>
+      - name: Attest model provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+
+      # The release of the tag is created if it does not exist yet; a rerun
+      # replaces the files.
+      - name: Attach model to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            flags=(--verify-tag --title "$TAG" --generate-notes)
+            case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+            gh release create "$TAG" "${flags[@]}"
+          fi
+          gh release upload "$TAG" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber
