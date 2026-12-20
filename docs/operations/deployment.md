@@ -130,6 +130,27 @@ runs beside RAG and names with `RAG_EMBEDDING_URL` and
 queue, and the retrieval API answers `unavailable`. The model of the served
 profile must match the one indecis-serve exposes.
 
+Serve the compact model each release attaches to its GitHub release, not the
+raw Hugging Face one: indecis decodes a raw model to float32 at load time,
+about 510 MB of memory, and maps a compact one, about 30 MB, for the same
+retrieval quality. The archive holds the files of the model at its root:
+
+```bash
+mkdir -p /srv/indecis/bekko-embedding-v1-a25m && cd /srv/indecis
+for file in bekko-embedding-v1-a25m-compact.tar.gz bekko-embedding-v1-a25m-compact.tar.gz.sha256; do
+  curl -fsSLO "https://github.com/beewii/rag/releases/download/<version>/$file"
+done
+sha256sum -c bekko-embedding-v1-a25m-compact.tar.gz.sha256
+tar xzf bekko-embedding-v1-a25m-compact.tar.gz -C bekko-embedding-v1-a25m
+indecis-serve -model bekko-embedding-v1-a25m=/srv/indecis/bekko-embedding-v1-a25m -max-len 512
+```
+
+`scripts/indecis/compact-model.sh` builds it from a pinned Hugging Face
+revision and a pinned indecis release; the archive only changes with those
+pins. The table of the compact model is in int8: its vectors differ slightly
+from those of the raw model, so index and query with the same one, and
+reindex when moving from one to the other.
+
 ## OCR models
 
 OCR reads the models of an indecis-ocr release, which RAG does not ship.
