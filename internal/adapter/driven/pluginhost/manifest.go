@@ -215,9 +215,12 @@ func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 		served = map[pluginv1.RouteAccess]bool{pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS: true, pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN: true, pluginv1.RouteAccess_ROUTE_ACCESS_PRINCIPAL: true}
 	}
 	for i, route := range descriptor.GetRoutes() {
-		// validateManifest left a tenant plugin anonymous routes only there.
+		// A tenant plugin serves anonymous routes only there, which name no
+		// tenant.
 		tenantOnBase := descriptor.GetScope() != pluginv1.Scope_SCOPE_PLATFORM && route.GetHost() == pluginv1.RouteHost_ROUTE_HOST_BASE
 		switch {
+		case tenantOnBase && route.GetAccess() != pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS:
+			return fmt.Errorf("routes[%d].host: this host serves a tenant plugin anonymous routes only on its base host", i)
 		case route.GetHost() != consoleHost && !tenantOnBase:
 			return fmt.Errorf("routes[%d].host: this host serves a %s plugin on its %s only", i, scopeWord(descriptor.GetScope()), hostWord(consoleHost))
 		case !served[route.GetAccess()]:

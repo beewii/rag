@@ -358,8 +358,10 @@ reports it. The host mounts the signed-in routes by scope and access:
 | platform | admin | `/platform/plugins/<name>/` on the base host, standalone mode only | `admin:platform` | `admin:platform` | `X-Plugin-Principal-Id`, `X-Plugin-Platform-Role` |
 | platform | principal | `/me/plugins/<name>/` on the base host | any signed-in principal | `admin:platform` for the platform administrator of a standalone deployment, none otherwise | `X-Plugin-Principal-Id` |
 
-A tenant plugin is served only to the tenants it is
-[active](#activation-and-lifecycle-hooks) for.
+A tenant plugin is served on a tenant host only to the tenants it is
+[active](#activation-and-lifecycle-hooks) for; its
+[public routes](#public-routes) on the base host name no tenant and are
+served without one.
 A principal page names no tenant, user, organization or platform role, even
 when the session has selected a tenant. A plugin of the other scope is 404
 under a mount, like an unknown one, so a platform plugin stays invisible to

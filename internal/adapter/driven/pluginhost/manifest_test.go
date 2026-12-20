@@ -198,6 +198,7 @@ func TestRefuseUnserved(t *testing.T) {
 		"tenant console":           {&pluginv1.Descriptor{Scope: tenantScope, Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess)}}, ""},
 		"tenant public":            {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess), page("/pricing", tenantHost, anonymous)}}, ""},
 		"tenant base public":       {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/", tenantHost, adminAccess), page("/callback", baseHost, anonymous)}}, ""},
+		"tenant base member":       {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/m", baseHost, member)}}, "anonymous routes only on its base host"},
 		"tenant base framed":       {&pluginv1.Descriptor{Routes: []*pluginv1.Route{framed("/callback", baseHost, anonymous)}}, "routes[0].full_document: an anonymous route answers a whole document"},
 		"tenant base navigation":   {&pluginv1.Descriptor{Routes: []*pluginv1.Route{page("/callback", baseHost, anonymous)}, Navigation: []*pluginv1.NavigationEntry{{Label: map[string]string{"en": "x"}, Path: "/callback"}}}, "leads to no signed-in route"},
 		"platform console":         {&pluginv1.Descriptor{Scope: platformScope, Routes: []*pluginv1.Route{page("/", baseHost, adminAccess)}}, ""},

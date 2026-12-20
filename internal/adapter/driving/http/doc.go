@@ -61,7 +61,8 @@
 // without it no tenant plugin is active. A tenant plugin that is not active
 // for the tenant of the request is 404 on its signed-in and public tenant
 // mounts before it is resolved (503 when the activations cannot be read), and
-// its navigation entries and console link are hidden.
+// its navigation entries and console link are hidden. Its public routes on
+// the base host name no tenant, so no activation decides there.
 //
 // With Options.PluginSlots, the organization home renders the tenant.home
 // slot for every member, and GET /admin the tenant.console.overview slot,
@@ -134,9 +135,9 @@
 // plugin host lists, after every host route and before the not-found
 // fallbacks. Only anonymous routes of plugins with a UI are public. A
 // platform plugin claims the base root (exact) and first-level base paths
-// directly; every other route is /p/<plugin><prefix>, on tenant hosts for a
-// tenant plugin and on the base host for a platform one, which never serves a
-// tenant host. A direct claim whose first segment is reserved
+// directly; every other route is /p/<plugin><prefix>, on the host its
+// declaration names: a tenant host or the base host for a tenant plugin, the
+// base host for a platform one, which never serves a tenant host. A direct claim whose first segment is reserved
 // (reservedPluginPaths, /api included) or starts a base-mux pattern (routeMux
 // records the first segment of every host pattern) is refused, and two
 // plugins claiming one path on one host are both refused; each refusal is a
