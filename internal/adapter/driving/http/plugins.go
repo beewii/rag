@@ -366,6 +366,9 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 			out.Header.Set(pluginsdk.HeaderRequestID, requestID)
 			out.Header.Set(pluginsdk.HeaderSourceURL, h.sourceCodeURL)
 			out.Header.Set(pluginsdk.HeaderTheme, themeFromContext(r.Context()))
+			// The host of the request named the base origin or an active
+			// tenant, or dispatch would not have routed it here.
+			out.Header.Set(pluginsdk.HeaderOrigin, h.trustedTenantURL(tenantHostname(r), ""))
 			out.Header.Set(pluginsdk.HeaderToken, target.Token)
 			if !mount.public {
 				out.Header.Set(pluginsdk.HeaderPermissions, strings.Join(permissions, ","))

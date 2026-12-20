@@ -203,7 +203,7 @@ func TestPublicPluginPagesOnTenantHosts(t *testing.T) {
 		}
 	}
 	received := upstream.requests[0]
-	if received.Header.Get("X-Plugin-Tenant-Id") != httpTenantID || received.Header.Get("X-Plugin-User-Id") != "" || received.Header.Get("Cookie") != "" || received.URL.RawQuery != "page=2" || received.Header.Get("X-Plugin-Base-Path") != "/p/store/" {
+	if received.Header.Get("X-Plugin-Tenant-Id") != httpTenantID || received.Header.Get("X-Plugin-User-Id") != "" || received.Header.Get("Cookie") != "" || received.URL.RawQuery != "page=2" || received.Header.Get("X-Plugin-Base-Path") != "/p/store/" || received.Header.Get("X-Plugin-Origin") != "http://demo.localhost:8080" {
 		t.Fatalf("forwarded %v %q", received.Header, received.URL.RawQuery)
 	}
 	// The tenant home stays the host's, and the route is not on the base host.
