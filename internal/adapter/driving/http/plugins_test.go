@@ -198,6 +198,7 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		request.Header.Set("Authorization", "Bearer client")
 		request.Header.Set("X-Plugin-Tenant-Id", "forged")
 		request.Header.Set("X-Plugin-Token", "forged")
+		request.Header.Set("X-Plugin-Origin", "https://evil.example")
 		request.Header["x-plugin-foo"] = []string{"forged"}
 		request.Header.Set("HX-Target", "#main")
 		request.AddCookie(&http.Cookie{Name: developmentThemeCookieName, Value: "dark"})
