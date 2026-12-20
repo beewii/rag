@@ -90,7 +90,8 @@ validates and records it (`Plugin.Manifest` of `pluginhost`) and serves:
 - the tenant and platform scopes;
 - for a tenant plugin, on the tenant host: administration routes under
   `/plugins/<name>/`, member routes under `/o/<organization>/plugins/<name>/`
-  and anonymous routes as [public routes](#public-routes);
+  and anonymous routes as [public routes](#public-routes), and on the base
+  host anonymous routes only, as public routes that name no tenant;
 - for a platform plugin, on the base host: administration routes under
   `/platform/plugins/<name>/`, principal routes under `/me/plugins/<name>/`
   and anonymous routes as public routes;
@@ -700,7 +701,8 @@ body, and these headers:
   `dark` or `system`, the viewer's choice), `X-Plugin-Origin` (the public
   origin of the host the request reached, such as `https://acme.example.com`,
   built from the scheme and port of `RAG_BASE_URL` and the resolved host
-  name, never from a forwarded header) and `X-Plugin-Token`;
+  name, never from a forwarded header), `X-Plugin-Base-Origin` (the public origin
+  of the base host, `RAG_BASE_URL`) and `X-Plugin-Token`;
 - removed from the client request: every `X-Plugin-*` header, `Cookie`,
   `Authorization`, `Proxy-Authorization` and any trailer, so the plugin
   never sees the session, and `Accept-Encoding`, `Range` and `If-Range` for
@@ -782,17 +784,26 @@ mounts them when it starts:
 | --- | --- | --- |
 | platform | base | `/` (the root exactly) and `/<segment>` (with what lies below) directly, any deeper prefix at `/p/<plugin><prefix>` |
 | tenant | tenant | `/p/<plugin><prefix>` on every active tenant host |
+| tenant | base | `/p/<plugin><prefix>`, never a direct claim |
 
-A platform plugin never serves a tenant host, and a tenant plugin never the
-base host. The plugin receives the path with its declared prefix, such as
+A platform plugin never serves a tenant host. A tenant plugin serves the
+base host through anonymous routes only: such a route names no tenant, so it
+is served whether or not a tenant enabled the plugin, and the Host service
+still checks the activation of every tenant the plugin then names. The plugin receives the path with its declared prefix, such as
 `/pricing/annual`, and `X-Plugin-Base-Path` is `/` for a direct claim or
 `/p/<plugin>/`. Public routes stay served in managed mode: only the platform
 console is standalone.
 
-The address an external service calls back is `Request.Origin`, then the
-public path: a tenant plugin registers one per tenant host, such as
-`https://acme.example.com/p/<plugin>/callback`, and reads the origin on the
-signed-in page that starts the exchange.
+The address an external service calls back is an origin the host states,
+then the public path, read on the signed-in page that starts the exchange.
+With `Request.Origin` it is one address per tenant host, such as
+`https://acme.example.com/p/<plugin>/callback`. With `Request.BaseOrigin`
+and a route on the base host it is one address for every tenant, such as
+`https://example.com/p/<plugin>/callback`, which suits a service where each
+address is registered by hand: the request then names no tenant, so the
+plugin carries the tenant in a value it can check, such as a `state`
+parameter whose random part it kept in the secrets of that tenant, and
+treats everything else in the request as anyone's.
 
 - A direct claim on a path the host keeps (`admin`, `api`, `assets`, `auth`,
   `health`, `home`, `locale`, `me`, `o`, `oauth`, `oidc`, `organizations`,

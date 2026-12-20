@@ -611,3 +611,51 @@ func TestRefusedPluginRedirectLogsItsOriginOnly(t *testing.T) {
 		t.Fatalf("log:\n%s", logs)
 	}
 }
+
+func TestTenantPluginServesTheBaseHostWithoutATenant(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "store "+r.URL.Path) })
+	base, tenant := pluginsdk.RouteHostBase, pluginsdk.RouteHostTenant
+	handler, _ := newPublicPluginHandler(t, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}, plugins: []PluginInfo{
+		tenantPlugin("store", anonymous("/callback", base), anonymous("/catalog", tenant)),
+	}})
+	request := publicRequest(http.MethodGet, "http://app.localhost:8080/p/store/callback?state=s", nil, false)
+	request.Header.Set("X-Plugin-Tenant-Id", "forged")
+	request.AddCookie(session())
+	if response := serve(handler, request); response.Code != http.StatusOK || response.Body.String() != "store /callback" {
+		t.Fatalf("base host: %d %q", response.Code, response.Body)
+	}
+	received := upstream.requests[0]
+	for header, want := range map[string]string{
+		"X-Plugin-Tenant-Id":   "",
+		"X-Plugin-User-Id":     "",
+		"Cookie":               "",
+		"X-Plugin-Base-Path":   "/p/store/",
+		"X-Plugin-Origin":      "http://app.localhost:8080",
+		"X-Plugin-Base-Origin": "http://app.localhost:8080",
+	} {
+		if got := received.Header.Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	// Each host serves the routes declared for it only, and a base route
+	// is never a direct claim.
+	for _, address := range []string{
+		"http://app.localhost:8080/p/store/catalog",
+		"http://app.localhost:8080/callback",
+		"http://demo.localhost/p/store/callback",
+	} {
+		if response := serve(handler, publicRequest(http.MethodGet, address, nil, false)); response.Code == http.StatusOK {
+			t.Errorf("%s: %d", address, response.Code)
+		}
+	}
+	if upstream.count() != 1 {
+		t.Fatalf("the plugin was reached %d times", upstream.count())
+	}
+	// On a tenant host the base origin stays the base host.
+	if response := serve(handler, publicRequest(http.MethodGet, "http://demo.localhost/p/store/catalog", nil, false)); response.Code != http.StatusOK {
+		t.Fatalf("tenant host: %d", response.Code)
+	}
+	if received := upstream.requests[1]; received.Header.Get("X-Plugin-Origin") != "http://demo.localhost:8080" || received.Header.Get("X-Plugin-Base-Origin") != "http://app.localhost:8080" {
+		t.Fatalf("forwarded %v", received.Header)
+	}
+}

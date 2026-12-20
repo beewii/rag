@@ -199,6 +199,7 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		request.Header.Set("X-Plugin-Tenant-Id", "forged")
 		request.Header.Set("X-Plugin-Token", "forged")
 		request.Header.Set("X-Plugin-Origin", "https://evil.example")
+		request.Header.Set("X-Plugin-Base-Origin", "https://evil.example")
 		request.Header["x-plugin-foo"] = []string{"forged"}
 		request.Header.Set("HX-Target", "#main")
 		request.AddCookie(&http.Cookie{Name: developmentThemeCookieName, Value: "dark"})
@@ -232,16 +233,17 @@ func TestPluginProxyForwardsAsTheHostStates(t *testing.T) {
 		t.Fatalf("upstream request = %s %s ? %s body=%q", got.Method, got.URL.EscapedPath(), got.URL.RawQuery, upstream.bodies[1])
 	}
 	for header, value := range map[string]string{
-		"X-Plugin-Tenant-Id":  httpTenantID,
-		"X-Plugin-User-Id":    httpUserID,
-		"X-Plugin-Locale":     "en",
-		"X-Plugin-Base-Path":  "/plugins/example/",
-		"X-Plugin-Source-URL": "https://git.example.test/app",
-		"X-Plugin-Token":      "s3cret",
-		"X-Plugin-Theme":      "dark",
-		"X-Plugin-Origin":     "http://demo.localhost:8080",
-		"Hx-Target":           "#main",
-		"Hx-Request":          "true",
+		"X-Plugin-Tenant-Id":   httpTenantID,
+		"X-Plugin-User-Id":     httpUserID,
+		"X-Plugin-Locale":      "en",
+		"X-Plugin-Base-Path":   "/plugins/example/",
+		"X-Plugin-Source-URL":  "https://git.example.test/app",
+		"X-Plugin-Token":       "s3cret",
+		"X-Plugin-Theme":       "dark",
+		"X-Plugin-Origin":      "http://demo.localhost:8080",
+		"X-Plugin-Base-Origin": "http://app.localhost:8080",
+		"Hx-Target":            "#main",
+		"Hx-Request":           "true",
 	} {
 		if got.Header.Get(header) != value {
 			t.Errorf("upstream %s = %q, want %q", header, got.Header.Get(header), value)

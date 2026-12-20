@@ -81,8 +81,8 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 		if !definedNonZero(pluginv1.RouteAccess_name, int32(route.GetAccess())) {
 			return fmt.Errorf("%s.access: undefined value %d", field, route.GetAccess())
 		}
-		if tenant && route.GetHost() == pluginv1.RouteHost_ROUTE_HOST_BASE {
-			return fmt.Errorf("%s.host: a tenant plugin serves no route on the base host", field)
+		if tenant && route.GetHost() == pluginv1.RouteHost_ROUTE_HOST_BASE && route.GetAccess() != pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS {
+			return fmt.Errorf("%s.host: a tenant plugin serves anonymous routes only on the base host", field)
 		}
 		if !routePrefix.MatchString(route.GetPrefix()) {
 			return fmt.Errorf("%s.prefix: %q is not an absolute path of lower-case letters, digits and hyphens", field, route.GetPrefix())
@@ -199,7 +199,8 @@ func validateManifest(descriptor *pluginv1.Descriptor) error {
 // refuseUnserved refuses a declaration this host does not serve yet, so no
 // plugin runs with part of its manifest silently ignored. A tenant plugin
 // serves the tenant host: administration routes under the tenant console,
-// member routes under an organization, anonymous routes as public routes. A
+// member routes under an organization, anonymous routes as public routes,
+// and on the base host anonymous routes only, which name no tenant. A
 // platform plugin serves the base host: administration routes under the
 // platform console, principal routes under /me, anonymous routes as public
 // routes. An anonymous route answers a whole document, since a visitor has
@@ -214,8 +215,10 @@ func refuseUnserved(descriptor *pluginv1.Descriptor) error {
 		served = map[pluginv1.RouteAccess]bool{pluginv1.RouteAccess_ROUTE_ACCESS_ANONYMOUS: true, pluginv1.RouteAccess_ROUTE_ACCESS_ADMIN: true, pluginv1.RouteAccess_ROUTE_ACCESS_PRINCIPAL: true}
 	}
 	for i, route := range descriptor.GetRoutes() {
+		// validateManifest left a tenant plugin anonymous routes only there.
+		tenantOnBase := descriptor.GetScope() != pluginv1.Scope_SCOPE_PLATFORM && route.GetHost() == pluginv1.RouteHost_ROUTE_HOST_BASE
 		switch {
-		case route.GetHost() != consoleHost:
+		case route.GetHost() != consoleHost && !tenantOnBase:
 			return fmt.Errorf("routes[%d].host: this host serves a %s plugin on its %s only", i, scopeWord(descriptor.GetScope()), hostWord(consoleHost))
 		case !served[route.GetAccess()]:
 			return fmt.Errorf("routes[%d].access: this host serves no %s route for a %s plugin", i, accessWord(route.GetAccess()), scopeWord(descriptor.GetScope()))

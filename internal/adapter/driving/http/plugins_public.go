@@ -62,9 +62,11 @@ type publicRouteRefusal struct {
 
 // publicPluginRoutes maps the anonymous routes of the plugins with a UI to
 // public routes. A platform plugin claims the base root and first-level
-// paths directly; every other route lives under /p/<plugin>/. A tenant plugin
-// serves tenant hosts and a platform plugin the base host only, so it stays
-// invisible to tenants. A reserved first segment is refused, and two plugins
+// paths directly; every other route lives under /p/<plugin>/. A platform
+// plugin serves the base host only, so it stays invisible to tenants. A
+// tenant plugin serves tenant hosts, and the base host too, where a route
+// names no tenant: the address an external service calls back for every
+// tenant. A reserved first segment is refused, and two plugins
 // claiming one path on one host are both refused, whatever their order.
 // Other access levels are not public.
 func publicPluginRoutes(plugins []PluginInfo) ([]publicRoute, []publicRouteRefusal) {
@@ -82,12 +84,8 @@ func publicPluginRoutes(plugins []PluginInfo) ([]publicRoute, []publicRouteRefus
 			refuse := func(reason string) {
 				refused = append(refused, publicRouteRefusal{plugin: plugin.Name, host: hostName(declared.Host), path: declared.Prefix, reason: reason})
 			}
-			switch {
-			case plugin.Manifest.Scope == pluginsdk.ScopePlatform && declared.Host == pluginsdk.RouteHostTenant:
+			if plugin.Manifest.Scope == pluginsdk.ScopePlatform && declared.Host == pluginsdk.RouteHostTenant {
 				refuse("a platform plugin serves no tenant host")
-				continue
-			case plugin.Manifest.Scope == pluginsdk.ScopeTenant && declared.Host != pluginsdk.RouteHostTenant:
-				refuse("a tenant plugin serves tenant hosts only")
 				continue
 			}
 			first, rest, _ := strings.Cut(strings.TrimPrefix(declared.Prefix, "/"), "/")

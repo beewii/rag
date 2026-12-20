@@ -148,6 +148,7 @@ func TestPlatformPluginProxyStatesThePlatformAdministrator(t *testing.T) {
 		"X-Plugin-Base-Path":     "/platform/plugins/billing/",
 		"X-Plugin-Theme":         "system",
 		"X-Plugin-Origin":        "http://app.localhost:8080",
+		"X-Plugin-Base-Origin":   "http://app.localhost:8080",
 		"X-Plugin-Token":         "s3cret",
 		"X-Plugin-Tenant-Id":     "",
 		"X-Plugin-User-Id":       "",
