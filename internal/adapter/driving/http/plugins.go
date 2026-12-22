@@ -252,7 +252,10 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 	}
 	// A tenant plugin off for the tenant is unknown there, before it is
 	// resolved, which may restart it.
-	if mount.scope == pluginsdk.ScopeTenant {
+	// A public route of a tenant plugin on the base host names no tenant,
+	// so no activation decides: the Host service still checks the one of
+	// each tenant the plugin then names.
+	if mount.scope == pluginsdk.ScopeTenant && !(mount.public && mount.host == pluginsdk.RouteHostBase) {
 		active, err := h.activePlugins(r.Context(), mount.tenantID)
 		if err != nil {
 			h.logger.ErrorContext(r.Context(), "read plugin activations", "plugin", name, "error", err)
@@ -369,6 +372,7 @@ func (h *handler) proxyPlugin(w http.ResponseWriter, r *http.Request, mount plug
 			// The host of the request named the base origin or an active
 			// tenant, or dispatch would not have routed it here.
 			out.Header.Set(pluginsdk.HeaderOrigin, h.trustedTenantURL(tenantHostname(r), ""))
+			out.Header.Set(pluginsdk.HeaderBaseOrigin, h.sharedURL("", nil))
 			out.Header.Set(pluginsdk.HeaderToken, target.Token)
 			if !mount.public {
 				out.Header.Set(pluginsdk.HeaderPermissions, strings.Join(permissions, ","))

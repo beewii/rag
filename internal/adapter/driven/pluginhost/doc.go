@@ -17,13 +17,15 @@
 //
 // The manifest of the descriptor is validated before the Host service starts
 // for the plugin: an unspecified scope is TENANT, every enum must hold a
-// defined value, a TENANT plugin declares no base-host route and no command,
+// defined value, a TENANT plugin declares on the base host anonymous routes
+// only, and no command,
 // a member or administration route names a declared permission and an
 // anonymous one none, and prefixes, permissions, navigation, slots, event
 // types, origins (https and a lower-case DNS name, never an IP address) and
 // commands follow their grammar. The host then refuses what it does not
-// serve: a route off the plugin's host (tenant host for a tenant plugin, base
-// host for a platform plugin), a principal route of a tenant plugin, a member
+// serve: a route off the plugin's host (tenant host for a tenant plugin,
+// whose anonymous routes may also be on the base host, base host for a
+// platform plugin), a principal route of a tenant plugin, a member
 // route of a platform plugin, an anonymous route that is not a whole
 // document, a navigation entry that leads to no signed-in route, a slot of
 // a platform plugin or one the host does not render (tenant.home and

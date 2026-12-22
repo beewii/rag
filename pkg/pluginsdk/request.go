@@ -25,6 +25,9 @@ const (
 	// HeaderOrigin is the public origin the request reached the host on,
 	// such as https://acme.example.com: the base origin or a tenant host.
 	HeaderOrigin = "X-Plugin-Origin"
+	// HeaderBaseOrigin is the public origin of the base host, outside any
+	// tenant, such as https://example.com.
+	HeaderBaseOrigin = "X-Plugin-Base-Origin"
 	// HeaderPrincipalID and HeaderPlatformRole state the platform
 	// administrator on a platform console page, which names no tenant or
 	// user.
@@ -51,7 +54,10 @@ const (
 // the public origin of the host the request reached, the base origin or a
 // tenant host, without a trailing slash: with BasePath it makes the absolute
 // address an external service calls back, which the plugin never reads from
-// the request itself.
+// the request itself. BaseOrigin is the public origin of the base host, the
+// same on every tenant host: a tenant plugin builds on it the one address an
+// external service calls back for all tenants, a public route it declares
+// on the base host.
 type Request struct {
 	TenantID       string
 	UserID         string
@@ -65,6 +71,7 @@ type Request struct {
 	SourceURL      string
 	Theme          string
 	Origin         string
+	BaseOrigin     string
 }
 
 // HasPermission reports whether the visitor is granted the declared

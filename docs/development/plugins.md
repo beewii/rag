@@ -90,7 +90,8 @@ validates and records it (`Plugin.Manifest` of `pluginhost`) and serves:
 - the tenant and platform scopes;
 - for a tenant plugin, on the tenant host: administration routes under
   `/plugins/<name>/`, member routes under `/o/<organization>/plugins/<name>/`
-  and anonymous routes as [public routes](#public-routes);
+  and anonymous routes as [public routes](#public-routes), and on the base
+  host anonymous routes only, as public routes that name no tenant;
 - for a platform plugin, on the base host: administration routes under
   `/platform/plugins/<name>/`, principal routes under `/me/plugins/<name>/`
   and anonymous routes as public routes;
@@ -102,7 +103,8 @@ validates and records it (`Plugin.Manifest` of `pluginhost`) and serves:
 A route may answer its content, which the host [frames](#framed-pages) in its
 shell, or set `FullDocument` and answer a whole document; an anonymous route
 always sets it. The host refuses any other declaration until it serves it: a
-route on the other host of its scope, a principal route of a tenant plugin, a
+route on the other host of its scope, except an anonymous route of a tenant
+plugin on the base host, a principal route of a tenant plugin, a
 member route of a platform plugin, a navigation entry that leads to an
 anonymous route, a slot of a platform plugin or one the host does not render,
 and any command other than the [tenancy commands](#tenancy-commands). No
@@ -111,7 +113,7 @@ plugin runs with part of its manifest ignored.
 | Field | Meaning and rule |
 | --- | --- |
 | `Scope` | `ScopeTenant` (what an unspecified scope, the zero value, is read as) serves the tenants that enable it; `ScopePlatform` serves the platform only and stays invisible to tenants. Any other value is refused. |
-| `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required), `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required), `Permission` and `FullDocument`. A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A member or administration route names a declared permission, a principal route may, an anonymous route names none. A tenant plugin declares no base-host route, and a plugin with routes must serve a UI. |
+| `Routes` | `Prefix`, `Host` (`RouteHostBase` or `RouteHostTenant`, required), `Access` (`RouteAccessAnonymous`, `RouteAccessPrincipal`, `RouteAccessMember` or `RouteAccessAdmin`, required), `Permission` and `FullDocument`. A prefix is `/` or an absolute path of lower-case letters, digits and hyphens with no empty segment and no trailing slash, such as `/privacy-policy`; a prefix appears once per host. A member or administration route names a declared permission, a principal route may, an anonymous route names none. On the base host a tenant plugin declares anonymous routes only, served under `/p/<plugin>/`, and a plugin with routes must serve a UI. |
 | `Permissions` | `Key`, a dotted lower-case action unique in the plugin, such as `invoices.read`, at most 200 characters, and `DefaultRoles`, roles the host grants: `tenant:owner`, `tenant:member`, `organization:owner`, `organization:admin`, `organization:member` or `admin:platform` (the `Role*` constants). |
 | `Navigation` | `Label` by language tag, with a non-empty `en`; `Path`, a route prefix or a path below one; `Permission`, empty or a declared key. |
 | `Slots` | `Name`, `SlotTenantHome` (`tenant.home`) or `SlotTenantConsoleOverview` (`tenant.console.overview`), once each, and `Permission`, empty or a declared key. A tenant plugin only. |
@@ -357,8 +359,10 @@ reports it. The host mounts the signed-in routes by scope and access:
 | platform | admin | `/platform/plugins/<name>/` on the base host, standalone mode only | `admin:platform` | `admin:platform` | `X-Plugin-Principal-Id`, `X-Plugin-Platform-Role` |
 | platform | principal | `/me/plugins/<name>/` on the base host | any signed-in principal | `admin:platform` for the platform administrator of a standalone deployment, none otherwise | `X-Plugin-Principal-Id` |
 
-A tenant plugin is served only to the tenants it is
-[active](#activation-and-lifecycle-hooks) for.
+A tenant plugin is served on a tenant host only to the tenants it is
+[active](#activation-and-lifecycle-hooks) for; its
+[public routes](#public-routes) on the base host name no tenant and are
+served without one.
 A principal page names no tenant, user, organization or platform role, even
 when the session has selected a tenant. A plugin of the other scope is 404
 under a mount, like an unknown one, so a platform plugin stays invisible to
@@ -700,7 +704,8 @@ body, and these headers:
   `dark` or `system`, the viewer's choice), `X-Plugin-Origin` (the public
   origin of the host the request reached, such as `https://acme.example.com`,
   built from the scheme and port of `RAG_BASE_URL` and the resolved host
-  name, never from a forwarded header) and `X-Plugin-Token`;
+  name, never from a forwarded header), `X-Plugin-Base-Origin` (the public origin
+  of the base host, `RAG_BASE_URL`) and `X-Plugin-Token`;
 - removed from the client request: every `X-Plugin-*` header, `Cookie`,
   `Authorization`, `Proxy-Authorization` and any trailer, so the plugin
   never sees the session, and `Accept-Encoding`, `Range` and `If-Range` for
@@ -782,17 +787,26 @@ mounts them when it starts:
 | --- | --- | --- |
 | platform | base | `/` (the root exactly) and `/<segment>` (with what lies below) directly, any deeper prefix at `/p/<plugin><prefix>` |
 | tenant | tenant | `/p/<plugin><prefix>` on every active tenant host |
+| tenant | base | `/p/<plugin><prefix>`, never a direct claim |
 
-A platform plugin never serves a tenant host, and a tenant plugin never the
-base host. The plugin receives the path with its declared prefix, such as
+A platform plugin never serves a tenant host. A tenant plugin serves the
+base host through anonymous routes only: such a route names no tenant, so it
+is served whether or not a tenant enabled the plugin, and the Host service
+still checks the activation of every tenant the plugin then names. The plugin receives the path with its declared prefix, such as
 `/pricing/annual`, and `X-Plugin-Base-Path` is `/` for a direct claim or
 `/p/<plugin>/`. Public routes stay served in managed mode: only the platform
 console is standalone.
 
-The address an external service calls back is `Request.Origin`, then the
-public path: a tenant plugin registers one per tenant host, such as
-`https://acme.example.com/p/<plugin>/callback`, and reads the origin on the
-signed-in page that starts the exchange.
+The address an external service calls back is an origin the host states,
+then the public path, read on the signed-in page that starts the exchange.
+With `Request.Origin` it is one address per tenant host, such as
+`https://acme.example.com/p/<plugin>/callback`. With `Request.BaseOrigin`
+and a route on the base host it is one address for every tenant, such as
+`https://example.com/p/<plugin>/callback`, which suits a service where each
+address is registered by hand: the request then names no tenant, so the
+plugin carries the tenant in a value it can check, such as a `state`
+parameter whose random part it kept in the secrets of that tenant, and
+treats everything else in the request as anyone's.
 
 - A direct claim on a path the host keeps (`admin`, `api`, `assets`, `auth`,
   `health`, `home`, `locale`, `me`, `o`, `oauth`, `oidc`, `organizations`,

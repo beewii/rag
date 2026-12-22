@@ -115,8 +115,12 @@ func newPublicPluginHandler(t *testing.T, plugins PluginHost) (http.Handler, *by
 }
 
 func newPublicPluginHandlerWith(plugins PluginHost, auth *fakeAuth, tenancy *fakeTenancy) (http.Handler, *bytes.Buffer) {
+	return newPublicPluginHandlerActivated(plugins, auth, tenancy, newFakeActivation(plugins))
+}
+
+func newPublicPluginHandlerActivated(plugins PluginHost, auth *fakeAuth, tenancy *fakeTenancy, activation *fakeActivation) (http.Handler, *bytes.Buffer) {
 	var logs bytes.Buffer
-	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(&logs, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Platform: fakePlatform{}, Plugins: plugins, PluginActivation: newFakeActivation(plugins), BaseURL: "http://app.localhost:8080", SourceCodeURL: "https://git.example.test/app", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Standalone: true, PlatformPlugins: true, Development: true}), &logs
+	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(&logs, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Platform: fakePlatform{}, Plugins: plugins, PluginActivation: activation, BaseURL: "http://app.localhost:8080", SourceCodeURL: "https://git.example.test/app", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Standalone: true, PlatformPlugins: true, Development: true}), &logs
 }
 
 func publicRequest(method, rawURL string, body io.Reader, fragment bool) *http.Request {
@@ -609,5 +613,83 @@ func TestRefusedPluginRedirectLogsItsOriginOnly(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "marker-7f3a") || !strings.Contains(logs.String(), "https://elsewhere.example") {
 		t.Fatalf("log:\n%s", logs)
+	}
+}
+
+func TestTenantPluginServesTheBaseHostWithoutATenant(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "store "+r.URL.Path) })
+	base, tenant := pluginsdk.RouteHostBase, pluginsdk.RouteHostTenant
+	handler, _ := newPublicPluginHandler(t, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}, plugins: []PluginInfo{
+		tenantPlugin("store", anonymous("/callback", base), anonymous("/catalog", tenant)),
+	}})
+	request := publicRequest(http.MethodGet, "http://app.localhost:8080/p/store/callback?state=s", nil, false)
+	request.Header.Set("X-Plugin-Tenant-Id", "forged")
+	request.AddCookie(session())
+	if response := serve(handler, request); response.Code != http.StatusOK || response.Body.String() != "store /callback" {
+		t.Fatalf("base host: %d %q", response.Code, response.Body)
+	}
+	received := upstream.requests[0]
+	for header, want := range map[string]string{
+		"X-Plugin-Tenant-Id":   "",
+		"X-Plugin-User-Id":     "",
+		"Cookie":               "",
+		"X-Plugin-Base-Path":   "/p/store/",
+		"X-Plugin-Origin":      "http://app.localhost:8080",
+		"X-Plugin-Base-Origin": "http://app.localhost:8080",
+	} {
+		if got := received.Header.Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	// Each host serves the routes declared for it only, and a base route
+	// is never a direct claim.
+	for _, address := range []string{
+		"http://app.localhost:8080/p/store/catalog",
+		"http://app.localhost:8080/callback",
+		"http://demo.localhost/p/store/callback",
+	} {
+		if response := serve(handler, publicRequest(http.MethodGet, address, nil, false)); response.Code == http.StatusOK {
+			t.Errorf("%s: %d", address, response.Code)
+		}
+	}
+	if upstream.count() != 1 {
+		t.Fatalf("the plugin was reached %d times", upstream.count())
+	}
+	// On a tenant host the base origin stays the base host.
+	if response := serve(handler, publicRequest(http.MethodGet, "http://demo.localhost/p/store/catalog", nil, false)); response.Code != http.StatusOK {
+		t.Fatalf("tenant host: %d", response.Code)
+	}
+	if received := upstream.requests[1]; received.Header.Get("X-Plugin-Origin") != "http://demo.localhost:8080" || received.Header.Get("X-Plugin-Base-Origin") != "http://app.localhost:8080" {
+		t.Fatalf("forwarded %v", received.Header)
+	}
+}
+
+func TestTenantPluginBaseRouteNeedsNoActivation(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "store") })
+	base, tenant := pluginsdk.RouteHostBase, pluginsdk.RouteHostTenant
+	plugins := &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}, plugins: []PluginInfo{
+		tenantPlugin("store", anonymous("/callback", base), anonymous("/catalog", tenant)),
+	}}
+	// No tenant enabled the plugin.
+	activation := newFakeActivation(plugins)
+	activation.off["store"] = true
+	auth, tenancy := defaultFakes()
+	handler, _ := newPublicPluginHandlerActivated(plugins, auth, tenancy, activation)
+	// The base route names no tenant: no activation decides, signed in or not.
+	for _, signedIn := range []bool{false, true} {
+		request := publicRequest(http.MethodGet, "http://app.localhost:8080/p/store/callback", nil, false)
+		if signedIn {
+			request.AddCookie(session())
+		}
+		if response := serve(handler, request); response.Code != http.StatusOK || response.Body.String() != "store" {
+			t.Fatalf("signedIn=%v: %d %q", signedIn, response.Code, response.Body)
+		}
+	}
+	// The tenant host still answers for the tenants that enabled it only.
+	if response := serve(handler, publicRequest(http.MethodGet, "http://demo.localhost/p/store/catalog", nil, false)); response.Code != http.StatusNotFound {
+		t.Fatalf("tenant host: %d", response.Code)
+	}
+	if upstream.count() != 2 {
+		t.Fatalf("the plugin was reached %d times", upstream.count())
 	}
 }

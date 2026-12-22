@@ -44,6 +44,7 @@ func requireToken(next http.Handler, token string, host HostClient) http.Handler
 			SourceURL:      r.Header.Get(HeaderSourceURL),
 			Theme:          r.Header.Get(HeaderTheme),
 			Origin:         r.Header.Get(HeaderOrigin),
+			BaseOrigin:     r.Header.Get(HeaderBaseOrigin),
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
