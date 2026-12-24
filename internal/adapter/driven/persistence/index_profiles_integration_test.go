@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
+
+	indexing "github.com/beewii/rag/internal/core/indexing/domain"
 )
 
 func TestIndexProfileMigrationReplacesTheProfileLessSchema(t *testing.T) {
@@ -145,6 +147,93 @@ func TestIndexProfileMigrationReplacesTheProfileLessSchema(t *testing.T) {
 			}
 			assertIndexSchema(t, owner, indexSchemaName(tenantID))
 			assertIndexSchema(t, owner, indexSchemaName(another))
+		})
+	}
+}
+
+func TestFrenchIndexProfileMigration(t *testing.T) {
+	for _, variable := range indexClusterVariables {
+		t.Run(variable, func(t *testing.T) {
+			databaseURL := os.Getenv(variable)
+			if databaseURL == "" {
+				t.Skip(variable + " is not set")
+			}
+			engine, owner, err := newMigrationEngine(context.Background(), databaseURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := engine.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) && !errors.Is(err, migrate.ErrNilVersion) {
+				t.Fatalf("clear database: %v", err)
+			}
+			restore := func() {
+				_, _ = owner.Exec(`UPDATE schema_migrations SET version=47, dirty=false WHERE dirty AND version=46`)
+			}
+			t.Cleanup(func() {
+				restore()
+				_, _ = owner.Exec(`UPDATE index_target SET storage_number = 1`)
+				dropIndexSchemas(owner)
+				cleanupTenantData(owner)
+				if err := engine.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) && !errors.Is(err, migrate.ErrNilVersion) {
+					t.Errorf("cleanup migrations: %v", err)
+				}
+				_, _ = engine.Close()
+				_ = owner.Close()
+			})
+			if err := engine.Steps(46); err != nil {
+				t.Fatalf("migrate to 46: %v", err)
+			}
+			const tenantID = "00000000-0000-4000-8000-0000000047a1"
+			provisioner := openRoleDB(t, databaseURL, "rag_provisioner", "rag_provisioner")
+			defer provisioner.Close()
+			if _, err := provisioner.Exec(`INSERT INTO tenants (id, slug, name) VALUES ($1, 'french-a', 'Before 000047')`, tenantID); err != nil {
+				t.Fatal(err)
+			}
+			schema := legacyIndexSchemaName(tenantID) + "_p2"
+			schemas := func() (count int) {
+				if err := owner.QueryRow(`SELECT count(*) FROM pg_namespace WHERE nspname = $1`, schema).Scan(&count); err != nil {
+					t.Fatal(err)
+				}
+				return count
+			}
+			if err := engine.Steps(1); err != nil {
+				t.Fatalf("migrate to 47: %v", err)
+			}
+			profile, _ := indexing.LookupProfile("bekko-a25m-fr-384-v1")
+			var id string
+			var dimension, target int
+			if err := owner.QueryRow(`SELECT p.id, p.dimension, t.storage_number FROM index_profiles p, index_target t WHERE p.storage_number = $1`, profile.Storage).Scan(&id, &dimension, &target); err != nil {
+				t.Fatal(err)
+			}
+			if id != profile.ID() || dimension != profile.Model.Dimension || target != 1 || schemas() != 1 {
+				t.Fatalf("registered %s %d, target %d, %d schemas", id, dimension, target, schemas())
+			}
+
+			// The rollback refuses while the profile is the target, then
+			// while one of its schemas holds a table.
+			for _, tc := range []struct{ apply, undo, want string }{
+				{`UPDATE index_target SET storage_number = 2`, `UPDATE index_target SET storage_number = 1`, "is in use"},
+				{`CREATE TABLE ` + schema + `.amoxtli_chunks (source text)`, `DROP TABLE ` + schema + `.amoxtli_chunks`, "hold data"},
+			} {
+				if _, err := owner.Exec(tc.apply); err != nil {
+					t.Fatal(err)
+				}
+				if err := engine.Steps(-1); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("rollback after %s = %v, want %q", tc.apply, err, tc.want)
+				}
+				restore()
+				if _, err := owner.Exec(tc.undo); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := engine.Steps(-1); err != nil {
+				t.Fatalf("roll back: %v", err)
+			}
+			if schemas() != 0 {
+				t.Fatal("the rollback kept the schema of the profile")
+			}
+			if err := engine.Steps(1); err != nil || schemas() != 1 {
+				t.Fatalf("migrate again: %v, %d schemas", err, schemas())
+			}
 		})
 	}
 }

@@ -100,7 +100,9 @@ func (f *indexFixture) newTenant(t *testing.T) string {
 	}
 	t.Cleanup(func() {
 		f.adapter.RetireTenant(tenantID)
-		f.dropSchema(t, tenantID)
+		for _, profile := range domain.Profiles() {
+			f.dropProfileSchema(t, tenantID, profile)
+		}
 		// A purged tenant is already gone; these statements then delete
 		// nothing.
 		err := f.asTenant(tenantID, func(tx pgx.Tx) error {
@@ -177,7 +179,12 @@ func (f *indexFixture) createSchema(t *testing.T, tenantID string) {
 
 func (f *indexFixture) dropSchema(t *testing.T, tenantID string) {
 	t.Helper()
-	schema, err := SchemaName(tenantID, testProfile)
+	f.dropProfileSchema(t, tenantID, testProfile)
+}
+
+func (f *indexFixture) dropProfileSchema(t *testing.T, tenantID string, profile domain.Profile) {
+	t.Helper()
+	schema, err := SchemaName(tenantID, profile)
 	if err != nil {
 		t.Fatal(err)
 	}

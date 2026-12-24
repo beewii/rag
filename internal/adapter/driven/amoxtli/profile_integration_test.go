@@ -16,7 +16,7 @@ import (
 // registerProfile only for the test that needs it.
 func secondProfile() domain.Profile {
 	profile := testProfile
-	profile.Name, profile.Version, profile.Storage = "test-768", 1, 2
+	profile.Name, profile.Version, profile.Storage = "test-768", 1, 9
 	profile.Model = domain.EmbeddingModel{Name: "test-768-model", Dimension: 768}
 	return profile
 }

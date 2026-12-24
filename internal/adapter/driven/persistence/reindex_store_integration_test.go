@@ -18,22 +18,22 @@ import (
 
 const secondProfileID = "test-768-v1"
 
-// registerSecondProfile registers a profile of storage 2 as a migration
+// registerSecondProfile registers a profile of storage 9 as a migration
 // would; the cleanup takes everything that refers to it away.
 func (f *sourceFixture) registerSecondProfile(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
-	if _, err := f.owner.Exec(ctx, `INSERT INTO index_profiles (storage_number, id, dimension) VALUES (2, $1, 768)`, secondProfileID); err != nil {
+	if _, err := f.owner.Exec(ctx, `INSERT INTO index_profiles (storage_number, id, dimension) VALUES (9, $1, 768)`, secondProfileID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		ctx := context.Background()
 		for _, statement := range []string{
 			`UPDATE index_target SET storage_number = 1`,
-			`DELETE FROM indexing_tasks WHERE storage_number = 2`,
+			`DELETE FROM indexing_tasks WHERE storage_number = 9`,
 			`DELETE FROM organization_index_profiles`,
-			`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}_p2$' LOOP EXECUTE format('DROP SCHEMA %I CASCADE', s); END LOOP; END $$`,
-			`DELETE FROM index_profiles WHERE storage_number = 2`,
+			`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_namespace WHERE nspname ~ '^idx_[0-9a-f]{32}_p9$' LOOP EXECUTE format('DROP SCHEMA %I CASCADE', s); END LOOP; END $$`,
+			`DELETE FROM index_profiles WHERE storage_number = 9`,
 		} {
 			if _, err := f.owner.Exec(ctx, statement); err != nil {
 				t.Errorf("%s: %v", statement, err)
@@ -94,27 +94,27 @@ func TestReindexBuildsSwitchesAndCancels(t *testing.T) {
 		}
 		f.registerSecondProfile(t)
 		f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"))
-		if _, _, ok := f.taskOf(t, first.ID, 2); ok {
+		if _, _, ok := f.taskOf(t, first.ID, 9); ok {
 			t.Fatal("a profile neither served nor built was queued")
 		}
 		f.indexAll(t, 1)
 
 		// A build queues every entry at reindex priority, once.
-		if err := store.Start(ctx, scope, 2); err != nil {
+		if err := store.Start(ctx, scope, 9); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.Start(ctx, scope, 2); err != nil {
+		if err := store.Start(ctx, scope, 9); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.Start(ctx, scope, 1); err == nil {
 			t.Fatal("a build of the served profile was accepted")
 		}
-		if state, priority, ok := f.taskOf(t, first.ID, 2); !ok || state != "pending" || priority != 1 {
+		if state, priority, ok := f.taskOf(t, first.ID, 9); !ok || state != "pending" || priority != 1 {
 			t.Fatalf("build task = %s %d %t", state, priority, ok)
 		}
 		// Content changes are queued under both profiles meanwhile.
 		second := f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"), catalogEntry("b.pdf"))[1]
-		for _, storage := range []int{1, 2} {
+		for _, storage := range []int{1, 9} {
 			if _, priority, ok := f.taskOf(t, second.ID, storage); !ok || priority != 0 {
 				t.Fatalf("a new entry during a build has no change task under %d", storage)
 			}
@@ -123,35 +123,35 @@ func TestReindexBuildsSwitchesAndCancels(t *testing.T) {
 		// A build task whose source did not answer holds the switch, then is
 		// queued again.
 		progress, err := store.Progress(ctx, scope)
-		if err != nil || progress.State != (reindex.State{Serving: 1, Building: 2}) || progress.Building.Pending != 2 || progress.Serving.Indexed != 1 || progress.Serving.Pending != 1 {
+		if err != nil || progress.State != (reindex.State{Serving: 1, Building: 9}) || progress.Building.Pending != 2 || progress.Serving.Indexed != 1 || progress.Serving.Pending != 1 {
 			t.Fatalf("progress = %+v, %v", progress, err)
 		}
 		tasks := NewIndexingStore(f.app)
-		task, err := tasks.Claim(ctx, []int{2}, time.Minute, 10)
+		task, err := tasks.Claim(ctx, []int{9}, time.Minute, 10)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := tasks.Fail(ctx, task, pipeline.ReasonUnreachable, true, time.Minute); err != nil {
 			t.Fatal(err)
 		}
-		f.indexAll(t, 1, 2)
+		f.indexAll(t, 1, 9)
 		if switched, err := store.Switch(ctx, scope); err != nil || switched {
 			t.Fatalf("switch with a source outage = %t, %v, want held", switched, err)
 		}
 		if err := store.Requeue(ctx, scope, 0); err != nil {
 			t.Fatal(err)
 		}
-		if state, _, _ := f.taskOf(t, task.EntryID, 2); state != "pending" {
+		if state, _, _ := f.taskOf(t, task.EntryID, 9); state != "pending" {
 			t.Fatalf("a source outage was not queued again: %s", state)
 		}
-		f.indexAll(t, 2)
+		f.indexAll(t, 9)
 
 		// A complete build switches: the old tasks go, the content state comes
 		// from the new profile.
 		if switched, err := store.Switch(ctx, scope); err != nil || !switched {
 			t.Fatalf("switch of a complete build = %t, %v", switched, err)
 		}
-		if serving, err := store.Serving(ctx, scope); err != nil || serving != 2 {
+		if serving, err := store.Serving(ctx, scope); err != nil || serving != 9 {
 			t.Fatalf("served profile = %d, %v", serving, err)
 		}
 		if _, _, ok := f.taskOf(t, first.ID, 1); ok {
@@ -176,7 +176,7 @@ func TestReindexBuildsSwitchesAndCancels(t *testing.T) {
 		if err := store.Reindex(ctx, scope, ""); err != nil {
 			t.Fatal(err)
 		}
-		if state, priority, _ := f.taskOf(t, first.ID, 2); state != "pending" || priority != 1 {
+		if state, priority, _ := f.taskOf(t, first.ID, 9); state != "pending" || priority != 1 {
 			t.Fatalf("reindexed task = %s %d", state, priority)
 		}
 		if err := store.Reindex(ctx, scope, "not-a-uuid"); err == nil {
@@ -187,7 +187,7 @@ func TestReindexBuildsSwitchesAndCancels(t *testing.T) {
 		if _, err := RetireIndexProfile(ctx, f.owner, secondProfileID); err == nil || !strings.Contains(err.Error(), "serves or builds") {
 			t.Fatalf("retire a served profile = %v", err)
 		}
-		if err := store.SetTarget(ctx, 2); err != nil {
+		if err := store.SetTarget(ctx, 9); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := RetireIndexProfile(ctx, f.owner, "bekko-a25m-384-v1"); err != nil {
@@ -224,7 +224,7 @@ func TestReindexSwitchIgnoresADisabledSource(t *testing.T) {
 		f.record(t, f.a1, paused.ID, catalogRun1, catalogEntry("b.pdf"))
 		f.registerSecondProfile(t)
 		scope := indexingScope(t, f.a1)
-		if err := store.Start(ctx, scope, 2); err != nil {
+		if err := store.Start(ctx, scope, 9); err != nil {
 			t.Fatal(err)
 		}
 		disabled := paused
@@ -238,7 +238,7 @@ func TestReindexSwitchIgnoresADisabledSource(t *testing.T) {
 		// Index only the task of the live source.
 		tasks := NewIndexingStore(f.app)
 		for {
-			task, err := tasks.Claim(ctx, []int{2}, time.Minute, 10)
+			task, err := tasks.Claim(ctx, []int{9}, time.Minute, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -260,25 +260,25 @@ func TestReindexTargetGivesNewOrganizationsTheirProfile(t *testing.T) {
 		ctx := t.Context()
 		store := NewReindexStore(f.app)
 		f.registerSecondProfile(t)
-		if err := store.SetTarget(ctx, 2); err != nil {
+		if err := store.SetTarget(ctx, 9); err != nil {
 			t.Fatal(err)
 		}
 		source := f.source(t, f.a1, f.actorA, "New")
 		entry := f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"))[0]
-		if serving, err := store.Serving(ctx, indexingScope(t, f.a1)); err != nil || serving != 2 {
+		if serving, err := store.Serving(ctx, indexingScope(t, f.a1)); err != nil || serving != 9 {
 			t.Fatalf("a new organization serves %d, %v, want the target", serving, err)
 		}
-		if _, _, ok := f.taskOf(t, entry.ID, 2); !ok {
+		if _, _, ok := f.taskOf(t, entry.ID, 9); !ok {
 			t.Fatal("a new organization did not queue its target")
 		}
 		// A retired or unknown profile is never the target.
-		if _, err := f.owner.Exec(ctx, `UPDATE index_profiles SET retired_at = now() WHERE storage_number = 2`); err != nil {
+		if _, err := f.owner.Exec(ctx, `UPDATE index_profiles SET retired_at = now() WHERE storage_number = 9`); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.SetTarget(ctx, 1); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.SetTarget(ctx, 2); err == nil {
+		if err := store.SetTarget(ctx, 9); err == nil {
 			t.Fatal("a retired profile became the target")
 		}
 		if err := store.SetTarget(ctx, 7); err == nil {
@@ -314,7 +314,7 @@ func TestRetirementWaitsForAWriterOfTheTarget(t *testing.T) {
 			t.Fatalf("a retirement ran beside a writer of the target: %v", err)
 		case <-time.After(300 * time.Millisecond):
 		}
-		if _, err := writer.Exec(ctx, `UPDATE index_target SET storage_number = 2`); err != nil {
+		if _, err := writer.Exec(ctx, `UPDATE index_target SET storage_number = 9`); err != nil {
 			t.Fatalf("the writer was refused its foreign key check: %v", err)
 		}
 		if err := writer.Commit(ctx); err != nil {
@@ -425,11 +425,11 @@ func TestReindexFailuresKeepADocumentOnOnePage(t *testing.T) {
 		f.record(t, f.a1, source.ID, catalogRun1, catalogEntry("a.pdf"), catalogEntry("b.pdf"))
 		f.registerSecondProfile(t)
 		scope := indexingScope(t, f.a1)
-		if err := store.Start(ctx, scope, 2); err != nil {
+		if err := store.Start(ctx, scope, 9); err != nil {
 			t.Fatal(err)
 		}
 		for {
-			task, err := tasks.Claim(ctx, []int{1, 2}, time.Minute, 10)
+			task, err := tasks.Claim(ctx, []int{1, 9}, time.Minute, 10)
 			if errors.Is(err, pipeline.ErrNothingDue) {
 				break
 			}

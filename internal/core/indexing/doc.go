@@ -21,14 +21,15 @@
 // unavailable or a misconfigured service never does.
 //
 // An indexing profile, domain.Profile, fixes the extraction version, the
-// chunking, the embedding model with its dimension, and the options of the
-// index. Profiles are defined here, never changed in place, and registered
-// by a migration under a storage number. Every index operation names its
-// profile, each profile has its own storage, and a passage carries its
-// vector, refused before any write when its dimension is not the profile's,
-// so a search never mixes vectors of two profiles. The keyword search stays
-// lexical; retrieval is hybrid, its query embedded here with the model of the
-// profile it searches, so the index calls no model.
+// chunking, the embedding model with its dimension, the options of the index
+// and the weights that fuse the rankings of a hybrid search. Profiles are
+// defined here, never changed in place, and registered by a migration under
+// a storage number. Every index operation names its profile, each profile
+// has its own storage, and a passage carries its vector, refused before any
+// write when its dimension is not the profile's, so a search never mixes
+// vectors of two profiles. The keyword search stays lexical; retrieval is
+// hybrid, its query embedded here with the model of the profile it searches,
+// so the index calls no model.
 //
 // The pipeline subpackage indexes the catalog: it claims the tasks of the
 // queue, extracts, chunks, embeds and writes each document, fenced by its

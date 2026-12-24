@@ -23,20 +23,20 @@
 // and runs the full-text ranking alone; and the hybrid index has a client
 // that serves only the vector the caller bound to its query. HybridSearch
 // runs both rankings on it, filtered alike and fused by amoxtli by
-// reciprocal rank, each ranking 40 chunks deep at least so that a passage
-// well placed in both is fused, and flattens the passages of the documents
-// it returns with their fused scores, best first, cut to the limit: amoxtli
-// scores a document by its best passage, so the best passages always lie
-// among the documents it returns. The index never calls a model. A tenant
-// pool turns plain index scans off: the HNSW index of amoxtli serves only
-// those, and filters the candidates its scan collected, which the nearer
-// chunks of other documents of the tenant schema can fill. The vector
-// ranking therefore computes an exact distance for every chunk that passes
-// the filter, applied through the metadata and collection tables, and sorts
-// them; the planner may read every chunk of the tenant schema to do so, so
-// its cost follows the corpus of the tenant, not only the readable
-// documents. The HNSW index amoxtli maintains serves no query: the ranking
-// is exact.
+// reciprocal rank with the weights of the profile, each ranking 40 chunks
+// deep at least so that a passage well placed in both is fused, and flattens
+// the passages of the documents it returns with their fused scores, best
+// first, cut to the limit: amoxtli scores a document by its best passage, so
+// the best passages always lie among the documents it returns. The index
+// never calls a model. A tenant pool turns plain index scans off: the HNSW
+// index of amoxtli serves only those, and filters the candidates its scan
+// collected, which the nearer chunks of other documents of the tenant schema
+// can fill. The vector ranking therefore computes an exact distance for
+// every chunk that passes the filter, applied through the metadata and
+// collection tables, and sorts them; the planner may read every chunk of the
+// tenant schema to do so, so its cost follows the corpus of the tenant, not
+// only the readable documents. The HNSW index amoxtli maintains serves no
+// query: the ranking is exact.
 //
 // A pool holds two connections at most, whatever the size of the
 // application pool, and none once its index has been idle for a minute, so a

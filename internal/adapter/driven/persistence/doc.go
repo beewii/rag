@@ -445,4 +445,8 @@
 // the runs, under their row-level security, and leaves with them. Rollback
 // cancels the runs of changes in progress and drops the columns: the next
 // run of each source walks a discovery.
+// Migration 000047 registers the profile bekko-a25m-fr-384-v1 under storage 2,
+// which creates its empty index schema in every tenant. Rollback refuses while
+// it is the target, an organization serves or builds it, or one of its schemas
+// holds a table, then drops those schemas and the registration.
 package persistence

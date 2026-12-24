@@ -74,7 +74,7 @@ The exhaustive list, with provider variables, is `.env.dist`. The main variables
 | `RAG_EMBEDDING_TIMEOUT` | `60s`; 1 second to 10 minutes for one request |
 | `RAG_EMBEDDING_BATCH_SIZE` | `32`; 1 to 2048 texts in one request |
 | `RAG_EMBEDDING_CONCURRENCY` | `2`; 1 to 64 requests one worker sends at once |
-| `RAG_INDEX_PROFILE` | `bekko-a25m-384-v1`; a profile the binary defines and the migrations registered, not retired |
+| `RAG_INDEX_PROFILE` | `bekko-a25m-384-v1`, or `bekko-a25m-fr-384-v1` for French; a profile the binary defines and the migrations registered, not retired |
 | `RAG_INDEXING_CONCURRENCY` | `2`, or `RAG_EXTRACTION_CONCURRENCY` when lower; 1 to `RAG_EXTRACTION_CONCURRENCY` tasks one worker runs at once |
 | `RAG_INDEXING_TENANT_CONCURRENCY` | `1`; 1 to `RAG_INDEXING_CONCURRENCY` tasks of one tenant all workers run at once |
 | `RAG_INDEXING_LEASE` | `5m`; 1 to 30 minutes, renewed every third of its length |
