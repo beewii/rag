@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 )
 
@@ -26,8 +27,16 @@ type Chunking struct {
 	HeadingPathBytes int
 }
 
+// Fusion weights the two rankings of a hybrid search: a passage ranked r by one
+// scores its weight divided by 60 + r. Only the ratio of the weights matters.
+type Fusion struct {
+	FullText float64
+	Vector   float64
+}
+
 // Profile fixes everything that changes the passages of a document or their
-// vectors. A profile never changes in place: any change is a new version,
+// vectors, and how a hybrid search fuses its rankings, which depends on the
+// model. A profile never changes in place: any change is a new version,
 // registered by a migration under a new storage number.
 type Profile struct {
 	Name    string
@@ -42,6 +51,7 @@ type Profile struct {
 	// amoxtli cuts a passage longer than ChunkWords times six bytes.
 	TextSearchConfig string
 	ChunkWords       int
+	Fusion           Fusion
 }
 
 // ID names the profile with its version, such as bekko-a25m-384-v1.
@@ -69,6 +79,8 @@ func (p Profile) Validate() error {
 		return fmt.Errorf("%w: the text search configuration is missing", ErrInvalidProfile)
 	case p.ChunkWords < 1 || p.Chunking.MaxBytes > p.MaxPassageBytes():
 		return fmt.Errorf("%w: a passage must stay under the cut size of the index", ErrInvalidProfile)
+	case !validWeight(p.Fusion.FullText) || !validWeight(p.Fusion.Vector):
+		return fmt.Errorf("%w: the fusion weights must be positive and finite", ErrInvalidProfile)
 	}
 	if err := p.Model.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidProfile, err)
@@ -76,8 +88,14 @@ func (p Profile) Validate() error {
 	return nil
 }
 
+// validWeight refuses NaN too, which fails every comparison.
+func validWeight(weight float64) bool { return weight > 0 && !math.IsInf(weight, 1) }
+
 // profiles holds every profile ever defined, in storage order. A profile is
-// added, never edited; migration 000029 registers the first one.
+// added, never edited. Migration 000029 registers the first one and 000047 the
+// second, whose model is distilled for French text
+// (scripts/indecis/bekko-a25m-fr-v1/README.md); its fusion weights were
+// chosen with it.
 var profiles = []Profile{{
 	Name:              "bekko-a25m-384",
 	Version:           1,
@@ -87,6 +105,17 @@ var profiles = []Profile{{
 	Model:             EmbeddingModel{Name: "bekko-embedding-v1-a25m", Dimension: 384},
 	TextSearchConfig:  "simple",
 	ChunkWords:        2000,
+	Fusion:            Fusion{FullText: 1, Vector: 1},
+}, {
+	Name:              "bekko-a25m-fr-384",
+	Version:           1,
+	Storage:           2,
+	ExtractionVersion: 1,
+	Chunking:          Chunking{MaxWords: 300, MaxBytes: 1800, OverlapWords: 40, HeadingPathBytes: 200},
+	Model:             EmbeddingModel{Name: "bekko-a25m-fr-v1", Dimension: 384},
+	TextSearchConfig:  "simple",
+	ChunkWords:        2000,
+	Fusion:            Fusion{FullText: 0.2, Vector: 0.8},
 }}
 
 // Profiles returns every defined profile, in storage order.

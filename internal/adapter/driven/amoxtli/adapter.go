@@ -498,7 +498,7 @@ func (a *Adapter) open(ctx context.Context, schema string, profile domain.Profil
 		pool:   pool,
 		write:  postgres.NewIndex(pool, vectorClient{}, options...),
 		search: postgres.NewIndex(pool, nil, options...),
-		hybrid: postgres.NewIndex(pool, queryVectorClient{}, options...),
+		hybrid: postgres.NewIndex(pool, queryVectorClient{}, append(options, postgres.WithLegWeights(profile.Fusion.FullText, profile.Fusion.Vector))...),
 		writes: make(chan struct{}, tenantPoolMaxConns),
 	}
 	err = a.withTransaction(ctx, func(tx pgx.Tx) error {

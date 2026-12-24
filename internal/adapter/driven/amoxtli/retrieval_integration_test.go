@@ -179,6 +179,46 @@ func TestHybridSearchFusesCandidatesBeyondTheLimit(t *testing.T) {
 	})
 }
 
+// Fails if the fusion ignored the weights of the profile: at equal weights a
+// passage first and third in the rankings beats one second in both, by a
+// hair, while a heavier vector ranking puts the second one first.
+func TestHybridSearchFollowsTheFusionWeightsOfTheProfile(t *testing.T) {
+	eachCluster(t, func(t *testing.T, fixture *indexFixture) {
+		ctx := context.Background()
+		tenantID := fixture.newTenant(t)
+		scope := mustScope(t, tenantID, fixture.newOrganization(t, tenantID))
+		french, ok := domain.LookupProfile("bekko-a25m-fr-384-v1")
+		if !ok {
+			t.Fatal("the French profile is not defined")
+		}
+		query := textVector("the query", testProfile.Model.Dimension)
+		near := func(distance float32) []float32 {
+			vector := slices.Clone(query)
+			vector[0] += distance
+			return vector
+		}
+		documents := []domain.Document{
+			{ID: "words", Passages: []domain.Passage{{ID: "p1", Text: "Quasar quasar quasar: the quasar survey of the quasar field.", Vector: near(0.02)}}},
+			{ID: "both", Passages: []domain.Passage{{ID: "p1", Text: "A note that mentions a quasar once, among many other words.", Vector: near(0.01)}}},
+			{ID: "vector", Passages: []domain.Passage{{ID: "p1", Text: "A passage without the word.", Vector: query}}},
+		}
+		for _, tc := range []struct {
+			profile domain.Profile
+			first   string
+		}{{testProfile, "words"}, {french, "both"}} {
+			for _, document := range documents {
+				if err := fixture.adapter.Replace(ctx, scope, tc.profile, document); err != nil {
+					t.Fatal(err)
+				}
+			}
+			found, err := fixture.adapter.HybridSearch(ctx, scope, tc.profile, "quasar", query, 3, []string{"words", "both", "vector"})
+			if err != nil || len(found) != 3 || found[0].DocumentID != tc.first {
+				t.Fatalf("%s: found %v, %v, want %s first", tc.profile.ID(), passageIDs(found), err, tc.first)
+			}
+		}
+	})
+}
+
 // queryEmbedder stands for indecis-serve: it answers a query with the vector
 // bound to it, else a vector derived from its text, and records each call.
 type queryEmbedder struct {

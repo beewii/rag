@@ -151,6 +151,31 @@ pins. The table of the compact model is in int8: its vectors differ slightly
 from those of the raw model, so index and query with the same one, and
 reindex when moving from one to the other.
 
+### French model
+
+The profile `bekko-a25m-fr-384-v1` embeds with `bekko-a25m-fr-v1`, the first
+model trained further for French retrieval, at the same cost, and weighs the
+vector ranking of a hybrid search at 0.8 against 0.2 for the full-text one.
+[Its card](../../scripts/indecis/bekko-a25m-fr-v1/README.md) gives its
+training data, its measures and its license, CC BY-SA 4.0, which the archive
+carries: keep `README.md` and `LICENSE.txt` with any copy you pass on. It
+does not depend on the RAG version, so it has a release of its own:
+
+```bash
+mkdir -p /srv/indecis/bekko-a25m-fr-v1 && cd /srv/indecis
+curl -fsSLO https://github.com/beewii/rag/releases/download/model-bekko-a25m-fr-v1/bekko-a25m-fr-v1.tar.gz
+echo "88872b48cf8e828b36f0885f774125ecc10d22a0c145b3d7b899491db954f6f0  bekko-a25m-fr-v1.tar.gz" | sha256sum -c -
+tar xzf bekko-a25m-fr-v1.tar.gz -C bekko-a25m-fr-v1
+```
+
+While organizations move from one profile to the other, both models are in
+use, so indecis-serve must expose both:
+
+```bash
+indecis-serve -model bekko-embedding-v1-a25m=/srv/indecis/bekko-embedding-v1-a25m \
+  -model bekko-a25m-fr-v1=/srv/indecis/bekko-a25m-fr-v1 -max-len 512
+```
+
 ## OCR models
 
 OCR reads the models of an indecis-ocr release, which RAG does not ship.

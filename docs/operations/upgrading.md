@@ -24,6 +24,12 @@ served profile until then. Naming the served profile again cancels the
 builds. Once no organization serves or builds the old profile,
 `rag index retire-profile <profile>` drops its index.
 
+Migration `000047` registers a second profile, `bekko-a25m-fr-384-v1`, for
+French content. Nothing uses it until `RAG_INDEX_PROFILE` names it. Before
+that, serve [its model](deployment.md#french-model) beside the current one,
+and keep the current one until every organization has switched: moving
+reindexes every document, and needs the space of both indexes meanwhile.
+
 ## Plugin activation
 
 From migration `000040`, a tenant plugin serves no tenant until the platform
@@ -65,6 +71,8 @@ feature say which. In particular:
 - the index schemas, sources, collections, their documents and grants refuse
   to roll back while they hold data, and so does the per-organization profile
   table while an organization serves or builds a profile other than the first;
+- rolling back the French indexing profile (`000047`) refuses while it is the
+  target, an organization serves or builds it, or it still holds an index;
 - rolling back the synchronization schedule discards run history and refuses
   while a source cleanup is pending; rolling back the indexing queue discards
   the tasks, which the next synchronization queues again; rolling back the

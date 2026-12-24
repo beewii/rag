@@ -22,6 +22,13 @@ func TestDefinedProfiles(t *testing.T) {
 	if !ok || first.Storage != 1 || first.Model.Name != "bekko-embedding-v1-a25m" || first.Model.Dimension != 384 || first.MaxPassageBytes() != 12000 {
 		t.Fatalf("first profile = %+v, %t", first, ok)
 	}
+	if first.Fusion != (Fusion{FullText: 1, Vector: 1}) {
+		t.Fatalf("the fusion of the first profile changed: %+v", first.Fusion)
+	}
+	french, ok := LookupProfile("bekko-a25m-fr-384-v1")
+	if !ok || french.Storage != 2 || french.Model.Name != "bekko-a25m-fr-v1" || french.Model.Dimension != 384 || french.Fusion != (Fusion{FullText: 0.2, Vector: 0.8}) {
+		t.Fatalf("French profile = %+v, %t", french, ok)
+	}
 	if _, ok := LookupProfile("bekko-a25m-384-v2"); ok {
 		t.Fatal("an undefined version was found")
 	}
@@ -47,6 +54,11 @@ func TestProfileValidate(t *testing.T) {
 		"passage over the cut size":  func(p *Profile) { p.ChunkWords = 100 },
 		"no text configuration":      func(p *Profile) { p.TextSearchConfig = "" },
 		"invalid model":              func(p *Profile) { p.Model.Dimension = 0 },
+		"no fusion weights":          func(p *Profile) { p.Fusion = Fusion{} },
+		"zero full-text weight":      func(p *Profile) { p.Fusion.FullText = 0 },
+		"negative vector weight":     func(p *Profile) { p.Fusion.Vector = -1 },
+		"NaN weight":                 func(p *Profile) { p.Fusion.Vector = math.NaN() },
+		"infinite weight":            func(p *Profile) { p.Fusion.FullText = math.Inf(1) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			profile := first
