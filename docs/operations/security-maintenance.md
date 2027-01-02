@@ -69,10 +69,9 @@ never the rejected header value.
   before the next public release.
 - Medium finding: patch within 30 days. Review low findings in the next
   dependency-maintenance cycle.
-- Dependabot checks Go modules, npm, GitHub Actions, and Docker weekly. Preserve
-  immutable action SHAs and image digests when updating readable versions.
-  Go minor and patch updates arrive in one grouped pull request, apart from the
-  plugin stack; Dependabot proposes no major Go update, which is upgraded by hand.
+- Update Go modules, npm, GitHub Actions, and Docker by hand: no bot proposes
+  updates. Preserve immutable action SHAs and image digests when updating
+  readable versions.
 
 ## Secret response
 

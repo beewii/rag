@@ -135,8 +135,8 @@ the plugins and restarts `serve` after any Go, module, `pkg/pluginsdk/` or
 plugin catalog change. `make plugins` also
 removes every other file from `bin/plugins`, which holds bundled plugins only.
 `.env.dist` points `RAG_PLUGINS_DIR` at `bin/plugins`; an existing `.env`
-needs `RAG_PLUGINS_DIR=./bin/plugins` added by hand. A Dependabot update of
-the protobuf generators needs `make proto` committed on its branch. The image
+needs `RAG_PLUGINS_DIR=./bin/plugins` added by hand. An update of the
+protobuf generators needs `make proto` committed with it. The image
 builds the same plugins into `/plugins`, owned by root and read-only
 (`0555`), and sets `RAG_PLUGINS_DIR=/plugins`: the `nonroot` user runs them
 but cannot change them. Set `RAG_PLUGINS_DIR` to an empty value to disable
